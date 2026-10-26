@@ -17,6 +17,8 @@ public sealed class EndpointAuthorizationTests
         "POST /api/auth/login",
         "POST /api/auth/refresh",
         "POST /api/auth/logout",
+        // The El Motahedah Updater downloads app-update files without a token; trust comes from the signed manifest.
+        "GET /api/app-updates/{channel}/{file}",
     };
 
     [Fact]
