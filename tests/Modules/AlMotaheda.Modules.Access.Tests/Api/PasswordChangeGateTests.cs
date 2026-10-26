@@ -23,6 +23,8 @@ public sealed class PasswordChangeGateTests
         "POST /api/auth/logout",
         "POST /api/auth/change-password",
         "GET /api/me",
+        // Anonymous: the El Motahedah Updater downloads app-update files without signing in.
+        "GET /api/app-updates/{channel}/{file}",
     ];
 
     [Fact]
