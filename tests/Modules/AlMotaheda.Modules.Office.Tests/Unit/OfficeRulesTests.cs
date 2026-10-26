@@ -119,7 +119,7 @@ public sealed class OfficeRulesTests
     }
 
     [Theory]
-    [InlineData("CREATE UNIQUE INDEX [UX_OfficeLedgerEntry_Source] ON [office].[OfficeLedgerEntry] ([SourceType], [SourceId])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_OfficeLedgerEntry_Source] ON [office].[OfficeLedgerEntry] ([CustodyId], [SourceType], [SourceId])")]
     [InlineData("CREATE UNIQUE INDEX [UX_OfficeLedgerEntry_Reverses] ON [office].[OfficeLedgerEntry] ([ReversesEntryId]) WHERE [ReversesEntryId] IS NOT NULL")]
     [InlineData("CREATE UNIQUE INDEX [UX_OfficeExpenseApproval_Once] ON [office].[OfficeExpenseApproval] ([ExpenseId], [Round], [ApproverUserId])")]
     [InlineData("CREATE UNIQUE INDEX [UX_OfficeExpense_SpendRequest] ON [office].[OfficeExpense] ([SpendRequestId]) WHERE [SpendRequestId] IS NOT NULL AND [Status] <> 'Rejected'")]

@@ -99,7 +99,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE UNIQUE INDEX [UX_VehicleDriverAssignment_Open] ON [fleet].[VehicleDriverAssignment] ([VehicleId]) WHERE [EndDate] IS NULL")]
     [InlineData("CONSTRAINT [CK_VehicleCustodyEntry_Amount] CHECK ([Amount] > 0)")]
     [InlineData("CONSTRAINT [CK_VehicleCustodyEntry_Pending] CHECK ([Status] = 'Posted' OR [Kind] = 'Expense')")]
-    [InlineData("CREATE UNIQUE INDEX [UX_VehicleCustodyEntry_Source] ON [fleet].[VehicleCustodyEntry] ([SourceType], [SourceId])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_VehicleCustodyEntry_Source] ON [fleet].[VehicleCustodyEntry] ([VehicleId], [SourceType], [SourceId])")]
     [InlineData("CONSTRAINT [CK_VehicleExpense_Status] CHECK ([Status] IN ('Submitted', 'Approved', 'Rejected', 'EvidenceRequested', 'Escalated'))")]
     [InlineData("CONSTRAINT [CK_VehicleExpense_Approved] CHECK ([Status] <> 'Approved' OR [PostingStatus] <> 'NotPosted')")]
     [InlineData("CONSTRAINT [CK_VehicleExpense_Referral] CHECK ([HrReferralId] IS NULL OR [Status] = 'Rejected')")]
