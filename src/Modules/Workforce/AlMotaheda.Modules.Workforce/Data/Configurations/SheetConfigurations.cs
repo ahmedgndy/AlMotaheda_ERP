@@ -70,6 +70,10 @@ internal sealed class AttendanceLineConfiguration : IEntityTypeConfiguration<Att
             table.HasCheckConstraint("CK_AttendanceLine_WorkType", $"[WorkType] IN ({SqlList.Of(WorkTypes.All)})");
             table.HasCheckConstraint("CK_AttendanceLine_Days", "[Days] IN (0.5, 1)");
             table.HasCheckConstraint("CK_AttendanceLine_OvertimeHours", "[OvertimeHours] >= 0 AND [OvertimeHours] <= 12");
+            // A day's own rate is always given with its reason, and is a real rate.
+            table.HasCheckConstraint(
+                "CK_AttendanceLine_RateOverride",
+                "([RateOverride] IS NULL AND [RateOverrideReason] IS NULL) OR ([RateOverride] > 0 AND [RateOverrideReason] IS NOT NULL)");
 
             // The pay is copied onto the line whole, at approval, or not at all. Every column is tested with
             // IS (NOT) NULL first: a CHECK passes when its result is unknown.
@@ -89,6 +93,7 @@ internal sealed class AttendanceLineConfiguration : IEntityTypeConfiguration<Att
         builder.Property(line => line.Days).HasPrecision(2, 1);
         builder.Property(line => line.OvertimeHours).HasPrecision(4, 1);
         builder.Property(line => line.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(line => line.RateOverrideReason).HasMaxLength(NotesMaxLength).IsUnicode();
 
         builder.HasIndex(line => new { line.WorkerId, line.WorkDate, line.Shift })
             .IsUnique()

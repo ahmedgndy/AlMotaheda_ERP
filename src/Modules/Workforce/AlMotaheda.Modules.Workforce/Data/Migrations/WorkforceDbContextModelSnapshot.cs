@@ -71,6 +71,15 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .HasPrecision(4, 1)
                         .HasColumnType("decimal(4,1)");
 
+                    b.Property<decimal?>("RateOverride")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RateOverrideReason")
+                        .HasMaxLength(300)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(300)");
+
                     b.Property<int>("SheetId")
                         .HasColumnType("int");
 
@@ -116,10 +125,41 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
 
                             t.HasCheckConstraint("CK_AttendanceLine_Pay", "([AppliedDailyRate] IS NULL AND [BaseAmount] IS NULL AND [OvertimeAmount] IS NULL AND [AllowancesAmount] IS NULL AND [DeductionsAmount] IS NULL AND [NetAmount] IS NULL) OR ([AppliedDailyRate] IS NOT NULL AND [BaseAmount] IS NOT NULL AND [OvertimeAmount] IS NOT NULL AND [AllowancesAmount] IS NOT NULL AND [DeductionsAmount] IS NOT NULL AND [NetAmount] IS NOT NULL AND [AppliedDailyRate] > 0 AND [BaseAmount] >= 0 AND [OvertimeAmount] >= 0 AND [AllowancesAmount] >= 0 AND [DeductionsAmount] >= 0 AND [NetAmount] >= 0 AND [NetAmount] = [BaseAmount] + [OvertimeAmount] + [AllowancesAmount] - [DeductionsAmount])");
 
+                            t.HasCheckConstraint("CK_AttendanceLine_RateOverride", "([RateOverride] IS NULL AND [RateOverrideReason] IS NULL) OR ([RateOverride] > 0 AND [RateOverrideReason] IS NOT NULL)");
+
                             t.HasCheckConstraint("CK_AttendanceLine_Shift", "[Shift] IN ('Day', 'Night')");
 
                             t.HasCheckConstraint("CK_AttendanceLine_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
                         });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.CorrectionAlert", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("CorrectionId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipientUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CorrectionId", "RecipientUserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_CorrectionAlert_Correction_Recipient");
+
+                    b.ToTable("CorrectionAlert", "workforce");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.DailySheet", b =>
@@ -297,6 +337,134 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                             t.HasCheckConstraint("CK_LineAdjustment_Kind", "[Kind] IN ('Allowance', 'Deduction')");
 
                             t.HasCheckConstraint("CK_LineAdjustment_Type", "[Type] IN ('Food', 'Transport', 'Night', 'Accommodation', 'Tip', 'Other')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.LineCorrection", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Allowances")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BaseAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeAllowances")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeDailyRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeDays")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeDeductions")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeNet")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("BeforeOvertimeHours")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("DailyRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Days")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("Deductions")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("LineId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Net")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OvertimeAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal>("OvertimeHours")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("RequestedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ReviewedBy")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("LineId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_LineCorrection_Line_Pending")
+                        .HasFilter("[Status] = 'Pending'");
+
+                    b.HasIndex(new[] { "ProjectId", "Status" }, "IX_LineCorrection_Project_Status");
+
+                    b.ToTable("LineCorrection", "workforce", t =>
+                        {
+                            t.HasCheckConstraint("CK_LineCorrection_Amounts", "[OvertimeHours] >= 0 AND [OvertimeHours] <= 12 AND [DailyRate] > 0 AND [Allowances] >= 0 AND [Deductions] >= 0 AND [Net] >= 0");
+
+                            t.HasCheckConstraint("CK_LineCorrection_Days", "[Days] IN (0.5, 1)");
+
+                            t.HasCheckConstraint("CK_LineCorrection_Net", "[Net] = [BaseAmount] + [OvertimeAmount] + [Allowances] - [Deductions]");
+
+                            t.HasCheckConstraint("CK_LineCorrection_Review", "([Status] = 'Pending' AND [ReviewedBy] IS NULL AND [ReviewedAt] IS NULL) OR ([Status] <> 'Pending' AND [ReviewedBy] IS NOT NULL AND [ReviewedAt] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_LineCorrection_Status", "[Status] IN ('Pending', 'Approved', 'Rejected')");
                         });
                 });
 
@@ -508,6 +676,35 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.HasIndex(new[] { "ProjectId", "CreatedAt" }, "IX_SettlementAlert_Project_CreatedAt");
 
                     b.ToTable("SettlementAlert", "workforce");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.SheetAlert", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipientUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("SheetId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "ProjectId", "CreatedAt" }, "IX_SheetAlert_Project_CreatedAt");
+
+                    b.HasIndex(new[] { "SheetId", "RecipientUserId" }, "IX_SheetAlert_Sheet_Recipient");
+
+                    b.ToTable("SheetAlert", "workforce");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.Trade", b =>
@@ -792,6 +989,11 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<string>("PhoneKey")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -822,6 +1024,9 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
 
                     b.HasIndex(new[] { "NameEn" }, "IX_Worker_NameEn");
 
+                    b.HasIndex(new[] { "PhoneKey" }, "IX_Worker_PhoneKey")
+                        .HasFilter("[PhoneKey] IS NOT NULL");
+
                     b.HasIndex(new[] { "TradeId" }, "IX_Worker_TradeId");
 
                     b.ToTable("Worker", "workforce", t =>
@@ -832,6 +1037,35 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
 
                             t.HasCheckConstraint("CK_Worker_Status", "[Status] IN ('Active', 'Inactive')");
                         });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerAlert", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("RecipientUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("WorkerId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WorkerId", "RecipientUserId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WorkerAlert_Worker_Recipient");
+
+                    b.ToTable("WorkerAlert", "workforce");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerAssignment", b =>
@@ -1012,6 +1246,48 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerRate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("CreatedBy")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("DailyRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly>("EffectiveFrom")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(300)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("WorkerId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "WorkerId", "ProjectId", "EffectiveFrom" }, "IX_WorkerRate_Worker_Project_From");
+
+                    b.ToTable("WorkerRate", "workforce", t =>
+                        {
+                            t.HasCheckConstraint("CK_WorkerRate_DailyRate", "[DailyRate] > 0");
+                        });
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.AttendanceLine", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Workforce.Data.DailySheet", "Sheet")
@@ -1039,6 +1315,17 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.Navigation("Worker");
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.CorrectionAlert", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Workforce.Data.LineCorrection", "Correction")
+                        .WithMany()
+                        .HasForeignKey("CorrectionId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Correction");
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.LaborAllocation", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Workforce.Data.AttendanceLine", "Line")
@@ -1054,6 +1341,17 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                 {
                     b.HasOne("AlMotaheda.Modules.Workforce.Data.AttendanceLine", "Line")
                         .WithMany("Adjustments")
+                        .HasForeignKey("LineId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Line");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.LineCorrection", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Workforce.Data.AttendanceLine", "Line")
+                        .WithMany()
                         .HasForeignKey("LineId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
@@ -1117,6 +1415,17 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.Navigation("Settlement");
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.SheetAlert", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Workforce.Data.DailySheet", "Sheet")
+                        .WithMany()
+                        .HasForeignKey("SheetId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Sheet");
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.Worker", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Workforce.Data.Trade", "Trade")
@@ -1126,6 +1435,17 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Trade");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerAlert", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Workforce.Data.Worker", "Worker")
+                        .WithMany()
+                        .HasForeignKey("WorkerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Worker");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerAssignment", b =>
@@ -1174,6 +1494,17 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.Navigation("Line");
 
                     b.Navigation("Payment");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.WorkerRate", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Workforce.Data.Worker", "Worker")
+                        .WithMany()
+                        .HasForeignKey("WorkerId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Worker");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Workforce.Data.AttendanceLine", b =>

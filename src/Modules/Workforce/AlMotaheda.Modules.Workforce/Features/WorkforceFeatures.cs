@@ -31,6 +31,7 @@ internal static class WorkforceFeatures
         GetWorker.Map(api);
         CreateWorker.Map(api);
         UpdateWorker.Map(api);
+        WorkerRateEndpoints.Map(api);
 
         ListProjectWorkers.Map(api);
         AssignWorker.Map(api);
@@ -54,5 +55,7 @@ internal static class WorkforceFeatures
         VoidWorkerPayment.Map(api);
 
         Settlements.SettlementEndpoints.Map(api);
+        Corrections.CorrectionEndpoints.Map(api);
+        Team.TeamEndpoints.Map(api);
     }
 }

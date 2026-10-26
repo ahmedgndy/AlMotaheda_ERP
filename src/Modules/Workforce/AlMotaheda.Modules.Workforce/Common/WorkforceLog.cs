@@ -59,6 +59,21 @@ internal sealed partial class WorkforceLog(ILogger<WorkforceLog> logger)
     [LoggerMessage(EventId = 3052, Level = LogLevel.Information, Message = "User {ActorId} decided payroll settlement {SettlementId} on project {ProjectId}: {NewStatus}")]
     public partial void SettlementDecided(int actorId, int projectId, int settlementId, string newStatus);
 
+    [LoggerMessage(EventId = 3013, Level = LogLevel.Information, Message = "User {ActorId} set the rate of worker {WorkerId} (project {ProjectId}) from {EffectiveFrom}")]
+    public partial void WorkerRateSet(int actorId, int workerId, int? projectId, DateOnly effectiveFrom);
+
+    [LoggerMessage(EventId = 3014, Level = LogLevel.Information, Message = "User {ActorId} registered worker {WorkerId} for project {ProjectId}; {RecipientCount} told; duplicate confirmed {Confirmed}")]
+    public partial void WorkerRegistered(int actorId, int workerId, int? projectId, int recipientCount, bool confirmed);
+
+    [LoggerMessage(EventId = 3061, Level = LogLevel.Information, Message = "User {ActorId} asked correction {CorrectionId} of line {LineId} on project {ProjectId}; {RecipientCount} told")]
+    public partial void CorrectionRequested(int actorId, int projectId, int lineId, int correctionId, int recipientCount);
+
+    [LoggerMessage(EventId = 3062, Level = LogLevel.Information, Message = "User {ActorId} decided correction {CorrectionId} of line {LineId} on project {ProjectId}: {NewStatus}")]
+    public partial void CorrectionDecided(int actorId, int projectId, int lineId, int correctionId, string newStatus);
+
+    [LoggerMessage(EventId = 3063, Level = LogLevel.Information, Message = "User {ActorId} submitted sheet {SheetId} on project {ProjectId}; {RecipientCount} told")]
+    public partial void SheetSubmittedAlerts(int actorId, int projectId, int sheetId, int recipientCount);
+
     [LoggerMessage(EventId = 3091, Level = LogLevel.Warning, Message = "User {ActorId} was refused {Action}: {Reason}")]
     public partial void ActionRefused(int actorId, string action, string reason);
 }

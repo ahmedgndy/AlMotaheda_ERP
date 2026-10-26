@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
 using AlMotaheda.Modules.Workforce.Data;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -49,6 +50,7 @@ internal static class UpdateSheet
         IProjectAccess access,
         IProjectItems projectItems,
         IUserDirectory users,
+        IProjectDirectory directory,
         IOptions<WorkforceOptions> options,
         CompanyClock clock,
         WorkforceLog log,
@@ -140,9 +142,11 @@ internal static class UpdateSheet
         sheet.Notes = form.Notes;
         sheet.UpdatedAt = now;
         sheet.UpdatedBy = caller.UserId;
+        var told = 0;
         if (form.Submit)
         {
             sheet.Submit(caller.UserId, now);
+            told = await SheetAlerts.AddAsync(db, directory, users, sheet, caller.UserId, now, cancellationToken);
         }
 
         db.Entry(sheet).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
@@ -166,6 +170,7 @@ internal static class UpdateSheet
         if (form.Submit)
         {
             log.SheetSubmitted(caller.UserId, projectId, sheet.Id, oldStatus.ToString());
+            log.SheetSubmittedAlerts(caller.UserId, projectId, sheet.Id, told);
         }
 
         var view = await LaborSheetView.LoadAsync(db, projectItems, users, caller, settings, projectId, sheet.Id, cancellationToken);

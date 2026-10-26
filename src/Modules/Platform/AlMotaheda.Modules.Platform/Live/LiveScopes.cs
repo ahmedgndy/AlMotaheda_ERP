@@ -58,6 +58,8 @@ internal static class LiveScopes
         ["SupplierPayment"] = new(["SupplierPayments", "SupplierBalances", "ProjectSuppliers", .. ProjectCost], true, [Finance]),
         ["DailySheet"] = new(["LaborSheets", "LaborSummary", .. ProjectCost], true, [Finance]),
         ["LaborAllocation"] = new(["LaborSheets", "LaborSummary", .. ProjectCost], true, [Finance]),
+        // A correction of an approved day changes the day's pay, the item's labor and what the worker is owed.
+        ["LineCorrection"] = new(["LaborCorrections", "LaborSheets", "LaborSummary", "LaborPayable", "WorkerAccount", .. ProjectCost], true, [Finance]),
         // A worker payment settles days on several projects: it has no project, so the overview of every project is refreshed.
         ["WorkerPayment"] = new(["WorkerAccount", "LaborSummary", "LaborPayable", "ProjectOverview", "CompanyDashboard"], true, [Finance]),
         ["SubContract"] = new(["Subcontracts", "Obligations", .. ProjectCost], true, [Finance]),
@@ -133,7 +135,7 @@ internal static class LiveScopes
         "PaymentRequestLine", "PaymentRequestEvent", "RequisitionLine", "RequisitionEvent", "QuotationLine", "PurchaseOrderLine",
         "PurchaseOrderRevision", "GoodsReceiptLine", "SupplierInvoiceLine", "SalarySheetLine", "BudgetLine", "VoidedEquipmentCostPayment",
         "ReportRun", "RefreshToken", "UserSignInState", "PriceAboveRangeAlert", "CostRecordedAlert", "PriceExceptionAlert",
-        "PayrollSettlementLine", "PayrollSettlementAllocation", "SettlementAlert",
+        "PayrollSettlementLine", "PayrollSettlementAllocation", "SettlementAlert", "WorkerAlert", "SheetAlert", "CorrectionAlert", "WorkerRate",
         "CustodyTransferEvent", "CustodyTransferAlert", "HrRequestAlert", "HrRequestMessage", "HrRequestAttachment", "PayrollBatchAllocation", "VehicleExpenseFlag", "VehicleExpenseAlert", "FleetAttachment",
         "OfficeExpenseApproval", "OfficeAttachment", "OfficeExpenseSubmittedAlert", "OfficeExpensePostedAlert", "OfficeFundingRequestedAlert",
         "OfficeFundsDisbursedAlert", "OfficeLowBalanceAlert", "OfficeDiscrepancyAlert", "OfficeSpendRequestedAlert",

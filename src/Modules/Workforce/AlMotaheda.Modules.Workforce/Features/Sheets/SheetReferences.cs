@@ -105,7 +105,7 @@ internal static class SheetReferences
             return Refuse(refused.Problem);
         }
 
-        var assignmentRates = await AssignmentRatesAsync(db, projectId, form.WorkDate, workerIds, cancellationToken);
+        var agreed = await RatesAsOfAsync(db, projectId, form.WorkDate, workerIds, cancellationToken);
 
         var resolved = new List<ResolvedLine>(form.Lines.Count);
         foreach (var line in form.Lines)
@@ -117,7 +117,8 @@ internal static class SheetReferences
 
             var worker = workers[line.WorkerId];
             var trade = trades[line.TradeId ?? worker.TradeId];
-            var rate = new RateInputs(trade.Id, worker.TradeId, trade.DefaultDailyRate, assignmentRates.GetValueOrDefault(worker.Id), worker.DailyRate);
+            var (projectRate, ownRate) = agreed.GetValueOrDefault(worker.Id, (null, worker.DailyRate));
+            var rate = new RateInputs(trade.Id, worker.TradeId, trade.DefaultDailyRate, projectRate, ownRate, line.RateOverride);
             var preview = LaborPay.Compute(
                 rate,
                 line.Days,
@@ -173,6 +174,32 @@ internal static class SheetReferences
         return null;
     }
 
+    /// <summary>
+    /// The agreed rates of these workers on <paramref name="workDate"/>: on this project and their own, from the rate
+    /// history (the newest row that starts on or before the day). A worker without history keeps today's columns.
+    /// </summary>
+    public static async Task<Dictionary<int, (decimal? Project, decimal? Own)>> RatesAsOfAsync(
+        WorkforceDbContext db, int projectId, DateOnly workDate, IReadOnlyCollection<int> workerIds, CancellationToken cancellationToken)
+    {
+        var history = await db.WorkerRates.AsNoTracking()
+            .Where(rate => workerIds.Contains(rate.WorkerId) && (rate.ProjectId == null || rate.ProjectId == projectId))
+            .Select(rate => new AgreedRate(rate.Id, rate.WorkerId, rate.ProjectId, rate.DailyRate, rate.EffectiveFrom))
+            .ToListAsync(cancellationToken);
+        var assignments = await AssignmentRatesAsync(db, projectId, workDate, workerIds, cancellationToken);
+        var columns = await db.Workers.AsNoTracking()
+            .Where(worker => workerIds.Contains(worker.Id))
+            .Select(worker => new { worker.Id, worker.DailyRate })
+            .ToDictionaryAsync(worker => worker.Id, worker => worker.DailyRate, cancellationToken);
+
+        return workerIds.ToDictionary(id => id, id =>
+        {
+            var own = history.Where(rate => rate.WorkerId == id).ToList();
+            return (
+                AgreedRates.AsOf(own, projectId, workDate) ?? (own.Any(rate => rate.ProjectId == projectId) ? null : assignments.GetValueOrDefault(id)),
+                AgreedRates.AsOf(own, null, workDate) ?? (own.Any(rate => rate.ProjectId == null) ? null : columns.GetValueOrDefault(id)));
+        });
+    }
+
     /// <summary>The worker's rate on this project on that day, from the assignment that covers it (latest start wins).</summary>
     public static async Task<Dictionary<int, decimal?>> AssignmentRatesAsync(
         WorkforceDbContext db, int projectId, DateOnly workDate, IReadOnlyCollection<int> workerIds, CancellationToken cancellationToken)
@@ -200,6 +227,8 @@ internal static class SheetReferences
             var form = resolved.Form;
             var line = new AttendanceLine
             {
+                RateOverride = form.RateOverride,
+                RateOverrideReason = form.RateOverride is null ? null : form.RateReason,
                 WorkerId = form.WorkerId,
                 TradeId = resolved.TradeId,
                 WorkDate = sheet.WorkDate,

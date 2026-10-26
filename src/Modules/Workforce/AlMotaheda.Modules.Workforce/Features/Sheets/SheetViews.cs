@@ -43,7 +43,10 @@ internal sealed record LaborLineView(
     IReadOnlyList<LaborAdjustmentView> Adjustments,
     IReadOnlyList<LaborAllocationView> Allocations,
     decimal UnallocatedPortion,
-    decimal? UnallocatedAmount);
+    decimal? UnallocatedAmount,
+    bool RateOverridden = false,
+    string? RateOverrideReason = null,
+    int Corrections = 0);
 
 /// <summary>The sheet's totals. Money is <c>null</c> without workers See money.</summary>
 internal sealed record LaborSheetTotals(
@@ -111,8 +114,9 @@ internal sealed record LaborSheetView(
         WorkforceCaller caller,
         LaborPaySettings settings)
     {
-        var seesMoney = caller.SeesMoney;
-        var seesAdjustments = seesMoney || caller.UserId == row.RecordedBy;
+        // The recorder agreed the day's work and rates on site, so they see their own team's cost ("فريق اليوم").
+        var seesMoney = caller.SeesMoney || caller.UserId == row.RecordedBy;
+        var seesAdjustments = seesMoney;
         var approved = row.Status == SheetStatus.Approved;
 
         // A rejected sheet's lines are void: they have no pay, not even a preview.
@@ -215,6 +219,9 @@ internal sealed record LaborSheetView(
                     showPay ? amounts[index] : null))
                 .ToList(),
             unallocatedPortion,
-            showPay && approved && unallocatedPortion > 0 ? pay.NetAmount - amounts.Sum(amount => amount ?? 0m) : null);
+            showPay && approved && unallocatedPortion > 0 ? pay.NetAmount - amounts.Sum(amount => amount ?? 0m) : null,
+            line.RateOverride is not null,
+            line.RateOverride is null ? null : line.RateOverrideReason,
+            line.Corrections);
     }
 }

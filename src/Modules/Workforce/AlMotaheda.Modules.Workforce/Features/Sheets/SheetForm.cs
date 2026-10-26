@@ -11,9 +11,10 @@ internal sealed record LaborAdjustmentInput(string? Kind, string? Type, decimal?
 /// <summary>A part of a worker's day on a project item.</summary>
 internal sealed record LaborPortionInput(int? ItemId, decimal? Portion);
 
-/// <summary>One worker on a sheet form. The server computes every amount; the client sends no rate.</summary>
+/// <summary>One worker on a sheet form. The server computes every amount from the agreed rates of the day.</summary>
 /// <param name="TradeId">The trade worked that day; the worker's own trade when empty.</param>
 /// <param name="WorkType">One of <c>WorkTypes</c>; the trade's default when empty.</param>
+/// <param name="DailyRate">A rate agreed for this day only (another task, a shorter day); needs <paramref name="RateReason"/>. The reviewer sees it flagged.</param>
 internal sealed record LaborLineInput(
     int? WorkerId,
     int? TradeId,
@@ -22,7 +23,9 @@ internal sealed record LaborLineInput(
     string? WorkType,
     string? Notes,
     IReadOnlyList<LaborAdjustmentInput>? Adjustments,
-    IReadOnlyList<LaborPortionInput>? Allocations);
+    IReadOnlyList<LaborPortionInput>? Allocations,
+    decimal? DailyRate = null,
+    string? RateReason = null);
 
 /// <summary>The fields of the sheet form, shared by create and edit.</summary>
 internal interface ISheetFormRequest
@@ -46,7 +49,9 @@ internal sealed record LineForm(
     string? WorkType,
     string? Notes,
     IReadOnlyList<AdjustmentForm> Adjustments,
-    IReadOnlyList<PortionForm> Allocations);
+    IReadOnlyList<PortionForm> Allocations,
+    decimal? RateOverride = null,
+    string? RateReason = null);
 
 /// <summary>A sheet form after validation.</summary>
 internal sealed record SheetFields(DateOnly WorkDate, Shift Shift, string? Notes, bool Submit, IReadOnlyList<LineForm> Lines);
@@ -60,6 +65,9 @@ internal static class SheetForm
     public const int MaxLines = 200;
     public const int MaxAdjustmentsPerLine = 20;
     public const decimal MaxOvertimeHours = 12m;
+
+    /// <summary>The highest daily rate a form accepts (a typo guard, not a policy).</summary>
+    public const decimal MaxDailyRate = 100_000m;
 
     /// <summary>How many days back a sheet may be recorded: today or one of the 7 days before.</summary>
     public const int DaysBack = 7;
@@ -216,6 +224,25 @@ internal static class SheetForm
         }
 
         var notes = Input.OptionalText(line.Notes, AttendanceLineConfiguration.NotesMaxLength, errors, $"{field}.notes", "Notes");
+
+        // A rate for this day only is a real rate in pounds and piastres, always with its reason.
+        var rateReason = Input.OptionalText(line.RateReason, AttendanceLineConfiguration.NotesMaxLength, errors, $"{field}.rateReason", "The reason");
+        if (line.DailyRate is { } dayRate)
+        {
+            if (dayRate <= 0 || dayRate > MaxDailyRate || decimal.Round(dayRate, 2) != dayRate)
+            {
+                errors.Add($"{field}.dailyRate", $"dailyRate must be above 0 and at most {MaxDailyRate:0}, with at most two decimals.");
+            }
+            else if (rateReason is null)
+            {
+                errors.Add($"{field}.rateReason", "Say why this day has its own rate.");
+            }
+        }
+        else
+        {
+            rateReason = null;
+        }
+
         var adjustments = ValidateAdjustments(line.Adjustments, $"{field}.adjustments", errors);
         var allocations = ValidatePortions(line.Allocations, $"{field}.allocations", errors);
 
@@ -224,7 +251,7 @@ internal static class SheetForm
             return null;
         }
 
-        return new LineForm(index, line.WorkerId!.Value, line.TradeId, line.Days!.Value, overtime, workType, notes, adjustments, allocations);
+        return new LineForm(index, line.WorkerId!.Value, line.TradeId, line.Days!.Value, overtime, workType, notes, adjustments, allocations, line.DailyRate, rateReason);
     }
 
     private static List<AdjustmentForm>? ValidateAdjustments(IReadOnlyList<LaborAdjustmentInput>? adjustments, string field, ValidationErrors errors)

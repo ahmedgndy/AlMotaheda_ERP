@@ -54,6 +54,9 @@ internal static class NotificationTypes
     // Vehicle GPS (Fleet module).
     public const string VehicleTrackingLost = "VehicleTrackingLost";
     public const string VehicleTrackingBack = "VehicleTrackingBack";
+    public const string WorkerRegistered = "WorkerRegistered";
+    public const string LaborSheetSubmitted = "LaborSheetSubmitted";
+    public const string LaborCorrectionRequested = "LaborCorrectionRequested";
 }
 
 /// <summary>A notification to store: who gets it, its type and its title in both languages.</summary>
@@ -106,6 +109,10 @@ internal static class NotificationRules
         ["PaymentRequest"] = ("payment request", "طلب الصرف"),
         ["PayrollSettlement"] = ("weekly labor settlement", "تسوية العمالة الأسبوعية"),
         ["SettlementAlert"] = ("weekly labor settlement", "تسوية العمالة الأسبوعية"),
+        ["WorkerAlert"] = ("new worker", "عامل جديد"),
+        ["SheetAlert"] = ("daily labor sheet", "كشف العمالة اليومي"),
+        ["CorrectionAlert"] = ("labor correction", "تصحيح يومية العمالة"),
+        ["LineCorrection"] = ("labor correction", "تصحيح يومية العمالة"),
         ["ContractVariation"] = ("subcontract value change", "تعديل قيمة عقد الباطن"),
         ["CustodyEntry"] = ("custody", "العهدة"),
         ["CustodyTransfer"] = ("custody transfer", "تحويل العهدة"),
@@ -198,6 +205,14 @@ internal static class NotificationRules
         // Weekly labor settlements (Workforce): the managers, Executives and accountants hear of a new one (alert
         // rows, saved with it); its recorder and the custody holder hear the reviewer's decision.
         new("SettlementAlert", null, "RecipientUserId", NotificationTypes.PayrollSettled),
+
+        // Workforce control: a new worker (the Executives), a submitted daily team and a correction of approved labor
+        // (the project's managers and the Executives, never the actor); the decision goes back to whoever asked.
+        new("WorkerAlert", null, "RecipientUserId", NotificationTypes.WorkerRegistered),
+        new("SheetAlert", null, "RecipientUserId", NotificationTypes.LaborSheetSubmitted),
+        new("CorrectionAlert", null, "RecipientUserId", NotificationTypes.LaborCorrectionRequested),
+        new("LineCorrection", "Approved", "RequestedBy", NotificationTypes.RecordApproved),
+        new("LineCorrection", "Rejected", "RequestedBy", NotificationTypes.RecordRejected),
         new("PayrollSettlement", "Confirmed", "RecordedBy", NotificationTypes.RecordApproved),
         new("PayrollSettlement", "Rejected", "RecordedBy", NotificationTypes.RecordRejected),
         new("PayrollSettlement", "Reversed", "RecordedBy", NotificationTypes.RecordReversed),
@@ -372,6 +387,9 @@ internal static class NotificationRules
         NotificationTypes.LowBattery => ("A site engineer's phone battery is low", "بطارية هاتف مهندس الموقع منخفضة"),
         NotificationTypes.VehicleTrackingLost => ("A vehicle stopped reporting its position", "توقفت مركبة عن إرسال موقعها"),
         NotificationTypes.VehicleTrackingBack => ("A vehicle is reporting its position again", "عادت المركبة لإرسال موقعها"),
+        NotificationTypes.WorkerRegistered => ("A new worker was registered", "تم تسجيل عامل جديد"),
+        NotificationTypes.LaborSheetSubmitted => ("A daily team sheet is waiting for your review", "كشف فريق اليوم بانتظار مراجعتك"),
+        NotificationTypes.LaborCorrectionRequested => ("A correction of approved labor is waiting for your decision", "تصحيح على يومية عمالة معتمدة بانتظار قرارك"),
         _ => throw new ArgumentOutOfRangeException(nameof(type), type, "Unknown notification type."),
     };
 }

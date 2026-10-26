@@ -19,7 +19,7 @@ internal static class LaborPending
         foreach (var line in lines)
         {
             var pay = LaborPay.Compute(
-                new RateInputs(line.LineTradeId, line.WorkerTradeId, line.LineTradeDefaultRate, line.AssignmentRate, line.WorkerRate),
+                new RateInputs(line.LineTradeId, line.WorkerTradeId, line.LineTradeDefaultRate, line.AssignmentRate, line.WorkerRate, line.RateOverride),
                 line.Days,
                 line.OvertimeHours,
                 [new PayAdjustment(AdjustmentKind.Allowance, line.Allowances), new PayAdjustment(AdjustmentKind.Deduction, line.Deductions)],

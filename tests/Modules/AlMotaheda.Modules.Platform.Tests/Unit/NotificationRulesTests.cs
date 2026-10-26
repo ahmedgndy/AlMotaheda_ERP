@@ -40,6 +40,32 @@ public sealed class NotificationRulesTests
         Assert.Empty(NotificationRules.For(Change("PriceException", "Modified", "Pending", "Withdrawn", ("SubmittedBy", Recorder)), Recorder));
     }
 
+    [Theory]
+    [InlineData("WorkerAlert", NotificationTypes.WorkerRegistered, "تم تسجيل عامل جديد")]
+    [InlineData("SheetAlert", NotificationTypes.LaborSheetSubmitted, "كشف فريق اليوم بانتظار مراجعتك")]
+    [InlineData("CorrectionAlert", NotificationTypes.LaborCorrectionRequested, "تصحيح على يومية عمالة معتمدة بانتظار قرارك")]
+    public void A_workforce_alert_tells_its_recipient_and_never_the_actor(string entity, string type, string titleAr)
+    {
+        (string, int)[] people = [("RecipientUserId", Reviewer)];
+
+        var told = Assert.Single(NotificationRules.For(Change(entity, "Added", null, null, people), Recorder));
+
+        Assert.Equal((Reviewer, type, titleAr), (told.RecipientUserId, told.Type, told.TitleAr));
+        Assert.Empty(NotificationRules.For(Change(entity, "Added", null, null, people), Reviewer));
+    }
+
+    [Theory]
+    [InlineData("Approved", NotificationTypes.RecordApproved)]
+    [InlineData("Rejected", NotificationTypes.RecordRejected)]
+    public void Whoever_asked_for_a_labor_correction_hears_the_decision(string status, string type)
+    {
+        var change = Change("LineCorrection", "Modified", "Pending", status, ("RequestedBy", Recorder), ("ReviewedBy", Reviewer));
+
+        var told = Assert.Single(NotificationRules.For(change, Reviewer));
+
+        Assert.Equal((Recorder, type), (told.RecipientUserId, told.Type));
+    }
+
     [Fact]
     public void A_labor_sheet_notifies_the_person_in_recorded_by()
     {

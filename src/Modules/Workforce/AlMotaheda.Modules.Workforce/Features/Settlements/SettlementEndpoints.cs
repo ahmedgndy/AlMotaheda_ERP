@@ -15,14 +15,18 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AlMotaheda.Modules.Workforce.Features.Settlements;
 
 /// <summary>One worker on the payable screen of a period.</summary>
 /// <param name="WaitingLines">Days of the period on sheets not approved yet: not pay yet, shown apart.</param>
+/// <param name="Allowances">Approved allowances (guard duty, food…) inside <paramref name="Approved"/>, shown apart.</param>
+/// <param name="Deductions">Approved deductions already taken off <paramref name="Approved"/>, shown apart (never subtracted twice).</param>
+/// <param name="WaitingAmount">The days not approved yet, with the rates of their days: a preview, never payable.</param>
 internal sealed record WorkerPayableView(
     int WorkerId, string? NameAr, string? NameEn, decimal Days, decimal Approved, decimal Paid, decimal Held, decimal Outstanding,
-    int WaitingLines);
+    int WaitingLines, decimal Allowances = 0, decimal Deductions = 0, decimal WaitingAmount = 0);
 
 /// <summary>A settlement as the client sees it.</summary>
 internal sealed record SettlementView(
@@ -114,9 +118,11 @@ internal static class SettlementEndpoints
             .WithSummary("Reverse a confirmed settlement (custody Approve): its worker payments are voided and the custody outflow released");
     }
 
+    /// <param name="CustodyBalance">The caller's own custody on this project (only for a holder).</param>
+    /// <param name="Shortfall">What the outstanding approved pay is above the custody balance: the funding to ask for. Never cash.</param>
     internal sealed record PayableResponse(
         DateOnly From, DateOnly To, IReadOnlyList<WorkerPayableView> Items, decimal Approved, decimal Paid, decimal Held, decimal Outstanding,
-        decimal? CustodyBalance);
+        decimal? CustodyBalance, decimal WaitingAmount = 0, decimal? Shortfall = null);
 
     internal static async Task<Results<Ok<PayableResponse>, ValidationProblem, ProblemHttpResult>> PayableAsync(
         int projectId,
@@ -126,6 +132,7 @@ internal static class SettlementEndpoints
         IPaymentRequests requests,
         ICustodyLedger custody,
         CompanyClock clock,
+        IOptions<WorkforceOptions> options,
         CancellationToken cancellationToken,
         string? from = null,
         string? to = null)
@@ -136,7 +143,7 @@ internal static class SettlementEndpoints
         }
 
         var errors = new ValidationErrors();
-        var (periodFrom, periodTo) = Period(from, to, clock.Today, errors);
+        var (periodFrom, periodTo) = Period(from, to, clock.Today, errors, weekStart: options.Value.WeekStartsOn);
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);
@@ -150,7 +157,12 @@ internal static class SettlementEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         var payables = await PayablesAsync(db, requests, projectId, periodFrom, periodTo, null, cancellationToken);
         var waiting = await SettlementQueries.WaitingLines(db, projectId, periodFrom, periodTo).ToListAsync(cancellationToken);
+        var adjustments = await SettlementQueries.ApprovedAdjustments(db, projectId, periodFrom, periodTo).ToListAsync(cancellationToken);
+        var waitingPay = await Ledger.LaborQueries.PendingLines(db, projectId, periodFrom, periodTo, notApprovedYet: true).ToListAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
+        var waitingAmounts = waitingPay
+            .GroupBy(line => line.WorkerId)
+            .ToDictionary(group => group.Key, group => Ledger.LaborPending.Sum(group.ToList(), options.Value.PaySettings).Amount);
 
         var workerIds = payables.Select(payable => payable.WorkerId).Concat(waiting.Select(row => row.WorkerId)).Distinct().ToList();
         var workers = await db.Workers.AsNoTracking().Where(worker => workerIds.Contains(worker.Id))
@@ -162,9 +174,11 @@ internal static class SettlementEndpoints
             {
                 var payable = payables.FirstOrDefault(row => row.WorkerId == workerId);
                 var worker = workers.GetValueOrDefault(workerId);
+                var own = adjustments.FirstOrDefault(row => row.WorkerId == workerId);
                 return new WorkerPayableView(
                     workerId, worker?.NameAr, worker?.NameEn, payable?.Days ?? 0, payable?.Approved ?? 0, payable?.Paid ?? 0, payable?.Held ?? 0,
-                    payable?.Outstanding ?? 0, waiting.FirstOrDefault(row => row.WorkerId == workerId)?.Count ?? 0);
+                    payable?.Outstanding ?? 0, waiting.FirstOrDefault(row => row.WorkerId == workerId)?.Count ?? 0,
+                    own?.Allowances ?? 0, own?.Deductions ?? 0, waitingAmounts.GetValueOrDefault(workerId));
             })
             .OrderByDescending(item => item.Outstanding)
             .ThenBy(item => item.NameEn)
@@ -174,9 +188,11 @@ internal static class SettlementEndpoints
             ? await custody.BalanceAsync(projectId, caller.UserId, cancellationToken)
             : null;
 
+        var outstanding = items.Sum(item => item.Outstanding);
         return TypedResults.Ok(new PayableResponse(
             periodFrom, periodTo, items, items.Sum(item => item.Approved), items.Sum(item => item.Paid), items.Sum(item => item.Held),
-            items.Sum(item => item.Outstanding), balance));
+            outstanding, balance, items.Sum(item => item.WaitingAmount),
+            balance is { } cash ? Math.Max(0m, outstanding - Math.Max(0m, cash)) : null));
     }
 
     internal sealed record ListResponse(IReadOnlyList<SettlementView> Items);
@@ -665,7 +681,7 @@ internal static class SettlementEndpoints
     }
 
     /// <summary>Every worker's payable figures for the period, read in the caller's transaction (Finance's holds need it).</summary>
-    private static async Task<IReadOnlyList<WorkerPayable>> PayablesAsync(
+    internal static async Task<IReadOnlyList<WorkerPayable>> PayablesAsync(
         WorkforceDbContext db, IPaymentRequests requests, int projectId, DateOnly from, DateOnly to, int? exceptSettlementId, CancellationToken cancellationToken)
     {
         var lines = await SettlementQueries.PayableLines(db, projectId, from, to).ToListAsync(cancellationToken);
@@ -750,11 +766,12 @@ internal static class SettlementEndpoints
     /// The period: both dates, or the current week (Saturday to Friday, the site week) when neither is given and the
     /// period is optional. At most 62 days, never in the future.
     /// </summary>
-    private static (DateOnly From, DateOnly To) Period(string? from, string? to, DateOnly today, ValidationErrors errors, bool required = false)
+    private static (DateOnly From, DateOnly To) Period(
+        string? from, string? to, DateOnly today, ValidationErrors errors, bool required = false, DayOfWeek weekStart = DayOfWeek.Saturday)
     {
         if (!required && Input.Clean(from) is null && Input.Clean(to) is null)
         {
-            var start = today.AddDays(-(((int)today.DayOfWeek - (int)DayOfWeek.Saturday + 7) % 7));
+            var start = today.AddDays(-(((int)today.DayOfWeek - (int)weekStart + 7) % 7));
             return (start, today);
         }
 

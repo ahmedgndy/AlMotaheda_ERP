@@ -29,6 +29,35 @@ internal static class WorkforceProblems
     public const string EmptySettlement = "nothing_to_settle";
     public const string SettlementStale = "settlement_not_payable";
     public const string SettledPayment = "settlement_payment";
+    public const string PossibleDuplicate = "possible_duplicate";
+    public const string RateAffectsSubmitted = "rate_affects_submitted";
+    public const string CorrectionPending = "correction_pending";
+    public const string CorrectionBelowPaid = "correction_below_paid";
+    public const string LineNotApproved = "line_not_approved";
+    public const string CorrectionUnchanged = "correction_unchanged";
+
+    public static ProblemHttpResult LooksLikeDuplicate(IEnumerable<string> names) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, PossibleDuplicate,
+            $"A worker with this phone number or name is already registered ({string.Join(", ", names)}). Use that worker, or confirm this is another person.");
+
+    public static ProblemHttpResult SubmittedDaysAtOldRate(DateOnly day) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, RateAffectsSubmitted,
+            $"A sheet waiting for review has this worker on {day:yyyy-MM-dd} or later. Have it approved or returned first, or start the new rate after that day.");
+
+    public static ProblemHttpResult CorrectionAlreadyPending() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, CorrectionPending, "This line already has a correction waiting for a decision.");
+
+    public static ProblemHttpResult CorrectedBelowPaid(decimal taken) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, CorrectionBelowPaid,
+            $"{taken:0.00} of this day is already paid or held for a payment; a correction can't bring it lower. Recover the difference through a payment correction first.");
+
+    public static ProblemHttpResult OnlyApprovedLines() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, LineNotApproved, "Only an approved, non-void line is corrected; before approval, edit or return the sheet.");
+
+    public static ProblemHttpResult NothingCorrected() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, CorrectionUnchanged, "The correction changes nothing on the line.");
+
+    public static ProblemHttpResult CorrectionNotFound() => NotFound("correction");
 
     public static ProblemHttpResult TradeNotFound() => NotFound("trade");
 

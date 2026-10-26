@@ -91,10 +91,28 @@ internal static class UpdateWorker
             return WorkforceProblems.NationalIdUsed();
         }
 
+        // A changed rate is a new agreement from today: it goes into the history, and earlier days keep theirs.
+        var now = clock.UtcNow;
+        if (fields.DailyRate != worker.DailyRate)
+        {
+            if (fields.DailyRate is not { } newRate)
+            {
+                errors.Add("dailyRate", "A worker keeps an agreed rate; set a new rate instead of removing it.");
+                return WorkforceProblems.Validation(errors);
+            }
+
+            if (await RateHistory.CheckAsync(db, workerId, null, clock.Today, cancellationToken) is { } refused)
+            {
+                return refused;
+            }
+
+            RateHistory.Add(db, worker, workerId, null, newRate, clock.Today, "Changed on the worker form", caller.UserId, now);
+        }
+
         var oldStatus = worker.Status;
         fields.ApplyTo(worker);
         worker.Status = status;
-        worker.UpdatedAt = clock.UtcNow;
+        worker.UpdatedAt = now;
         worker.UpdatedBy = caller.UserId;
 
         // Saves only if nobody changed the worker since the caller read it.

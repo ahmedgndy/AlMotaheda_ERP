@@ -103,6 +103,14 @@ internal static class SettlementQueries
                                  && allocation.SettlementLine.SettlementId != exceptSettlementId)
             .Select(allocation => new PaidPart(allocation.LineId, allocation.Amount, false));
 
+    /// <summary>The approved allowances and deductions of the period's lines, per worker (already inside the approved pay).</summary>
+    public static IQueryable<WorkerAdjustments> ApprovedAdjustments(WorkforceDbContext db, int projectId, DateOnly from, DateOnly to) =>
+        db.AttendanceLines.AsNoTracking()
+            .Where(line => line.Sheet.ProjectId == projectId && !line.IsVoid && line.Sheet.Status == SheetStatus.Approved && line.NetAmount != null
+                           && line.WorkDate >= from && line.WorkDate <= to)
+            .GroupBy(line => line.WorkerId)
+            .Select(group => new WorkerAdjustments(group.Key, group.Sum(line => line.AllowancesAmount ?? 0), group.Sum(line => line.DeductionsAmount ?? 0)));
+
     /// <summary>Lines of the period not approved yet (draft, submitted or returned sheets), per worker: shown apart, never paid.</summary>
     public static IQueryable<WorkerCount> WaitingLines(WorkforceDbContext db, int projectId, DateOnly from, DateOnly to) =>
         db.AttendanceLines.AsNoTracking()
@@ -118,3 +126,5 @@ internal sealed record ProjectPayableLine(int WorkerId, int LineId, int ProjectI
 }
 
 internal sealed record WorkerCount(int WorkerId, int Count);
+
+internal sealed record WorkerAdjustments(int WorkerId, decimal Allowances, decimal Deductions);

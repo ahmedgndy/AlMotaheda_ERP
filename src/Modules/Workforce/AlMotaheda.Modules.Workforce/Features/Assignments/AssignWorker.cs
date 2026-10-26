@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
 using AlMotaheda.Modules.Workforce.Data;
 using AlMotaheda.Modules.Workforce.Data.Configurations;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -28,7 +29,7 @@ internal static class AssignWorker
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/workers", HandleAsync)
-            .RequirePermission(WorkforcePermissions.Workers, PermissionAction.Edit)
+            .RequireAnyPermission((WorkforcePermissions.Workers, PermissionAction.Create), (WorkforcePermissions.Workers, PermissionAction.Edit))
             .WithName("AssignWorkerToProject")
             .WithSummary("Assign a worker to a project (optional project rate; start date defaults to today)");
 
@@ -58,6 +59,13 @@ internal static class AssignWorker
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);
+        }
+
+        // An engineer (workers Create) brings an existing worker onto their project at the worker's own rate; a rate
+        // for this project only is a workers editor's agreement.
+        if (rate is not null && !caller.Can(PermissionAction.Edit))
+        {
+            return ApiProblem.ForbiddenResult("Only a workers editor agrees a rate for one project.");
         }
 
         var project = await access.FindVisibleAsync(httpContext.User, projectId, cancellationToken);
@@ -107,6 +115,10 @@ internal static class AssignWorker
             AssignedBy = caller.UserId,
         };
         db.WorkerAssignments.Add(created);
+        if (rate is { } projectRate)
+        {
+            RateHistory.Add(db, null, workerId, projectId, projectRate, start, "Agreed for this project", caller.UserId, created.AssignedAt);
+        }
 
         try
         {

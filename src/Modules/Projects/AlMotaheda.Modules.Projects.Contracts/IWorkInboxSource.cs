@@ -50,6 +50,9 @@ public static class WorkInboxRecordTypes
     /// <summary>A weekly labor settlement waiting for a custody reviewer's confirmation.</summary>
     public const string PayrollSettlement = "PayrollSettlement";
 
+    /// <summary>A correction of an approved labor day waiting for a workers approver (Workforce).</summary>
+    public const string LaborCorrection = "LaborCorrection";
+
     /// <summary>A change of a subcontract's value waiting for a decision; its parent is the subcontract.</summary>
     public const string ContractVariation = "ContractVariation";
 

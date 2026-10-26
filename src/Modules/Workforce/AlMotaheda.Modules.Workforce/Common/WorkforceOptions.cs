@@ -14,6 +14,9 @@ internal sealed class WorkforceOptions
     /// <summary>How much more an overtime hour pays than a regular hour (decision W3: 1.5).</summary>
     public decimal OvertimeMultiplier { get; set; } = 1.5m;
 
+    /// <summary>The first day of the pay week (the weekly screens default to the week that holds today). Saturday in Egypt.</summary>
+    public DayOfWeek WeekStartsOn { get; set; } = DayOfWeek.Saturday;
+
     public LaborPaySettings PaySettings => new(RegularHours, OvertimeMultiplier);
 }
 

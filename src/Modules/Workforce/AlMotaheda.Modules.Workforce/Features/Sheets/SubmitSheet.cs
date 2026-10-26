@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
 using AlMotaheda.Modules.Workforce.Data;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -38,6 +39,7 @@ internal static class SubmitSheet
         IProjectAccess access,
         IProjectItems projectItems,
         IUserDirectory users,
+        IProjectDirectory directory,
         IOptions<WorkforceOptions> options,
         CompanyClock clock,
         WorkforceLog log,
@@ -95,6 +97,7 @@ internal static class SubmitSheet
         var oldStatus = sheet.Status;
         var now = clock.UtcNow;
         sheet.Submit(caller.UserId, now);
+        var told = await SheetAlerts.AddAsync(db, directory, users, sheet, caller.UserId, now, cancellationToken);
 
         db.Entry(sheet).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
 
@@ -108,6 +111,7 @@ internal static class SubmitSheet
         }
 
         log.SheetSubmitted(caller.UserId, projectId, sheet.Id, oldStatus.ToString());
+        log.SheetSubmittedAlerts(caller.UserId, projectId, sheet.Id, told);
 
         var view = await LaborSheetView.LoadAsync(db, projectItems, users, caller, options.Value.PaySettings, projectId, sheet.Id, cancellationToken);
         return view is null ? WorkforceProblems.SheetNotFound() : TypedResults.Ok(view);

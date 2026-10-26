@@ -59,6 +59,7 @@ internal sealed class WorkerConfiguration : IEntityTypeConfiguration<Worker>
         builder.Property(worker => worker.NameEn).HasMaxLength(NameMaxLength).IsUnicode();
         builder.Property(worker => worker.NationalId).HasMaxLength(NationalIdLength);
         builder.Property(worker => worker.Phone).HasMaxLength(PhoneMaxLength);
+        builder.Property(worker => worker.PhoneKey).HasMaxLength(PhoneKeys.MaxLength).IsUnicode(false);
         builder.Property(worker => worker.Status).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(worker => worker.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
         builder.Property(worker => worker.RowVersion).IsRowVersion();
@@ -71,6 +72,7 @@ internal sealed class WorkerConfiguration : IEntityTypeConfiguration<Worker>
         // The workers list sorts by English name; the trade filter and the trade lookups use the trade.
         builder.HasIndex(worker => worker.NameEn, "IX_Worker_NameEn");
         builder.HasIndex(worker => worker.TradeId, "IX_Worker_TradeId");
+        builder.HasIndex(worker => worker.PhoneKey, "IX_Worker_PhoneKey").HasFilter("[PhoneKey] IS NOT NULL");
 
         builder.HasOne(worker => worker.Trade)
             .WithMany()

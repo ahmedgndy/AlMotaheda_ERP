@@ -4,9 +4,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AlMotaheda.Modules.Workforce.Features.Sheets;
 
 /// <summary>The rate inputs of one line, as <see cref="SheetQueries.RateRows"/> reads them.</summary>
-internal sealed record LineRateRow(int LineId, int LineTradeId, int WorkerTradeId, decimal LineTradeDefaultRate, decimal? AssignmentRate, decimal? WorkerRate)
+internal sealed record LineRateRow(int LineId, int LineTradeId, int WorkerTradeId, decimal LineTradeDefaultRate, decimal? AssignmentRate, decimal? WorkerRate, decimal? RateOverride = null)
 {
-    public RateInputs Rate => new(LineTradeId, WorkerTradeId, LineTradeDefaultRate, AssignmentRate, WorkerRate);
+    public RateInputs Rate => new(LineTradeId, WorkerTradeId, LineTradeDefaultRate, AssignmentRate, WorkerRate, RateOverride);
 }
 
 internal sealed record SheetAdjustmentRow(int Id, AdjustmentKind Kind, AdjustmentType Type, decimal Amount, string? Reason);
@@ -30,6 +30,13 @@ internal sealed class SheetLineRow
     /// <summary>The rate of the assignment that covers the day on this project (<c>null</c>: none, or no project rate).</summary>
     public decimal? AssignmentRate { get; init; }
 
+    /// <summary>A rate agreed for this day only, and why.</summary>
+    public decimal? RateOverride { get; init; }
+    public string? RateOverrideReason { get; init; }
+
+    /// <summary>Approved corrections of this line (each kept with the figures before and after).</summary>
+    public int Corrections { get; init; }
+
     public decimal Days { get; init; }
     public decimal OvertimeHours { get; init; }
     public string WorkType { get; init; } = "";
@@ -48,7 +55,7 @@ internal sealed class SheetLineRow
     public List<SheetAdjustmentRow> Adjustments { get; init; } = [];
     public List<SheetAllocationRow> Allocations { get; init; } = [];
 
-    public RateInputs Rate => new(TradeId, WorkerTradeId, TradeDefaultRate, AssignmentRate, WorkerRate);
+    public RateInputs Rate => new(TradeId, WorkerTradeId, TradeDefaultRate, AssignmentRate, WorkerRate, RateOverride);
 
     public IEnumerable<PayAdjustment> PayAdjustments => Adjustments.Select(adjustment => new PayAdjustment(adjustment.Kind, adjustment.Amount));
 }
@@ -179,18 +186,33 @@ internal static class SheetQueries
                         WorkerNameAr = line.Worker.NameAr,
                         WorkerNameEn = line.Worker.NameEn,
                         WorkerTradeId = line.Worker.TradeId,
-                        WorkerRate = line.Worker.DailyRate,
+                        WorkerRate = db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null)
+                            ? db.WorkerRates
+                                .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null && rate.EffectiveFrom <= line.WorkDate)
+                                .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                                .Select(rate => (decimal?)rate.DailyRate)
+                                .FirstOrDefault()
+                            : line.Worker.DailyRate,
                         TradeId = line.TradeId,
                         TradeNameAr = line.Trade.NameAr,
                         TradeNameEn = line.Trade.NameEn,
                         TradeDefaultRate = line.Trade.DefaultDailyRate,
-                        AssignmentRate = db.WorkerAssignments
-                            .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == sheet.ProjectId
-                                && assignment.StartDate <= line.WorkDate
-                                && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
-                            .OrderByDescending(assignment => assignment.StartDate)
-                            .Select(assignment => assignment.DailyRate)
-                            .FirstOrDefault(),
+                        AssignmentRate = db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == sheet.ProjectId)
+                            ? db.WorkerRates
+                                .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == sheet.ProjectId && rate.EffectiveFrom <= line.WorkDate)
+                                .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                                .Select(rate => (decimal?)rate.DailyRate)
+                                .FirstOrDefault()
+                            : db.WorkerAssignments
+                                .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == sheet.ProjectId
+                                    && assignment.StartDate <= line.WorkDate
+                                    && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
+                                .OrderByDescending(assignment => assignment.StartDate)
+                                .Select(assignment => assignment.DailyRate)
+                                .FirstOrDefault(),
+                        RateOverride = line.RateOverride,
+                        RateOverrideReason = line.RateOverrideReason,
+                        Corrections = db.LineCorrections.Count(correction => correction.LineId == line.Id && correction.Status == CorrectionStatus.Approved),
                         Days = line.Days,
                         OvertimeHours = line.OvertimeHours,
                         WorkType = line.WorkType,
@@ -229,14 +251,27 @@ internal static class SheetQueries
                 line.TradeId,
                 line.Worker.TradeId,
                 line.Trade.DefaultDailyRate,
-                db.WorkerAssignments
-                    .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == line.Sheet.ProjectId
-                        && assignment.StartDate <= line.WorkDate
-                        && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
-                    .OrderByDescending(assignment => assignment.StartDate)
-                    .Select(assignment => assignment.DailyRate)
-                    .FirstOrDefault(),
-                line.Worker.DailyRate));
+                db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == line.Sheet.ProjectId)
+                    ? db.WorkerRates
+                        .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == line.Sheet.ProjectId && rate.EffectiveFrom <= line.WorkDate)
+                        .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                        .Select(rate => (decimal?)rate.DailyRate)
+                        .FirstOrDefault()
+                    : db.WorkerAssignments
+                        .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == line.Sheet.ProjectId
+                            && assignment.StartDate <= line.WorkDate
+                            && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
+                        .OrderByDescending(assignment => assignment.StartDate)
+                        .Select(assignment => assignment.DailyRate)
+                        .FirstOrDefault(),
+                db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null)
+                    ? db.WorkerRates
+                        .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null && rate.EffectiveFrom <= line.WorkDate)
+                        .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                        .Select(rate => (decimal?)rate.DailyRate)
+                        .FirstOrDefault()
+                    : line.Worker.DailyRate,
+                line.RateOverride));
 
     /// <summary>The project and status of the sheet a line is on, for the line-level allocation endpoint.</summary>
     public static IQueryable<AttendanceLine> LineOfProject(WorkforceDbContext db, int projectId, int lineId) =>

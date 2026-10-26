@@ -17,6 +17,9 @@ internal sealed class Worker
 
     public string? Phone { get; set; }
 
+    /// <summary>The phone in comparable form (<see cref="PhoneKeys"/>), for duplicate checks. Not unique: two people may share a phone.</summary>
+    public string? PhoneKey { get; set; }
+
     /// <summary>The worker's own trade.</summary>
     public int TradeId { get; set; }
     public Trade Trade { get; set; } = null!;

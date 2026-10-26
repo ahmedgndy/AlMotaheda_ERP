@@ -34,6 +34,7 @@ internal sealed record WorkerFields(
         worker.NameEn = NameEn;
         worker.NationalId = NationalId;
         worker.Phone = Phone;
+        worker.PhoneKey = PhoneKeys.Of(Phone);
         worker.TradeId = TradeId;
         worker.DailyRate = DailyRate;
         worker.Notes = Notes;

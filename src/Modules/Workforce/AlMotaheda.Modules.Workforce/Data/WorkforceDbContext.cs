@@ -26,6 +26,11 @@ internal sealed class WorkforceDbContext(DbContextOptions<WorkforceDbContext> op
     public DbSet<PayrollSettlementLine> PayrollSettlementLines => Set<PayrollSettlementLine>();
     public DbSet<PayrollSettlementAllocation> PayrollSettlementAllocations => Set<PayrollSettlementAllocation>();
     public DbSet<SettlementAlert> SettlementAlerts => Set<SettlementAlert>();
+    public DbSet<WorkerRate> WorkerRates => Set<WorkerRate>();
+    public DbSet<WorkerAlert> WorkerAlerts => Set<WorkerAlert>();
+    public DbSet<SheetAlert> SheetAlerts => Set<SheetAlert>();
+    public DbSet<LineCorrection> LineCorrections => Set<LineCorrection>();
+    public DbSet<CorrectionAlert> CorrectionAlerts => Set<CorrectionAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

@@ -31,6 +31,26 @@ internal sealed class WorkforceInboxSource(WorkforceDbContext db) : IWorkInboxSo
                 sheet.SubmittedAt ?? sheet.CreatedAt, $"{sheet.Shift} · {sheet.Workers}", null, sheet.RecordedBy, null)));
         }
 
+        // Corrections of approved days wait for a workers approver who did not ask for them.
+        if (query.Caller.HasPermission(WorkforcePermissions.Workers, PermissionAction.Approve))
+        {
+            var seesMoney = query.Caller.HasPermission(WorkforcePermissions.Workers, PermissionAction.SeeMoney);
+            var corrections = await db.LineCorrections.AsNoTracking()
+                .Where(correction => ids.Contains(correction.ProjectId) && correction.Status == CorrectionStatus.Pending && correction.RequestedBy != me)
+                .OrderBy(correction => correction.RequestedAt)
+                .Take(query.Limit)
+                .Select(correction => new
+                {
+                    correction.Id, correction.ProjectId, correction.Line.WorkDate, correction.RequestedAt, correction.RequestedBy, correction.Reason,
+                    correction.Line.SheetId, WorkerNameEn = correction.Line.Worker.NameEn, Difference = correction.Net - correction.BeforeNet,
+                })
+                .ToListAsync(cancellationToken);
+            items.AddRange(corrections.Select(correction => new WorkInboxItem(
+                WorkInboxReasons.Review, WorkInboxRecordTypes.LaborCorrection, correction.ProjectId, correction.Id, correction.SheetId,
+                correction.WorkDate, correction.RequestedAt, correction.WorkerNameEn, seesMoney ? correction.Difference : null, correction.RequestedBy,
+                correction.Reason)));
+        }
+
         var returned = await db.DailySheets.AsNoTracking()
             .Where(sheet => ids.Contains(sheet.ProjectId) && sheet.Status == SheetStatus.Returned && sheet.RecordedBy == me)
             .OrderBy(sheet => sheet.ReviewedAt)

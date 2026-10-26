@@ -6,6 +6,7 @@ using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
 using AlMotaheda.Modules.Workforce.Data;
 using AlMotaheda.Modules.Workforce.Data.Configurations;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -49,6 +50,7 @@ internal static class CreateSheet
         IProjectAccess access,
         IProjectItems projectItems,
         IUserDirectory users,
+        IProjectDirectory directory,
         IOptions<WorkforceOptions> options,
         CompanyClock clock,
         WorkforceLog log,
@@ -108,6 +110,7 @@ internal static class CreateSheet
         };
         SheetReferences.AddLines(sheet, check.Lines!, now, caller.UserId);
         db.DailySheets.Add(sheet);
+        var told = form.Submit ? await SheetAlerts.AddAsync(db, directory, users, sheet, caller.UserId, now, cancellationToken) : 0;
 
         if (await SheetSaving.SaveAsync(db, cancellationToken) is { } lost)
         {
@@ -115,6 +118,10 @@ internal static class CreateSheet
         }
 
         log.SheetRecorded(caller.UserId, projectId, sheet.Id, sheet.Lines.Count, sheet.Status.ToString());
+        if (form.Submit)
+        {
+            log.SheetSubmittedAlerts(caller.UserId, projectId, sheet.Id, told);
+        }
 
         var view = await LaborSheetView.LoadAsync(db, projectItems, users, caller, settings, projectId, sheet.Id, cancellationToken);
         return TypedResults.Created($"/api/projects/{projectId}/labor/sheets/{sheet.Id}", view!);

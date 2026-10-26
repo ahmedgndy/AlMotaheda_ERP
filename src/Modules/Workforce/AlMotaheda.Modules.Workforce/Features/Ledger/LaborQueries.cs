@@ -11,10 +11,12 @@ internal sealed record PendingLineRow(
     decimal LineTradeDefaultRate,
     decimal? AssignmentRate,
     decimal? WorkerRate,
+    decimal? RateOverride,
     decimal Days,
     decimal OvertimeHours,
     decimal Allowances,
-    decimal Deductions);
+    decimal Deductions,
+    int WorkerId = 0);
 
 /// <summary>
 /// The flat queries behind the labor ledger, one per kind of row (decision G5): the handler loads them and
@@ -73,30 +75,52 @@ internal static class LaborQueries
     /// adjustment sums a pay preview needs. A returned sheet is back with its recorder, so it is not pending review;
     /// the other cost groups count the same way. Each line is one record (as in <c>RecognizedRecords</c>).
     /// </summary>
-    public static IQueryable<PendingLineRow> PendingLines(WorkforceDbContext db, int projectId, DateOnly? from, DateOnly? to)
+    public static IQueryable<PendingLineRow> PendingLines(
+        WorkforceDbContext db, int projectId, DateOnly? from, DateOnly? to, bool notApprovedYet = false, IReadOnlyCollection<int>? lineIds = null)
     {
+        // notApprovedYet: also the drafts and returned sheets (the weekly screen shows every day not approved yet).
         var query = db.AttendanceLines.AsNoTracking()
-            .Where(line => line.Sheet.ProjectId == projectId && !line.IsVoid && line.Sheet.Status == SheetStatus.Submitted);
+            .Where(line => line.Sheet.ProjectId == projectId && !line.IsVoid
+                           && (line.Sheet.Status == SheetStatus.Submitted
+                               || (notApprovedYet && (line.Sheet.Status == SheetStatus.Draft || line.Sheet.Status == SheetStatus.Returned))));
 
         query = WithinDates(query, from, to);
+        if (lineIds is not null)
+        {
+            query = query.Where(line => lineIds.Contains(line.Id));
+        }
 
         return query.Select(line => new PendingLineRow(
             line.Id,
             line.TradeId,
             line.Worker.TradeId,
             line.Trade.DefaultDailyRate,
-            db.WorkerAssignments
-                .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == projectId
-                    && assignment.StartDate <= line.WorkDate
-                    && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
-                .OrderByDescending(assignment => assignment.StartDate)
-                .Select(assignment => assignment.DailyRate)
-                .FirstOrDefault(),
-            line.Worker.DailyRate,
+            db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == projectId)
+                ? db.WorkerRates
+                    .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == projectId && rate.EffectiveFrom <= line.WorkDate)
+                    .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                    .Select(rate => (decimal?)rate.DailyRate)
+                    .FirstOrDefault()
+                : db.WorkerAssignments
+                    .Where(assignment => assignment.WorkerId == line.WorkerId && assignment.ProjectId == projectId
+                        && assignment.StartDate <= line.WorkDate
+                        && (assignment.EndDate == null || assignment.EndDate >= line.WorkDate))
+                    .OrderByDescending(assignment => assignment.StartDate)
+                    .Select(assignment => assignment.DailyRate)
+                    .FirstOrDefault(),
+            db.WorkerRates.Any(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null)
+                ? db.WorkerRates
+                    .Where(rate => rate.WorkerId == line.WorkerId && rate.ProjectId == null && rate.EffectiveFrom <= line.WorkDate)
+                    .OrderByDescending(rate => rate.EffectiveFrom).ThenByDescending(rate => rate.Id)
+                    .Select(rate => (decimal?)rate.DailyRate)
+                    .FirstOrDefault()
+                : line.Worker.DailyRate,
+            line.RateOverride,
             line.Days,
             line.OvertimeHours,
             line.Adjustments.Where(adjustment => adjustment.Kind == AdjustmentKind.Allowance).Sum(adjustment => adjustment.Amount),
-            line.Adjustments.Where(adjustment => adjustment.Kind == AdjustmentKind.Deduction).Sum(adjustment => adjustment.Amount)));
+            line.Adjustments.Where(adjustment => adjustment.Kind == AdjustmentKind.Deduction).Sum(adjustment => adjustment.Amount),
+            line.WorkerId));
     }
 
     /// <summary>Any labor allocation, approved or not, on the item. Such an item can't be deleted.</summary>

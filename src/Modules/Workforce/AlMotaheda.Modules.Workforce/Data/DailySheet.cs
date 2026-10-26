@@ -126,6 +126,14 @@ internal sealed class AttendanceLine
 
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// A daily rate agreed for this day only (a different task, a shorter day), with its reason; <c>null</c> uses the
+    /// worker's agreed rate for the day. The reviewer sees it flagged, so it is authorized with the sheet's approval.
+    /// </summary>
+    public decimal? RateOverride { get; set; }
+
+    public string? RateOverrideReason { get; set; }
+
     /// <summary>True once the sheet is rejected: the line counts nowhere and the worker-day is free again.</summary>
     public bool IsVoid { get; set; }
 

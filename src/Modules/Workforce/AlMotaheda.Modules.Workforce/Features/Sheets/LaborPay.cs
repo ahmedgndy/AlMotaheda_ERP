@@ -15,7 +15,9 @@ internal sealed record LaborPaySettings(decimal RegularHours, decimal OvertimeMu
 /// <param name="LineTradeDefaultRate">The default daily rate of the trade worked that day.</param>
 /// <param name="AssignmentRate">The worker's rate on this project, from the assignment that covers the day.</param>
 /// <param name="WorkerRate">The worker's own rate.</param>
-internal sealed record RateInputs(int LineTradeId, int WorkerTradeId, decimal LineTradeDefaultRate, decimal? AssignmentRate, decimal? WorkerRate);
+/// <param name="Override">A rate agreed for this day only (with its reason on the line); it wins over every other.</param>
+/// <remarks>The project and worker rates are the agreed rates <b>as of the work day</b> (the rate history), so a later change never moves a past day.</remarks>
+internal sealed record RateInputs(int LineTradeId, int WorkerTradeId, decimal LineTradeDefaultRate, decimal? AssignmentRate, decimal? WorkerRate, decimal? Override = null);
 
 /// <summary>One allowance or deduction, as the pay arithmetic needs it.</summary>
 internal sealed record PayAdjustment(AdjustmentKind Kind, decimal Amount);
@@ -44,7 +46,8 @@ internal static class LaborPay
     /// trade's default rate. Otherwise: the rate on this project, else the worker's own rate, else the trade's.
     /// </summary>
     public static decimal RateOf(RateInputs inputs) =>
-        inputs.LineTradeId != inputs.WorkerTradeId
+        inputs.Override is { } agreedForTheDay ? agreedForTheDay
+        : inputs.LineTradeId != inputs.WorkerTradeId
             ? inputs.LineTradeDefaultRate
             : inputs.AssignmentRate ?? inputs.WorkerRate ?? inputs.LineTradeDefaultRate;
 
