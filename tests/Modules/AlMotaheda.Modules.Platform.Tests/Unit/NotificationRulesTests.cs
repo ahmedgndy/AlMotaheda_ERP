@@ -325,4 +325,29 @@ public sealed class NotificationRulesTests
         Assert.Equal("A site engineer's phone battery is low", open.TitleEn);
         Assert.Empty(NotificationRules.For(Change("LowBatteryAlert", "Modified", "Open", "Recovered", people), engineer));
     }
+
+    [Theory]
+    [InlineData("ContractSubmitted", NotificationTypes.SubcontractReviewNeeded)]
+    [InlineData("AmendmentRequested", NotificationTypes.SubcontractAmendmentRequested)]
+    [InlineData("CashPaymentRecorded", NotificationTypes.SubcontractCashRecorded)]
+    [InlineData("ContractApproved", NotificationTypes.RecordApproved)]
+    [InlineData("ContractReturned", NotificationTypes.RecordReturned)]
+    public void An_engineer_workspace_alert_row_tells_its_recipient_once_and_never_the_actor(string stage, string type)
+    {
+        var alert = Change("SubcontractAlert", "Added", null, stage, ("RecipientUserId", Reviewer));
+
+        var draft = Assert.Single(NotificationRules.For(alert, Recorder));
+        Assert.Equal((Reviewer, type), (draft.RecipientUserId, draft.Type));
+        Assert.Empty(NotificationRules.For(alert, Reviewer));
+    }
+
+    [Fact]
+    public void An_amendment_and_a_cash_payment_decision_tell_whoever_asked()
+    {
+        var amendment = Change("ContractAmendment", "Modified", "Pending", "Approved", ("RequestedBy", Recorder), ("DecidedBy", Reviewer));
+        Assert.Equal(("RecordApproved", Recorder), NotificationRules.For(amendment, Reviewer).Select(item => (item.Type, item.RecipientUserId)).Single());
+
+        var cash = Change("SubCashPayment", "Modified", "Pending", "Rejected", ("RecordedBy", Recorder), ("ReviewedBy", Reviewer));
+        Assert.Equal(("RecordRejected", Recorder), NotificationRules.For(cash, Reviewer).Select(item => (item.Type, item.RecipientUserId)).Single());
+    }
 }

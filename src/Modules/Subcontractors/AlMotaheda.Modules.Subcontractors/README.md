@@ -107,6 +107,14 @@ answers 404. A completed project takes no change except from an Executive (409 `
 | `PUT /api/projects/{pid}/subcontract-manpower/{id}/project-item` | subcontractors Edit |
 | `POST /api/projects/{pid}/subcontracts/{cid}/payments` | payments Create |
 | `POST /api/projects/{pid}/subcontract-payments/{id}/void` | payments Approve |
+| `POST /api/projects/{pid}/subcontracts/{cid}/submit` | subcontractors Create or Edit (contract review, `17-engineer-workspace.md`) |
+| `POST /api/projects/{pid}/subcontracts/{cid}/approve`, `/return` | subcontractors Approve, not the author or submitter |
+| `GET /api/projects/{pid}/subcontracts/{cid}/versions` | subcontractors View (terms with See money) |
+| `GET`, `POST /api/projects/{pid}/subcontracts/{cid}/amendments` | subcontractors View / Create or Edit |
+| `POST /api/projects/{pid}/subcontract-amendments/{id}/approve`, `/reject` | subcontractors Approve + active Executive, not the requester |
+| `POST /api/projects/{pid}/subcontracts/{cid}/payment-requests` | subcontractors Create (Company or Custody; never above what is owed) |
+| `GET /api/projects/{pid}/subcontract-cash-payments` | subcontractors View (own) or custody Approve (all) |
+| `POST /api/projects/{pid}/subcontract-cash-payments/{id}/confirm`, `/reject` | custody Approve, not the recorder or holder |
 
 Dates are `yyyy-MM-dd`; work and payments can't be dated in the future. Enums are sent and returned by name (any
 letter case). Edits, reviews, links and voids take the `rowVersion` of the last read and answer 409

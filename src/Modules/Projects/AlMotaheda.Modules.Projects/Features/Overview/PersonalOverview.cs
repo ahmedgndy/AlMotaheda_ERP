@@ -43,7 +43,8 @@ internal static class PersonalOverview
         IReadOnlyList<PendingExpenseRow> PendingExpenses,
         IReadOnlyList<MovementRow> RecentMovements,
         IReadOnlyList<SectionView> Sections,
-        string BalancePolicy);
+        string BalancePolicy,
+        IReadOnlyList<MovementRow>? PendingSettlements = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/me/overview", HandleAsync)
@@ -115,8 +116,12 @@ internal static class PersonalOverview
             }
         }
 
+        // Cash already paid out that waits for its review (weekly pay, subcontractor cash, purchases on custody): it is
+        // out of the balance now, and listed apart so it is never mistaken for money approved or still in hand.
+        var waiting = movements.Where(row => row.Pending).OrderBy(row => row.Date).ThenBy(row => row.SourceId).ToList();
+
         return TypedResults.Ok(new Response(
             me, clock.Today, memberships, custody, custody.Sum(row => row.Balance), custody.Sum(row => row.SpentPending), pending,
-            movements.OrderByDescending(row => row.Date).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck));
+            movements.OrderByDescending(row => row.Date).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting));
     }
 }

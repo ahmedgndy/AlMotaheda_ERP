@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.Contracts;
 
 /// <summary>
@@ -50,6 +52,7 @@ internal static class CreateSubcontract
         ContractDetails details,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -125,6 +128,8 @@ internal static class CreateSubcontract
             SubcontractorId = subcontractorId,
             CreatedAt = clock.UtcNow,
             CreatedBy = caller.UserId,
+            // Under review a new contract is a draft: no work or payment until someone else approves it.
+            Review = gate.ReviewRequired ? ContractReview.Draft : ContractReview.NotRequired,
         };
         fields.ApplyTo(contract);
         db.SubContracts.Add(contract);

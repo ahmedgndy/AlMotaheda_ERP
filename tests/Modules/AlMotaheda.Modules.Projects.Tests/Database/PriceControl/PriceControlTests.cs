@@ -108,6 +108,32 @@ public sealed class PriceControlTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task A_site_engineer_explains_a_price_above_its_range_but_never_decides_it_or_changes_the_reference()
+    {
+        await using var api = await PriceControlApi.StartGatedAsync(database);
+        var cast = await api.CastAsync();
+        var supplier = await api.CreateSupplierAsync(cast.Executive, "Cemex");
+        var cement = await api.CreatePriceItemAsync(cast.Executive, "Cement 42.5", "Ton", 1_000m, 1_200m);
+
+        // The engineer's explanation travels with the case (engineer workspace, 17-engineer-workspace.md).
+        var recorded = await api.RecordAsync(cast.Engineer, cast.ProjectId, PriceControlApi.CementPurchase(supplier, cement, 1_400m, "Only supplier open on Friday"));
+        var exceptionId = recorded.GetProperty("priceCheck").GetProperty("exception").Id();
+        Assert.Equal("Only supplier open on Friday", (await api.ExceptionAsync(cast.Executive, exceptionId)).GetProperty("reason").GetString());
+
+        // Deciding the case and changing the reference are not theirs: refused on the server.
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.DecideAsync(cast.Engineer, exceptionId, "approve", "My own price")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.DecideAsync(cast.Engineer, exceptionId, "approve-with-price", "My own price")).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, $"/api/price-items/{cement}/ranges", cast.Engineer,
+            new { kind = "Range", minPrice = 1_000m, maxPrice = 1_500m, effectiveFrom = Today, sourceNote = "Raise it" })).StatusCode);
+
+        // The record can't be approved around the case, and the reference is what it was.
+        var approveEarly = await api.ReviewAsync(cast.Accountant, cast.ProjectId, recorded, "approve");
+        Assert.Equal((HttpStatusCode.Conflict, "price_exception_pending"), (approveEarly.StatusCode, await CodeOf(approveEarly)));
+        var check = await Json(await api.SendAsync(HttpMethod.Get, $"/api/price-items/{cement}/check?unitPrice=1400&quantity=1&date={Today}", cast.Engineer));
+        Assert.Equal(1_200m, check.Money("maxPrice"));
+    }
+
+    [DatabaseFact]
     public async Task Decision_B_sets_the_company_reference_for_every_project_from_its_date_and_leaves_the_history_alone()
     {
         await using var api = await PriceControlApi.StartGatedAsync(database);

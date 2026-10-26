@@ -106,6 +106,15 @@ internal sealed class SubContract
 
     public string? Scope { get; set; }
 
+    /// <summary>The contract's own review (<see cref="ContractReviews"/>). Older contracts are <c>NotRequired</c>.</summary>
+    public ContractReview Review { get; set; } = ContractReview.NotRequired;
+
+    public DateTime? SubmittedAt { get; set; }
+    public int? SubmittedBy { get; set; }
+    public DateTime? ReviewedAt { get; set; }
+    public int? ReviewedBy { get; set; }
+    public string? ReviewNote { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public int CreatedBy { get; set; }
     public DateTime? UpdatedAt { get; set; }

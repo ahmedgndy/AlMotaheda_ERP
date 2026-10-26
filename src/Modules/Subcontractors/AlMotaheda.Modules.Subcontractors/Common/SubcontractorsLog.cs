@@ -65,6 +65,21 @@ internal sealed partial class SubcontractorsLog(ILogger<SubcontractorsLog> logge
     [LoggerMessage(EventId = 4062, Level = LogLevel.Information, Message = "User {ActorId} decided variation {VariationId} on contract {ContractId} of project {ProjectId}: {NewStatus}")]
     public partial void VariationDecided(int actorId, int projectId, int contractId, int variationId, string newStatus);
 
+    [LoggerMessage(EventId = 4071, Level = LogLevel.Information, Message = "User {ActorId} moved contract {ContractId} on project {ProjectId} to review state {Review}")]
+    public partial void ContractReviewed(int actorId, int projectId, int contractId, string review);
+
+    [LoggerMessage(EventId = 4072, Level = LogLevel.Information, Message = "User {ActorId} requested amendment {AmendmentId} on contract {ContractId} of project {ProjectId}")]
+    public partial void AmendmentRequested(int actorId, int projectId, int contractId, int amendmentId);
+
+    [LoggerMessage(EventId = 4073, Level = LogLevel.Information, Message = "User {ActorId} decided amendment {AmendmentId} on contract {ContractId} of project {ProjectId}: {NewStatus}; version {VersionNo}")]
+    public partial void AmendmentDecided(int actorId, int projectId, int contractId, int amendmentId, string newStatus, int? versionNo);
+
+    [LoggerMessage(EventId = 4081, Level = LogLevel.Information, Message = "User {ActorId} recorded cash payment {CashPaymentId} from the custody of user {HolderId} on contract {ContractId} of project {ProjectId}")]
+    public partial void CashPaymentRecorded(int actorId, int projectId, int contractId, int cashPaymentId, int holderId);
+
+    [LoggerMessage(EventId = 4082, Level = LogLevel.Information, Message = "User {ActorId} reviewed cash payment {CashPaymentId} on project {ProjectId}: {NewStatus}; payment {PaymentId}")]
+    public partial void CashPaymentReviewed(int actorId, int projectId, int cashPaymentId, string newStatus, int? paymentId);
+
     [LoggerMessage(EventId = 4091, Level = LogLevel.Warning, Message = "User {ActorId} was refused {Action}: {Reason}")]
     public partial void ActionRefused(int? actorId, string action, string reason);
 }

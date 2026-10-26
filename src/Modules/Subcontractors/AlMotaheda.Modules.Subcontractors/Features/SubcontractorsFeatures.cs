@@ -20,6 +20,7 @@ internal static class SubcontractorsFeatures
 
         // Reads the database and asks Access and Projects for names, so scoped.
         services.AddScoped<ContractDetails>();
+        services.AddScoped<Review.ContractGate>();
     }
 
     /// <param name="api">The shared <c>/api</c> group. Routes under one project start with <c>/projects/{projectId:int}</c>.</param>
@@ -51,6 +52,10 @@ internal static class SubcontractorsFeatures
 
         RecordSubPayment.Map(api);
         VoidSubPayment.Map(api);
+        SubPaymentRequests.Map(api);
+
+        Review.ContractReviewEndpoints.Map(api);
+        Review.ContractAmendments.Map(api);
 
         Variations.RequestVariation.Map(api);
         Variations.ApproveVariation.Map(api);

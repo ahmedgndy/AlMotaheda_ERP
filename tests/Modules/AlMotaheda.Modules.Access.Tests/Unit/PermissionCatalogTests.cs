@@ -29,13 +29,13 @@ public sealed class PermissionCatalogTests
         var links = PermissionCatalog.SeedRolePermissions().ToList();
 
         Assert.Equal(["executive", "manager", "engineer", "office_admin", "accountant", "staff", "hr", "purchasing"], roles.Select(role => role.Code));
-        Assert.Equal(232, links.Count);
-        Assert.Equal(232, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
+        Assert.Equal(234, links.Count);
+        Assert.Equal(234, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
 
         var countsByRole = links.GroupBy(link => link.RoleId).ToDictionary(group => group.Key, group => group.Count());
         Assert.Equal(92, countsByRole[PermissionCatalog.RoleId("executive")]);
         Assert.Equal(41, countsByRole[PermissionCatalog.RoleId("manager")]);
-        Assert.Equal(18, countsByRole[PermissionCatalog.RoleId("engineer")]);
+        Assert.Equal(20, countsByRole[PermissionCatalog.RoleId("engineer")]);
         Assert.Equal(8, countsByRole[PermissionCatalog.RoleId("office_admin")]);
         Assert.Equal(56, countsByRole[PermissionCatalog.RoleId("accountant")]);
         Assert.Equal(9, countsByRole[PermissionCatalog.RoleId("staff")]);
@@ -53,6 +53,9 @@ public sealed class PermissionCatalogTests
     [InlineData("office_admin", "office", "VCE")]
     [InlineData("staff", "fuel", "VC")]
     [InlineData("engineer", "payments", "")]
+    // Engineer workspace (decision E2): writes subcontracts and asks to pay them; never approves or sees their money.
+    [InlineData("engineer", "subcontractors", "VC")]
+    [InlineData("engineer", "catalog", "V")]
     [InlineData("hr", "hr", "VCEF")]
     [InlineData("hr", "payments", "")]
     [InlineData("accountant", "hr", "VAF")]

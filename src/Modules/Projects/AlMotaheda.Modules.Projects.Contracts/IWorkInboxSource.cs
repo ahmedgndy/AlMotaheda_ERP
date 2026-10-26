@@ -56,6 +56,15 @@ public static class WorkInboxRecordTypes
     /// <summary>A change of a subcontract's value waiting for a decision; its parent is the subcontract.</summary>
     public const string ContractVariation = "ContractVariation";
 
+    /// <summary>A subcontract submitted for review; its parent id is itself (17-engineer-workspace.md).</summary>
+    public const string SubContract = "SubContract";
+
+    /// <summary>A change request on a signed subcontract, for an Executive; the parent id is the subcontract.</summary>
+    public const string ContractAmendment = "ContractAmendment";
+
+    /// <summary>Cash paid to a subcontractor from a custody, for a custody reviewer; the parent id is the subcontract.</summary>
+    public const string SubCashPayment = "SubCashPayment";
+
     /// <summary>A transaction priced above its reference range, waiting for the Executive in Price Control.</summary>
     public const string PriceException = "PriceException";
 

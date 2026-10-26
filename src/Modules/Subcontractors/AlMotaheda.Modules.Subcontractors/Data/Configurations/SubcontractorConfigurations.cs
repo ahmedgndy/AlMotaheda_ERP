@@ -58,6 +58,7 @@ internal sealed class SubContractConfiguration : IEntityTypeConfiguration<SubCon
 
     public const int ContractNoMaxLength = 50;
     public const int ScopeMaxLength = 1000;
+    public const int ReviewNoteMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<SubContract> builder)
     {
@@ -68,6 +69,13 @@ internal sealed class SubContractConfiguration : IEntityTypeConfiguration<SubCon
             table.HasCheckConstraint("CK_SubContract_Value", "[Value] > 0");
             table.HasCheckConstraint("CK_SubContract_Retention", "[RetentionPercent] >= 0 AND [RetentionPercent] <= 100");
             table.HasCheckConstraint("CK_SubContract_Dates", "[EndDate] IS NULL OR [EndDate] >= [StartDate]");
+            table.HasCheckConstraint("CK_SubContract_Review", $"[Review] IN ({SqlList.Of(Enum.GetNames<ContractReview>())})");
+
+            // A decided contract names its reviewer. IS (NOT) NULL first: a CHECK passes when unknown.
+            table.HasCheckConstraint(
+                "CK_SubContract_Reviewed",
+                "([Review] IN ('Approved', 'Returned') AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL) "
+                + "OR ([Review] NOT IN ('Approved', 'Returned'))");
 
             // A daily rate exists exactly on a daily-rate contract. IS (NOT) NULL first: a CHECK passes when unknown.
             table.HasCheckConstraint(
@@ -81,6 +89,9 @@ internal sealed class SubContractConfiguration : IEntityTypeConfiguration<SubCon
         builder.Property(contract => contract.ContractNo).HasMaxLength(ContractNoMaxLength).IsUnicode();
         builder.Property(contract => contract.RetentionPercent).HasPrecision(5, 2);
         builder.Property(contract => contract.Scope).HasMaxLength(ScopeMaxLength).IsUnicode();
+        // Older rows get NotRequired from the migration's column default.
+        builder.Property(contract => contract.Review).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(contract => contract.ReviewNote).HasMaxLength(ReviewNoteMaxLength).IsUnicode();
         builder.Property(contract => contract.RowVersion).IsRowVersion();
 
         // One engagement per company, project and main work item. HasFilter(null): SQL Server treats NULL items as

@@ -77,7 +77,7 @@ internal sealed class CustodyEntryConfiguration : IEntityTypeConfiguration<Custo
             table.HasCheckConstraint("CK_CustodyEntry_Source", "([SourceType] IS NULL AND [SourceId] IS NULL) OR ([SourceType] IS NOT NULL AND [SourceId] IS NOT NULL)");
 
             // Fundings and returns are final when written; only a payroll outflow waits for its settlement's review.
-            table.HasCheckConstraint("CK_CustodyEntry_Pending", "[Status] = 'Posted' OR [Kind] = 'Payroll'");
+            table.HasCheckConstraint("CK_CustodyEntry_Pending", "[Status] = 'Posted' OR [Kind] IN ('Payroll', 'Payment')");
         });
 
         builder.Property(entry => entry.Kind).HasConversion<string>().HasMaxLength(30).IsUnicode(false);

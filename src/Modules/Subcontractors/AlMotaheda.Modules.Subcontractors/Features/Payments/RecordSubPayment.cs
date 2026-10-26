@@ -14,6 +14,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.Payments;
 
 /// <summary>
@@ -58,6 +60,7 @@ internal static class RecordSubPayment
         IPaymentRequests requests,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -106,6 +109,11 @@ internal static class RecordSubPayment
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (await gate.SignedAsync(projectId, contractId, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         var sent = new PaymentContent(paymentDate!.Value, amount!.Value, method, purpose);
@@ -191,14 +199,14 @@ internal static class RecordSubPayment
         return TypedResults.Created($"/api/payment-requests/{created.Id}", created);
     }
 
-    private sealed record PaymentContent(DateOnly PaymentDate, decimal Amount, SubPaymentMethod Method, SubPaymentPurpose Purpose);
+    internal sealed record PaymentContent(DateOnly PaymentDate, decimal Amount, SubPaymentMethod Method, SubPaymentPurpose Purpose);
 
     /// <summary>
     /// The answer for a key that was used before: the first payment (200) when it is on this contract and asks for the
     /// same payment; 409 when the key was used on another contract or for a different payment (amount, date, method or
     /// purpose); <c>null</c> when the key is new.
     /// </summary>
-    private static async Task<Results<Created<PaymentRequestRef>, Ok<PaymentRequestRef>, ValidationProblem, ProblemHttpResult>?> FindRepeatAsync(
+    internal static async Task<Results<Created<PaymentRequestRef>, Ok<PaymentRequestRef>, ValidationProblem, ProblemHttpResult>?> FindRepeatAsync(
         IPaymentRequests requests, int projectId, int contractId, Guid idempotencyKey, PaymentContent sent, CancellationToken cancellationToken)
     {
         if (await requests.FindByKeyAsync(idempotencyKey, cancellationToken) is not { } existing)

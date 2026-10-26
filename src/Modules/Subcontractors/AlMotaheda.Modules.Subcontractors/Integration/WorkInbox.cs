@@ -15,14 +15,51 @@ internal sealed class SubcontractorsInboxSource(SubcontractorsDbContext db) : IW
 {
     public async Task<IReadOnlyList<WorkInboxItem>> ListAsync(WorkInboxQuery query, CancellationToken cancellationToken)
     {
-        if (!query.Caller.HasPermission(SubPermissions.Module, PermissionAction.Approve))
-        {
-            return [];
-        }
-
         var ids = query.ProjectIds.ToList();
         var me = query.UserId;
         var seesMoney = query.Caller.HasPermission(SubPermissions.Module, PermissionAction.SeeMoney);
+
+        // Cash paid from a custody waits for a custody reviewer, who may not review subcontract work.
+        var cash = query.Caller.HasPermission(SubPermissions.Custody, PermissionAction.Approve)
+            ? await db.SubCashPayments.AsNoTracking()
+                .Where(payment => ids.Contains(payment.ProjectId) && payment.Status == CashPaymentStatus.Pending && payment.RecordedBy != me && payment.HolderUserId != me)
+                .OrderBy(payment => payment.RecordedAt)
+                .Take(query.Limit)
+                .Select(payment => new
+                {
+                    payment.Id, payment.ProjectId, payment.ContractId, payment.PaidOn, payment.RecordedAt, payment.RecordedBy, payment.Amount,
+                    payment.Contract.Subcontractor.NameAr, payment.Contract.Subcontractor.NameEn,
+                })
+                .ToListAsync(cancellationToken)
+            : [];
+        var cashItems = cash.Select(payment => new WorkInboxItem(
+            WorkInboxReasons.Review, WorkInboxRecordTypes.SubCashPayment, payment.ProjectId, payment.Id, payment.ContractId, payment.PaidOn, payment.RecordedAt,
+            Name(payment.NameAr, payment.NameEn), payment.Amount, payment.RecordedBy, null)).ToList();
+
+        if (!query.Caller.HasPermission(SubPermissions.Module, PermissionAction.Approve))
+        {
+            return cashItems;
+        }
+
+        // Contracts sent for review by someone else, and (for an Executive) amendments asked by someone else.
+        var contracts = await db.SubContracts.AsNoTracking()
+            .Where(contract => ids.Contains(contract.ProjectId) && contract.Review == ContractReview.Submitted && contract.CreatedBy != me && contract.SubmittedBy != me)
+            .OrderBy(contract => contract.SubmittedAt)
+            .Take(query.Limit)
+            .Select(contract => new { contract.Id, contract.ProjectId, contract.SubmittedAt, contract.SubmittedBy, contract.Value, contract.Subcontractor.NameAr, contract.Subcontractor.NameEn })
+            .ToListAsync(cancellationToken);
+        var amendments = query.Caller.GetRoleCode() == Modules.Access.Contracts.AccessRoles.Executive
+            ? await db.ContractAmendments.AsNoTracking()
+                .Where(amendment => ids.Contains(amendment.ProjectId) && amendment.Status == AmendmentStatus.Pending && amendment.RequestedBy != me)
+                .OrderBy(amendment => amendment.RequestedAt)
+                .Take(query.Limit)
+                .Select(amendment => new
+                {
+                    amendment.Id, amendment.ProjectId, amendment.ContractId, amendment.RequestedAt, amendment.RequestedBy, amendment.ValueChange, amendment.Reason,
+                    amendment.Contract.Subcontractor.NameAr, amendment.Contract.Subcontractor.NameEn,
+                })
+                .ToListAsync(cancellationToken)
+            : [];
 
         var measurements = await db.ProgressMeasurements.AsNoTracking()
             .Where(work => ids.Contains(work.ContractItem.Contract.ProjectId) && work.Status == WorkStatus.Recorded && work.CreatedBy != me)
@@ -60,6 +97,15 @@ internal sealed class SubcontractorsInboxSource(SubcontractorsDbContext db) : IW
 
         return
         [
+            .. cashItems,
+            .. contracts.Select(contract => new WorkInboxItem(
+                WorkInboxReasons.Review, WorkInboxRecordTypes.SubContract, contract.ProjectId, contract.Id, contract.Id,
+                DateOnly.FromDateTime(contract.SubmittedAt ?? default), contract.SubmittedAt ?? default, Name(contract.NameAr, contract.NameEn),
+                seesMoney ? contract.Value : null, contract.SubmittedBy, null)),
+            .. amendments.Select(amendment => new WorkInboxItem(
+                WorkInboxReasons.Review, WorkInboxRecordTypes.ContractAmendment, amendment.ProjectId, amendment.Id, amendment.ContractId,
+                DateOnly.FromDateTime(amendment.RequestedAt), amendment.RequestedAt, $"{Name(amendment.NameAr, amendment.NameEn)} · {amendment.Reason}",
+                seesMoney ? amendment.ValueChange : null, amendment.RequestedBy, null)),
             .. variations.Select(variation => new WorkInboxItem(
                 WorkInboxReasons.Review, WorkInboxRecordTypes.ContractVariation, variation.ProjectId, variation.Id, variation.ContractId,
                 DateOnly.FromDateTime(variation.RequestedAt), variation.RequestedAt, $"{Name(variation.NameAr, variation.NameEn)} · {variation.Reason}",

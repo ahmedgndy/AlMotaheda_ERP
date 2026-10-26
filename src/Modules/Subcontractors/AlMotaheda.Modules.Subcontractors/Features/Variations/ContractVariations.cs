@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.Variations;
 
 /// <summary>
@@ -40,6 +42,7 @@ internal static class RequestVariation
         IUserDirectory users,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -69,6 +72,11 @@ internal static class RequestVariation
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (await gate.SignedAsync(projectId, contractId, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
@@ -140,8 +148,8 @@ internal static class ApproveVariation
 
     internal static Task<Results<Ok<VariationView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int variationId, VariationDecisionRequest request, HttpContext httpContext, SubcontractorsDbContext db, IProjectAccess access,
-        IUserDirectory users, CompanyClock clock, SubcontractorsLog log, CancellationToken cancellationToken) =>
-        VariationDecision.HandleAsync(VariationStatus.Approved, projectId, variationId, request, httpContext, db, access, users, clock, log, cancellationToken);
+        IUserDirectory users, CompanyClock clock, SubcontractorsLog log, ContractGate gate, CancellationToken cancellationToken) =>
+        VariationDecision.HandleAsync(VariationStatus.Approved, projectId, variationId, request, httpContext, db, access, users, clock, log, gate, cancellationToken);
 }
 
 /// <summary><c>POST /api/projects/{pid}/subcontract-variations/{id}/reject</c>: the contract keeps its value.</summary>
@@ -155,8 +163,8 @@ internal static class RejectVariation
 
     internal static Task<Results<Ok<VariationView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int variationId, VariationDecisionRequest request, HttpContext httpContext, SubcontractorsDbContext db, IProjectAccess access,
-        IUserDirectory users, CompanyClock clock, SubcontractorsLog log, CancellationToken cancellationToken) =>
-        VariationDecision.HandleAsync(VariationStatus.Rejected, projectId, variationId, request, httpContext, db, access, users, clock, log, cancellationToken);
+        IUserDirectory users, CompanyClock clock, SubcontractorsLog log, ContractGate gate, CancellationToken cancellationToken) =>
+        VariationDecision.HandleAsync(VariationStatus.Rejected, projectId, variationId, request, httpContext, db, access, users, clock, log, gate, cancellationToken);
 }
 
 /// <summary>
@@ -177,11 +185,19 @@ internal static class VariationDecision
         IUserDirectory users,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
+        }
+
+        // Under contract review a value change of a signed contract is an amendment: an active Executive decides (E4).
+        if (gate.ReviewRequired && !await gate.IsActiveExecutiveAsync(httpContext.User, cancellationToken))
+        {
+            log.ActionRefused(caller.UserId, $"Variation{target}", "not an active Executive");
+            return SubcontractorsProblems.ExecutiveOnly();
         }
 
         var errors = new ValidationErrors();

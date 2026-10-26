@@ -21,6 +21,11 @@ internal sealed class SubcontractorsDbContext(DbContextOptions<SubcontractorsDbC
     public DbSet<SubPayment> SubPayments => Set<SubPayment>();
     public DbSet<SubPaymentAllocation> SubPaymentAllocations => Set<SubPaymentAllocation>();
     public DbSet<ContractVariation> ContractVariations => Set<ContractVariation>();
+    public DbSet<ContractAmendment> ContractAmendments => Set<ContractAmendment>();
+    public DbSet<ContractAmendmentLine> ContractAmendmentLines => Set<ContractAmendmentLine>();
+    public DbSet<ContractVersion> ContractVersions => Set<ContractVersion>();
+    public DbSet<SubCashPayment> SubCashPayments => Set<SubCashPayment>();
+    public DbSet<SubcontractAlert> SubcontractAlerts => Set<SubcontractAlert>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {

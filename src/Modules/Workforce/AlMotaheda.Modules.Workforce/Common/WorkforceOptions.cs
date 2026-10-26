@@ -14,10 +14,27 @@ internal sealed class WorkforceOptions
     /// <summary>How much more an overtime hour pays than a regular hour (decision W3: 1.5).</summary>
     public decimal OvertimeMultiplier { get; set; } = 1.5m;
 
-    /// <summary>The first day of the pay week (the weekly screens default to the week that holds today). Saturday in Egypt.</summary>
+    /// <summary>
+    /// The first day of the company's work week (<c>Workforce:WeekStartsOn</c>, default Saturday: the site week runs
+    /// Saturday to Friday). Weekly statements and the default settlement period follow it.
+    /// </summary>
     public DayOfWeek WeekStartsOn { get; set; } = DayOfWeek.Saturday;
 
     public LaborPaySettings PaySettings => new(RegularHours, OvertimeMultiplier);
+}
+
+/// <summary>The company's work week, with no database access.</summary>
+internal static class WorkWeek
+{
+    /// <summary>The first day of the week that holds <paramref name="date"/>.</summary>
+    public static DateOnly Start(DateOnly date, DayOfWeek startsOn) => date.AddDays(-(((int)date.DayOfWeek - (int)startsOn + 7) % 7));
+
+    /// <summary>The seven days of the week that holds <paramref name="date"/>.</summary>
+    public static (DateOnly From, DateOnly To) Of(DateOnly date, DayOfWeek startsOn)
+    {
+        var start = Start(date, startsOn);
+        return (start, start.AddDays(6));
+    }
 }
 
 /// <summary>Stops the application at startup when a setting would make the pay arithmetic meaningless.</summary>

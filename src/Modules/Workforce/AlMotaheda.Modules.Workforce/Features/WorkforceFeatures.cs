@@ -57,5 +57,6 @@ internal static class WorkforceFeatures
         Settlements.SettlementEndpoints.Map(api);
         Corrections.CorrectionEndpoints.Map(api);
         Team.TeamEndpoints.Map(api);
+        Settlements.WeeklyStatement.Map(api);
     }
 }

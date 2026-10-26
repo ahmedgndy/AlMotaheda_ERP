@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Create the migration again.");
-        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations", "EngineerSubcontractReview"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -30,6 +30,11 @@ public sealed class DatabaseSchemaTests
     [InlineData("ManpowerSheet")]
     [InlineData("SubPayment")]
     [InlineData("SubPaymentAllocation")]
+    [InlineData("ContractAmendment")]
+    [InlineData("ContractAmendmentLine")]
+    [InlineData("ContractVersion")]
+    [InlineData("SubCashPayment")]
+    [InlineData("SubcontractAlert")]
     public void Tables_live_in_the_sub_schema(string table)
     {
         using var db = CreateContext();
@@ -39,6 +44,13 @@ public sealed class DatabaseSchemaTests
 
     [Theory]
     [InlineData("CREATE UNIQUE INDEX [UX_Subcontractor_NameEn] ON [sub].[Subcontractor] ([NameEn])")]
+    // Engineer workspace: one pending amendment, versions numbered once, one cash payment per key and per payment.
+    [InlineData("CREATE UNIQUE INDEX [UX_ContractAmendment_Pending] ON [sub].[ContractAmendment] ([ContractId]) WHERE [Status] = 'Pending'")]
+    [InlineData("CREATE UNIQUE INDEX [UX_ContractVersion_Contract_VersionNo] ON [sub].[ContractVersion] ([ContractId], [VersionNo])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_SubCashPayment_IdempotencyKey] ON [sub].[SubCashPayment] ([IdempotencyKey])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_SubCashPayment_PaymentId] ON [sub].[SubCashPayment] ([PaymentId]) WHERE [PaymentId] IS NOT NULL")]
+    [InlineData("CONSTRAINT [CK_SubContract_Review] CHECK ([Review] IN ('NotRequired', 'Draft', 'Submitted', 'Returned', 'Approved'))")]
+    [InlineData("CONSTRAINT [CK_SubCashPayment_Amount] CHECK ([Amount] > 0)")]
     [InlineData("CREATE UNIQUE INDEX [UX_SubContract_Project_Subcontractor_Item] ON [sub].[SubContract] ([ProjectId], [SubcontractorId], [ProjectItemId])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ContractVariation_Pending] ON [sub].[ContractVariation] ([ContractId]) WHERE [Status] = 'Pending'")]
     [InlineData("CREATE UNIQUE INDEX [UX_SubContract_ContractNo] ON [sub].[SubContract] ([ContractNo]) WHERE [ContractNo] IS NOT NULL")]

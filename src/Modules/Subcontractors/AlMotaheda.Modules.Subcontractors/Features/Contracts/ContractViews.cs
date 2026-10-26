@@ -43,7 +43,13 @@ internal sealed record SubcontractView(
     string? ProjectItemNameAr = null,
     string? ProjectItemNameEn = null,
     decimal? ApprovedVariations = null,
-    decimal? EffectiveValue = null)
+    decimal? EffectiveValue = null,
+    string Review = nameof(ContractReview.NotRequired),
+    DateTime? SubmittedAt = null,
+    int? SubmittedBy = null,
+    DateTime? ReviewedAt = null,
+    int? ReviewedBy = null,
+    string? ReviewNote = null)
 {
     public static SubcontractView From(
         ContractListRow row, ContractAccount account, bool seesMoney, IReadOnlyDictionary<int, ProjectItemRef>? itemNames = null)
@@ -56,6 +62,12 @@ internal sealed record SubcontractView(
             ProjectItemNameEn = item?.NameEn,
             ApprovedVariations = seesMoney ? row.ApprovedVariations : null,
             EffectiveValue = seesMoney ? row.Value + row.ApprovedVariations : null,
+            Review = row.Review.ToString(),
+            SubmittedAt = row.SubmittedAt,
+            SubmittedBy = row.SubmittedBy,
+            ReviewedAt = row.ReviewedAt,
+            ReviewedBy = row.ReviewedBy,
+            ReviewNote = row.ReviewNote,
         };
     }
 

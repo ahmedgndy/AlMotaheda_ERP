@@ -42,6 +42,7 @@
 | T15 | A reviewer's custody adjustment is a ledger transaction the holder is told of and may dispute; a reviewer resolves by keeping it or undoing it with an opposite adjustment. Never a payroll deduction | The brief: no balance overwrite, every change reconstructible, deductions only through HR |
 | T16 | A new price item's first range is approved only when a database-checked Executive creates it; otherwise it is a pending proposal like any later change. Permission removals are audited through the change tracker; the audit table refuses updates and deletes by trigger | Section 14 and 17: no one's own number becomes the reference without the Executive; the trail is complete and immutable |
 | T17 | The Office custody joins Finance's registry as kind `Office` through `OfficeCustodyLedgerSource` (supersedes T6's reservation): the Office ledger stays the one ledger; Finance writes transfers and adjustments into it in its transaction | The user chose option (a): merge the Office branch, then register its custody; one hierarchy, one central page |
+| E1–E7 | Engineer workspace: contract review (`Subcontractors:ContractReview`), engineer subcontractors View + Create only, a worker's tasks are allocation portions, Executive-only amendments, payment requests capped at what is owed, no "earnings" shown, custody cash confirmed by a custody reviewer. Details and the open owner questions in `17-engineer-workspace.md` §2 | Least privilege where the brief left the policy open |
 
 ## 2. Open business questions (need an answer from the company)
 

@@ -19,6 +19,9 @@ public sealed class SettlementApiSecurityTests
         // Labor money or a custody to pay from, and workers View.
         { "GET", "/api/projects/1/labor/payable", "workers:VCEA;custody:VEAF" },
         { "GET", "/api/projects/1/labor/payable", "workers:CEAF;custody:VCEAF" },
+        // The weekly statement (17-engineer-workspace.md): the same rule as the payable screen.
+        { "GET", "/api/projects/1/labor/weekly-statement", "workers:VCEA;custody:VEAF" },
+        { "GET", "/api/projects/1/labor/weekly-statement", "workers:CEAF;custody:VCEAF" },
         { "GET", "/api/projects/1/labor/settlements", "workers:VCEA;custody:VEAF" },
         { "GET", "/api/projects/1/labor/settlements/2", "workers:VCEA;custody:VEAF" },
         { "POST", "/api/projects/1/labor/settlements", "workers:VEAF;custody:VCEAF" },

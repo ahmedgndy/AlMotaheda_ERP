@@ -85,6 +85,10 @@ internal sealed class TestApplication : IAsyncDisposable
             ["Database:ApplyMigrationsOnStartup"] = "false",
             ["Access:Bootstrap:Email"] = null,
             ["Access:Bootstrap:Password"] = null,
+
+            // appsettings.json ships contract review on (17-engineer-workspace.md). The older subcontract tests use a
+            // contract as soon as it is saved; the review tests set "Required" again.
+            ["Subcontractors:ContractReview"] = "Off",
         });
 
         if (configuration is not null)

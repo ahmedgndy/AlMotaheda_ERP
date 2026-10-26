@@ -25,6 +25,12 @@ internal sealed class ContractListRow
     public string? Scope { get; init; }
     public int ItemCount { get; init; }
     public int? ProjectItemId { get; init; }
+    public ContractReview Review { get; init; }
+    public DateTime? SubmittedAt { get; init; }
+    public int? SubmittedBy { get; init; }
+    public DateTime? ReviewedAt { get; init; }
+    public int? ReviewedBy { get; init; }
+    public string? ReviewNote { get; init; }
 
     /// <summary>The approved variations: the contract is worth <see cref="Value"/> + this.</summary>
     public decimal ApprovedVariations { get; init; }
@@ -211,6 +217,12 @@ internal static class ContractQueries
             Scope = contract.Scope,
             ItemCount = contract.Items.Count,
             ProjectItemId = contract.ProjectItemId,
+            Review = contract.Review,
+            SubmittedAt = contract.SubmittedAt,
+            SubmittedBy = contract.SubmittedBy,
+            ReviewedAt = contract.ReviewedAt,
+            ReviewedBy = contract.ReviewedBy,
+            ReviewNote = contract.ReviewNote,
             ApprovedVariations = contract.Variations.Where(variation => variation.Status == VariationStatus.Approved)
                 .Sum(variation => (decimal?)variation.Amount) ?? 0,
             CreatedAt = contract.CreatedAt,

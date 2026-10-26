@@ -396,9 +396,9 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_CustodyEntry_Amount", "[Amount] > 0");
 
-                            t.HasCheckConstraint("CK_CustodyEntry_Kind", "[Kind] IN ('Funding', 'Return', 'Payroll', 'AdjustmentIn', 'AdjustmentOut')");
+                            t.HasCheckConstraint("CK_CustodyEntry_Kind", "[Kind] IN ('Funding', 'Return', 'Payroll', 'AdjustmentIn', 'AdjustmentOut', 'Payment')");
 
-                            t.HasCheckConstraint("CK_CustodyEntry_Pending", "[Status] = 'Posted' OR [Kind] = 'Payroll'");
+                            t.HasCheckConstraint("CK_CustodyEntry_Pending", "[Status] = 'Posted' OR [Kind] IN ('Payroll', 'Payment')");
 
                             t.HasCheckConstraint("CK_CustodyEntry_Source", "([SourceType] IS NULL AND [SourceId] IS NULL) OR ([SourceType] IS NOT NULL AND [SourceId] IS NOT NULL)");
 

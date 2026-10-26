@@ -30,6 +30,12 @@ internal static class SubcontractorsProblems
     public const string ContractItemNotMain = "contract_item_not_main";
     public const string VariationPending = "variation_pending";
     public const string VariationBelowExecuted = "variation_below_executed";
+    public const string ContractLockedCode = "contract_locked";
+    public const string ContractNotApprovedCode = "contract_not_approved";
+    public const string AmendmentPendingCode = "amendment_pending";
+    public const string AmendmentBelowMeasuredCode = "amendment_below_measured";
+    public const string ExceedsOutstanding = "exceeds_outstanding";
+    public const string ExecutiveOnlyCode = "executive_only";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -130,6 +136,32 @@ internal static class SubcontractorsProblems
 
     public static ProblemHttpResult KeyUsedElsewhere() =>
         Conflict(IdempotencyKeyReused, "This idempotency key was already used for a different payment. Make a new key for a new payment.");
+
+    /// <summary>An approved contract's terms and lines are frozen: they change only through an amendment.</summary>
+    public static ProblemHttpResult ContractLocked() =>
+        Conflict(ContractLockedCode, "This contract is approved. Its terms and lines change only through an amendment approved by an Executive.");
+
+    /// <summary>Work, payments and changes need a contract that was approved first.</summary>
+    public static ProblemHttpResult ContractNotApproved() =>
+        Conflict(ContractNotApprovedCode, "This contract is not approved yet. Submit it for review first.");
+
+    public static ProblemHttpResult AmendmentAlreadyPending() =>
+        Conflict(AmendmentPendingCode, "An amendment of this contract is already waiting for a decision.");
+
+    public static ProblemHttpResult AmendmentBelowMeasured(int contractItemId) =>
+        Conflict(AmendmentBelowMeasuredCode, $"Line {contractItemId} can't go below the quantity already measured on it.");
+
+    public static ProblemHttpResult AmendmentNotFound() => NotFound("contract amendment");
+
+    public static ProblemHttpResult CashPaymentNotFound() => NotFound("cash payment");
+
+    /// <summary>A payment request is never more than what is owed on approved work now.</summary>
+    public static ProblemHttpResult OverOutstanding(decimal outstanding) =>
+        Conflict(ExceedsOutstanding, $"This is more than what is owed on approved work now ({outstanding:0.00}).");
+
+    /// <summary>Only an active Executive (checked in the database) decides this.</summary>
+    public static ProblemHttpResult ExecutiveOnly() =>
+        ApiProblem.Create(StatusCodes.Status403Forbidden, ExecutiveOnlyCode, "Only an Executive can decide a change of an approved contract.");
 
     public static ProblemHttpResult AlreadyVoided() =>
         Conflict(PaymentAlreadyVoided, "This payment is already voided.");

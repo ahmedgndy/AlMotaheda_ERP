@@ -34,6 +34,9 @@ internal static class CustodyMovementTypes
     public const string Return = "Return";
     public const string Payroll = "Payroll";
 
+    /// <summary>Cash paid to a subcontractor from the custody (waiting for review while pending).</summary>
+    public const string Payment = "Payment";
+
     /// <summary>A material bought on site and paid in cash (a supply record on custody).</summary>
     public const string Purchase = "Purchase";
 

@@ -51,6 +51,11 @@ internal static class NotificationTypes
     public const string OfficeSpendRequested = "OfficeSpendRequested";
     public const string LowBattery = "LowBattery";
 
+    // Engineer workspace (Subcontractors): a contract, an amendment or custody cash waiting for a reviewer.
+    public const string SubcontractReviewNeeded = "SubcontractReviewNeeded";
+    public const string SubcontractAmendmentRequested = "SubcontractAmendmentRequested";
+    public const string SubcontractCashRecorded = "SubcontractCashRecorded";
+
     // Vehicle GPS (Fleet module).
     public const string VehicleTrackingLost = "VehicleTrackingLost";
     public const string VehicleTrackingBack = "VehicleTrackingBack";
@@ -114,6 +119,9 @@ internal static class NotificationRules
         ["CorrectionAlert"] = ("labor correction", "تصحيح يومية العمالة"),
         ["LineCorrection"] = ("labor correction", "تصحيح يومية العمالة"),
         ["ContractVariation"] = ("subcontract value change", "تعديل قيمة عقد الباطن"),
+        ["ContractAmendment"] = ("subcontract amendment", "ملحق عقد مقاول الباطن"),
+        ["SubCashPayment"] = ("cash payment to a subcontractor", "الدفعة النقدية لمقاول الباطن"),
+        ["SubcontractAlert"] = ("subcontract", "عقد مقاول الباطن"),
         ["CustodyEntry"] = ("custody", "العهدة"),
         ["CustodyTransfer"] = ("custody transfer", "تحويل العهدة"),
         ["CustodyTransferAlert"] = ("custody transfer", "تحويل العهدة"),
@@ -223,6 +231,19 @@ internal static class NotificationRules
         // Subcontract value changes (Subcontractors): whoever asked hears the decision.
         new("ContractVariation", "Approved", "RequestedBy", NotificationTypes.RecordApproved),
         new("ContractVariation", "Rejected", "RequestedBy", NotificationTypes.RecordRejected),
+
+        // Engineer workspace (17-engineer-workspace.md): reviewers in the project's scope hear through alert rows (one
+        // per record, stage, round and person; never the actor); the author hears every decision.
+        new("SubcontractAlert", null, "RecipientUserId", NotificationTypes.SubcontractReviewNeeded, Stage: "ContractSubmitted"),
+        new("SubcontractAlert", null, "RecipientUserId", NotificationTypes.SubcontractAmendmentRequested, Stage: "AmendmentRequested"),
+        new("SubcontractAlert", null, "RecipientUserId", NotificationTypes.SubcontractCashRecorded, Stage: "CashPaymentRecorded"),
+        // A contract's status is its work status, so its review decision reaches its author as an alert row too.
+        new("SubcontractAlert", null, "RecipientUserId", NotificationTypes.RecordApproved, Stage: "ContractApproved"),
+        new("SubcontractAlert", null, "RecipientUserId", NotificationTypes.RecordReturned, Stage: "ContractReturned"),
+        new("ContractAmendment", "Approved", "RequestedBy", NotificationTypes.RecordApproved),
+        new("ContractAmendment", "Rejected", "RequestedBy", NotificationTypes.RecordRejected),
+        new("SubCashPayment", "Confirmed", "RecordedBy", NotificationTypes.RecordApproved),
+        new("SubCashPayment", "Rejected", "RecordedBy", NotificationTypes.RecordRejected),
 
         // Cash custody (Projects): the holder hears of every funding, return or wage payment someone else records.
         new("CustodyEntry", null, "HolderUserId", NotificationTypes.CustodyChanged),
@@ -385,6 +406,9 @@ internal static class NotificationRules
         NotificationTypes.OfficeCashDiscrepancy => ("A cash count does not match the custody balance", "جرد النقدية لا يطابق رصيد العهدة"),
         NotificationTypes.OfficeSpendRequested => ("An office repair or purchase request is waiting for review", "طلب صيانة أو شراء للمكتب بانتظار المراجعة"),
         NotificationTypes.LowBattery => ("A site engineer's phone battery is low", "بطارية هاتف مهندس الموقع منخفضة"),
+        NotificationTypes.SubcontractReviewNeeded => ("A subcontract is waiting for your review", "عقد مقاول باطن بانتظار مراجعتك"),
+        NotificationTypes.SubcontractAmendmentRequested => ("A subcontract amendment is waiting for your decision", "ملحق عقد مقاول باطن بانتظار قرارك"),
+        NotificationTypes.SubcontractCashRecorded => ("Cash paid to a subcontractor from a custody is waiting for review", "دفعة نقدية لمقاول باطن من العهدة بانتظار المراجعة"),
         NotificationTypes.VehicleTrackingLost => ("A vehicle stopped reporting its position", "توقفت مركبة عن إرسال موقعها"),
         NotificationTypes.VehicleTrackingBack => ("A vehicle is reporting its position again", "عادت المركبة لإرسال موقعها"),
         NotificationTypes.WorkerRegistered => ("A new worker was registered", "تم تسجيل عامل جديد"),

@@ -64,6 +64,9 @@ internal enum CustodyEntryKind
 
     /// <summary>A reviewed adjustment down.</summary>
     AdjustmentOut,
+
+    /// <summary>Cash paid to a party other than workers (a subcontractor), held until its record is reviewed.</summary>
+    Payment,
 }
 
 /// <summary>The sign of a custody entry kind: cash in is positive.</summary>

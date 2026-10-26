@@ -59,6 +59,9 @@ internal static class PermissionCatalog
                 ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
                 ["equipment"] = "V", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
+                // Writes subcontracts and asks to pay them (engineer workspace, decision E2): never edits a signed
+                // contract, approves, or sees subcontract money.
+                ["subcontractors"] = "VC",
             },
             [RoleCodes.OfficeAdmin] = new Dictionary<string, string>
             {

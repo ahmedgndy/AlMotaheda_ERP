@@ -10,6 +10,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.ContractItems;
 
 /// <summary>
@@ -48,6 +50,7 @@ internal static class CreateContractItem
         ContractDetails details,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
@@ -76,6 +79,11 @@ internal static class CreateContractItem
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (await gate.EditableAsync(projectId, contractId, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         var contractRow = await db.SubContracts.AsNoTracking()

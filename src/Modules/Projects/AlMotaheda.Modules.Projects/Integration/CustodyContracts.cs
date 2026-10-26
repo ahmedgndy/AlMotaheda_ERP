@@ -55,7 +55,8 @@ internal sealed class CustodyLedgerContract(
         {
             ProjectId = outflow.ProjectId,
             HolderUserId = outflow.HolderUserId,
-            Kind = CustodyEntryKind.Payroll,
+            // Wages are payroll; any other paying record is a payment to its party.
+            Kind = outflow.SourceType == CustodySourceTypes.PayrollSettlement ? CustodyEntryKind.Payroll : CustodyEntryKind.Payment,
             Amount = outflow.Amount,
             EntryDate = outflow.EntryDate,
             Method = outflow.Method,
@@ -196,7 +197,7 @@ internal sealed class ProjectCustodyLedgerSource(
         var movements = (await CustodyQueries.MovementsAsync(db, referenceId, holder, cancellationToken)).Select(row => row.Movement).ToList();
         var evidence = await EvidenceAsync(movements, cancellationToken);
         var inPeriod = movements.Where(movement => !movement.Pending && movement.Date >= from && movement.Date <= to && movement.Status != nameof(CustodyEntryStatus.Released)).ToList();
-        var spent = inPeriod.Where(movement => movement.Kind is null or CustodyEntryKind.Payroll or CustodyEntryKind.AdjustmentOut).ToList();
+        var spent = inPeriod.Where(movement => movement.Kind is null or CustodyEntryKind.Payroll or CustodyEntryKind.Payment or CustodyEntryKind.AdjustmentOut).ToList();
         var unsupported = spent.Where(movement => movement.Kind is null && !evidence.Contains((movement.SourceType, movement.SourceId))).ToList();
         var pending = movements.Where(movement => movement.Pending).ToList();
         return new CustodyActivity(

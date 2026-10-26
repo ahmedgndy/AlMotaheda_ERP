@@ -12,6 +12,9 @@ internal static class SubPermissions
 
     /// <summary>Recording a payment needs Create, voiding one needs Approve (decision G4).</summary>
     public const string Payments = "payments";
+
+    /// <summary>Cash custody: reviewing cash paid out of a custody needs its Approve.</summary>
+    public const string Custody = "custody";
 }
 
 /// <summary>The signed-in caller, as read from the access token.</summary>

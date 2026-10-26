@@ -49,6 +49,20 @@ public sealed class SubcontractorsApiSecurityTests
         { "POST", "/api/projects/1/subcontracts/2/variations", "subcontractors:E" },
         { "POST", "/api/projects/1/subcontract-variations/6/approve", "subcontractors:A" },
         { "POST", "/api/projects/1/subcontract-variations/6/reject", "subcontractors:A" },
+
+        // Engineer workspace (17-engineer-workspace.md).
+        { "POST", "/api/projects/1/subcontracts/2/submit", "subcontractors:CE" },
+        { "POST", "/api/projects/1/subcontracts/2/approve", "subcontractors:A" },
+        { "POST", "/api/projects/1/subcontracts/2/return", "subcontractors:A" },
+        { "GET", "/api/projects/1/subcontracts/2/versions", "subcontractors:V" },
+        { "GET", "/api/projects/1/subcontracts/2/amendments", "subcontractors:V" },
+        { "POST", "/api/projects/1/subcontracts/2/amendments", "subcontractors:CE" },
+        { "POST", "/api/projects/1/subcontract-amendments/7/approve", "subcontractors:A" },
+        { "POST", "/api/projects/1/subcontract-amendments/7/reject", "subcontractors:A" },
+        { "POST", "/api/projects/1/subcontracts/2/payment-requests", "subcontractors:C" },
+        { "GET", "/api/projects/1/subcontract-cash-payments", "subcontractors:V" },
+        { "POST", "/api/projects/1/subcontract-cash-payments/8/confirm", "custody:A" },
+        { "POST", "/api/projects/1/subcontract-cash-payments/8/reject", "custody:A" },
     };
 
     [Theory]
@@ -92,7 +106,7 @@ public sealed class SubcontractorsApiSecurityTests
 
         var (app, database) = await StartAsync();
         await using var host = app;
-        var token = TestTokens.Create(role: Manager, permissions: [("subcontractors", "VCEAF"), ("payments", "VCEAF")]);
+        var token = TestTokens.Create(role: Manager, permissions: [("subcontractors", "VCEAF"), ("payments", "VCEAF"), ("custody", "VCEAF")]);
 
         var response = await Send(app, method, path, token, ValidBody(method, path));
 
@@ -427,9 +441,21 @@ public sealed class SubcontractorsApiSecurityTests
             return new { reason = "Entered twice", rowVersion = RowVersion };
         }
 
-        if (path.EndsWith("/approve", StringComparison.Ordinal) || path.EndsWith("/reject", StringComparison.Ordinal))
+        if (path.EndsWith("/approve", StringComparison.Ordinal) || path.EndsWith("/reject", StringComparison.Ordinal)
+            || path.EndsWith("/return", StringComparison.Ordinal) || path.EndsWith("/confirm", StringComparison.Ordinal)
+            || path.EndsWith("/submit", StringComparison.Ordinal))
         {
             return new { note = "Checked on site", rowVersion = RowVersion };
+        }
+
+        if (path.EndsWith("/amendments", StringComparison.Ordinal))
+        {
+            return new { valueChange = 5_000, reason = "Second basement added", reference = "AM-1" };
+        }
+
+        if (path.EndsWith("/payment-requests", StringComparison.Ordinal))
+        {
+            return new { funding = "Company", paymentDate = "2026-01-20", amount = 1000, method = "BankTransfer", idempotencyKey = Guid.NewGuid() };
         }
 
         if (path.EndsWith("/project-item", StringComparison.Ordinal))

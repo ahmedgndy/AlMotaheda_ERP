@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.ContractItems;
 
 /// <summary>
@@ -47,6 +49,7 @@ internal static class UpdateContractItem
         ContractDetails details,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
@@ -71,6 +74,11 @@ internal static class UpdateContractItem
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (await gate.EditableAsync(projectId, contractId, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         // Under the lock, so a measurement can't be recorded between the quantity check and the save.
@@ -157,6 +165,7 @@ internal static class DeleteContractItem
         SubcontractorsDbContext db,
         IProjectAccess access,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -173,6 +182,11 @@ internal static class DeleteContractItem
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (await gate.EditableAsync(projectId, contractId, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);

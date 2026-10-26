@@ -4,7 +4,8 @@ namespace AlMotaheda.Modules.Projects.Contracts;
 
 /// <summary>
 /// The cash custody ("العهدة") of one person on one project, owned by Projects. Other modules that pay out of a
-/// custody (Workforce: weekly labor paid in cash by the site engineer) write their outflow here, in their own
+/// custody (Workforce: weekly labor paid in cash by the site engineer; Subcontractors: cash paid to a subcontractor)
+/// write their outflow here, in their own
 /// transaction, so the custody balance has one source.
 /// </summary>
 public interface ICustodyLedger
@@ -40,6 +41,9 @@ public sealed record CustodyOutflow(
 public static class CustodySourceTypes
 {
     public const string PayrollSettlement = "PayrollSettlement";
+
+    /// <summary>Cash a site engineer paid a subcontractor from their custody (Subcontractors, 17-engineer-workspace.md).</summary>
+    public const string SubcontractCashPayment = "SubcontractCashPayment";
 }
 
 /// <summary>What happens when an outflow is more than the custody holds. Configured in <c>Projects:CustodyBalanceCheck</c>.</summary>

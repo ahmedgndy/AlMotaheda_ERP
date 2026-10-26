@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Subcontractors.Features.Review;
+
 namespace AlMotaheda.Modules.Subcontractors.Features.Contracts;
 
 /// <summary>
@@ -54,6 +56,7 @@ internal static class UpdateSubcontract
         ContractDetails details,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -92,6 +95,18 @@ internal static class UpdateSubcontract
         if (contract is null)
         {
             return SubcontractorsProblems.ContractNotFound();
+        }
+
+        // A signed contract's terms are frozen (17-engineer-workspace.md): only its status (Active, Completed) may
+        // still move here; anything else goes through an amendment. A submitted one waits for its review.
+        if (contract.Review == ContractReview.Submitted)
+        {
+            return SubcontractorsProblems.WrongStatus("This contract is waiting for review. It can't change until it is approved or returned.");
+        }
+
+        if (ContractReviews.IsLocked(contract.Review, gate.ReviewRequired) && !SameTerms(contract, fields!))
+        {
+            return SubcontractorsProblems.ContractLocked();
         }
 
         var executed = await db.ProgressMeasurements
@@ -174,6 +189,13 @@ internal static class UpdateSubcontract
     }
 
     /// <summary>True when work of the contract is already linked to an item outside the new main item and its sub-items.</summary>
+    /// <summary>The form sends the contract's current terms (its status aside).</summary>
+    private static bool SameTerms(SubContract contract, ContractFields fields) =>
+        fields.Model == contract.Model && fields.Value == contract.Value && fields.DailyRate == contract.DailyRate
+        && fields.RetentionPercent == contract.RetentionPercent && fields.StartDate == contract.StartDate && fields.EndDate == contract.EndDate
+        && fields.ContractNo == contract.ContractNo && fields.Scope == contract.Scope
+        && (fields.ProjectItemId ?? contract.ProjectItemId) == contract.ProjectItemId;
+
     private static async Task<bool> OutsideScopeAsync(
         SubcontractorsDbContext db, IProjectItems projectItems, int projectId, int contractId, int scope, CancellationToken cancellationToken)
     {
