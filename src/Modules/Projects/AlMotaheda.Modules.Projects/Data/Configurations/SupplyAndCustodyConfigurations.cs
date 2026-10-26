@@ -57,7 +57,10 @@ internal sealed class CustodyEntryConfiguration : IEntityTypeConfiguration<Custo
 {
     public const string HolderForeignKey = "FK_CustodyEntry_User_HolderUserId";
 
-    /// <summary>One movement per paying record (a payment request, a settlement): the same money never moves twice.</summary>
+    /// <summary>
+    /// One movement per paying record (a payment request, a settlement) in each custody: the same money never moves
+    /// twice. Per custody because a transfer between two project custodies writes one row in each, both naming it.
+    /// </summary>
     public const string SourceIndex = "UX_CustodyEntry_Source";
     public const string IdempotencyIndex = "UX_CustodyEntry_IdempotencyKey";
 
@@ -85,7 +88,7 @@ internal sealed class CustodyEntryConfiguration : IEntityTypeConfiguration<Custo
         builder.Property(entry => entry.SourceType).HasMaxLength(30).IsUnicode(false);
         builder.Property(entry => entry.RowVersion).IsRowVersion();
 
-        builder.HasIndex(entry => new { entry.SourceType, entry.SourceId }).IsUnique().HasFilter("[SourceType] IS NOT NULL").HasDatabaseName(SourceIndex);
+        builder.HasIndex(entry => new { entry.ProjectId, entry.HolderUserId, entry.SourceType, entry.SourceId }).IsUnique().HasFilter("[SourceType] IS NOT NULL").HasDatabaseName(SourceIndex);
         builder.HasIndex(entry => entry.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL").HasDatabaseName(IdempotencyIndex);
         builder.HasIndex(entry => new { entry.ProjectId, entry.HolderUserId }, "IX_CustodyEntry_Project_Holder");
 

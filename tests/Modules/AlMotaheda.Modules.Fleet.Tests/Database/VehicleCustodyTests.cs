@@ -294,6 +294,36 @@ public sealed partial class VehicleCustodyTests(SqlServerFixture database)
             filled.GetProperty("referenceMaxPrice").GetDecimal(), filled.GetProperty("effectiveUnitPrice").GetDecimal()));
     }
 
+    [DatabaseFact]
+    public async Task Cash_handed_from_one_vehicle_to_another_is_received_and_reversed_each_vehicle_keeping_its_own_entry()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await VehicleCastAsync(api);
+        var other = await Created(api, cast.Executive, "/api/vehicles", new
+        {
+            assetNo = "PK-202", nameAr = "بيك أب 202", nameEn = "Pickup 202", plate = "ب ص ع 5678", type = "Pickup", modelYear = 2022, fuelType = "Diesel",
+            ownership = "Owned", condition = "Good", odometerKm = 20_000m,
+        });
+        var first = (await Transferred(api, cast, VehicleFunding(cast.AccountantAccount, cast.VehicleId, 3_000m))).GetProperty("destinationAccountId").GetInt32();
+
+        // A return in the first vehicle and a funding in the second, both naming the transfer: received, not a duplicate.
+        var moved = await Transferred(api, cast, new
+        {
+            amount = 1_000m, purpose = "CustodyAdvance", source = new { kind = "Custody", accountId = first },
+            destination = new { kind = "Custody", accountKind = "Vehicle", referenceId = other.Id() }, idempotencyKey = Guid.NewGuid().ToString(),
+        });
+        Assert.Equal("Received", moved.GetProperty("status").GetString());
+        var second = moved.GetProperty("destinationAccountId").GetInt32();
+        Assert.Equal((2_000m, 1_000m), (await PostedAsync(api, cast, first), await PostedAsync(api, cast, second)));
+
+        var reversed = await api.SendAsync(HttpMethod.Post, $"/api/custody-transfers/{moved.Id()}/reverse", cast.Executive, new { reason = "Wrong vehicle", rowVersion = moved.GetProperty("rowVersion").GetString() });
+        await EnsureStatus(reversed, HttpStatusCode.OK);
+        Assert.Equal((3_000m, 0m), (await PostedAsync(api, cast, first), await PostedAsync(api, cast, second)));
+    }
+
+    private static async Task<decimal> PostedAsync(ProjectsApi api, VehicleCast cast, int accountId) =>
+        (await Json(await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{accountId}", cast.Executive))).GetProperty("account").GetProperty("posted").GetDecimal();
+
     /// <summary>
     /// The usual Fleet cast plus: two staff users who are HR employees (drivers), a registered vehicle driven by the
     /// first since a month ago, the Cash treasury opened and the Accountant's custody funded with 10,000.

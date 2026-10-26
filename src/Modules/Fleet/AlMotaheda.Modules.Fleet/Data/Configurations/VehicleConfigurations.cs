@@ -81,7 +81,10 @@ internal sealed class VehicleDriverAssignmentConfiguration : IEntityTypeConfigur
 
 internal sealed class VehicleCustodyEntryConfiguration : IEntityTypeConfiguration<VehicleCustodyEntry>
 {
-    /// <summary>One entry per paying record: the same claim or transfer never moves the money twice.</summary>
+    /// <summary>
+    /// One entry per paying record in each vehicle: the same claim or transfer never moves the money twice. Per vehicle
+    /// because a transfer between two vehicles writes one entry in each, both naming it.
+    /// </summary>
     public const string SourceIndex = "UX_VehicleCustodyEntry_Source";
 
     public const string DriverForeignKey = "FK_VehicleCustodyEntry_Employee_DriverEmployeeId";
@@ -109,7 +112,7 @@ internal sealed class VehicleCustodyEntryConfiguration : IEntityTypeConfiguratio
         builder.Property(entry => entry.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
         builder.Property(entry => entry.RowVersion).IsRowVersion();
 
-        builder.HasIndex(entry => new { entry.SourceType, entry.SourceId }).IsUnique().HasDatabaseName(SourceIndex);
+        builder.HasIndex(entry => new { entry.VehicleId, entry.SourceType, entry.SourceId }).IsUnique().HasDatabaseName(SourceIndex);
         builder.HasIndex(entry => new { entry.VehicleId, entry.EntryDate }, "IX_VehicleCustodyEntry_Vehicle_Date");
         builder.HasIndex(entry => entry.DriverEmployeeId, "IX_VehicleCustodyEntry_DriverEmployeeId");
 

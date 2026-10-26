@@ -51,7 +51,10 @@ internal sealed class OfficeCustodyConfiguration : IEntityTypeConfiguration<Offi
 
 internal sealed class OfficeLedgerEntryConfiguration : IEntityTypeConfiguration<OfficeLedgerEntry>
 {
-    /// <summary>One movement per source record: the same expense, funding, count or return is never posted twice.</summary>
+    /// <summary>
+    /// One movement per source record in each custody: the same expense, funding, count or return is never posted twice.
+    /// Per custody because a Finance transfer between two office custodies writes one movement in each, both naming it.
+    /// </summary>
     public const string SourceIndex = "UX_OfficeLedgerEntry_Source";
 
     /// <summary>An entry is reversed at most once.</summary>
@@ -74,7 +77,7 @@ internal sealed class OfficeLedgerEntryConfiguration : IEntityTypeConfiguration<
         builder.Property(entry => entry.Reason).HasMaxLength(OfficeLengths.Note).IsUnicode();
         builder.Property(entry => entry.Reference).HasMaxLength(OfficeLengths.Reference).IsUnicode();
 
-        builder.HasIndex(entry => new { entry.SourceType, entry.SourceId }).IsUnique().HasDatabaseName(SourceIndex);
+        builder.HasIndex(entry => new { entry.CustodyId, entry.SourceType, entry.SourceId }).IsUnique().HasDatabaseName(SourceIndex);
         builder.HasIndex(entry => entry.ReversesEntryId).IsUnique().HasFilter("[ReversesEntryId] IS NOT NULL").HasDatabaseName(ReversesIndex);
         builder.HasIndex(entry => new { entry.CustodyId, entry.EntryDate, entry.Id }, "IX_OfficeLedgerEntry_Custody_Date");
 

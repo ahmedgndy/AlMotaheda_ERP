@@ -385,7 +385,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .HasDatabaseName("UX_CustodyEntry_IdempotencyKey")
                         .HasFilter("[IdempotencyKey] IS NOT NULL");
 
-                    b.HasIndex("SourceType", "SourceId")
+                    b.HasIndex("ProjectId", "HolderUserId", "SourceType", "SourceId")
                         .IsUnique()
                         .HasDatabaseName("UX_CustodyEntry_Source")
                         .HasFilter("[SourceType] IS NOT NULL");

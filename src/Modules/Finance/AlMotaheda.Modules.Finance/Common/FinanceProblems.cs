@@ -28,6 +28,7 @@ internal static class FinanceProblems
     public const string IdempotencyKeyReused = "idempotency_key_reused";
     public const string BatchClosed = "batch_closed";
     public const string NotTheHolder = "not_the_holder";
+    public const string AlreadyPosted = "already_posted";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -64,6 +65,9 @@ internal static class FinanceProblems
 
     public static ProblemHttpResult AccountExists() =>
         Conflict(CustodyAccountExists, "An active custody account of this kind already exists for this holder and reference.");
+
+    public static ProblemHttpResult MovementAlreadyPosted() =>
+        Conflict(AlreadyPosted, "A custody already has this movement. Reload the transfer: nothing was posted twice.");
 
     public static ProblemHttpResult AccountClosed() =>
         Conflict(CustodyAccountClosed, "This custody account is closed. Nothing new can be recorded on it.");

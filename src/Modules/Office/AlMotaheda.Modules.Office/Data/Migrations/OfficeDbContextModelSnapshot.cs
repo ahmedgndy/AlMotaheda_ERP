@@ -843,7 +843,7 @@ namespace AlMotaheda.Modules.Office.Data.Migrations
                         .HasDatabaseName("UX_OfficeLedgerEntry_Reverses")
                         .HasFilter("[ReversesEntryId] IS NOT NULL");
 
-                    b.HasIndex("SourceType", "SourceId")
+                    b.HasIndex("CustodyId", "SourceType", "SourceId")
                         .IsUnique()
                         .HasDatabaseName("UX_OfficeLedgerEntry_Source");
 

@@ -167,6 +167,49 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task Cash_handed_from_one_project_custody_to_another_is_received_and_reversed_each_custody_keeping_its_own_movement()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
+        var otherProjectId = (await api.CreateProjectAsync(cast.Executive, "BDR-MALL-012", cast.Manager.UserId, siteEngineers: [cast.Engineer.UserId])).Id();
+
+        // The engineer holds 5,000 in the first project's custody.
+        var funding = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, new
+        {
+            amount = 5_000m, source = new { kind = "Treasury", treasuryAccount = "Cash" }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
+        }));
+        funding = await Stepped(api, cast.Executive, funding, "approve");
+        funding = await Stepped(api, cast.Accountant, funding, "disburse");
+        funding = await Stepped(api, cast.Engineer, funding, "receive");
+        var first = funding.GetProperty("destinationAccountId").GetInt32();
+
+        // 2,000 of it goes to the second project: handed out (a return in the first custody), then received (a funding in
+        // the second). Both rows name the same transfer, each in its own custody, so the receipt is not a duplicate.
+        var transfer = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Engineer, new
+        {
+            amount = 2_000m, source = new { kind = "Custody", accountId = first }, destination = EngineerProject(cast.Engineer.UserId, otherProjectId), idempotencyKey = Guid.NewGuid().ToString(),
+        });
+        await EnsureStatus(transfer, HttpStatusCode.Created);
+        var moved = await Stepped(api, cast.Executive, await Json(transfer), "approve");
+        moved = await Stepped(api, cast.Engineer, moved, "disburse");
+        moved = await Stepped(api, cast.Engineer, moved, "receive");
+        Assert.Equal("Received", moved.GetProperty("status").GetString());
+        var second = moved.GetProperty("destinationAccountId").GetInt32();
+        Assert.Equal((3_000m, 2_000m), ((await Account(api, cast.Executive, first)).Money("posted"), (await Account(api, cast.Executive, second)).Money("posted")));
+
+        // Received twice is refused as a step out of order, never a server error.
+        Assert.Equal(HttpStatusCode.Conflict, (await Step(api, cast.Engineer, moved, "receive")).StatusCode);
+
+        // The reversal writes the opposite of both rows, again one per custody.
+        var reversed = await Stepped(api, cast.Executive, moved, "reverse", new { reason = "Wrong project" });
+        Assert.Equal("Reversed", reversed.GetProperty("status").GetString());
+        Assert.Equal((5_000m, 0m), ((await Account(api, cast.Executive, first)).Money("posted"), (await Account(api, cast.Executive, second)).Money("posted")));
+    }
+
+    private static object EngineerProject(int holderUserId, int projectId) => new { kind = "Custody", accountKind = "EngineerProject", holderUserId, referenceId = projectId };
+
+    [DatabaseFact]
     public async Task A_cash_count_never_moves_the_balance_an_adjustment_does_and_a_closed_period_keeps_every_entry_and_takes_no_more()
     {
         await using var api = await ProjectsApi.StartAsync(database);

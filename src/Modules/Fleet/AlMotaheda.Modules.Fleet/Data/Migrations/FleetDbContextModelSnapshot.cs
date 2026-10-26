@@ -771,7 +771,7 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("SourceType", "SourceId")
+                    b.HasIndex("VehicleId", "SourceType", "SourceId")
                         .IsUnique()
                         .HasDatabaseName("UX_VehicleCustodyEntry_Source");
 

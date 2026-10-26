@@ -76,6 +76,32 @@ public sealed class OfficeRegistryTests(SqlServerFixture database)
         Assert.Equal(8_000m, (await Json(await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{accountant.Id()}", cast.Accountant))).GetProperty("account").Money("posted"));
     }
 
+    [DatabaseFact]
+    public async Task Cash_handed_from_one_office_custody_to_another_is_received_and_reversed_each_custody_keeping_its_own_movement()
+    {
+        await using var api = await StartAsync(database);
+        var cast = await api.CastAsync();
+        await api.FundAsync(cast, 5_000m);
+        var otherCustody = await api.CreatedAsync(cast.Accountant, "/api/office/custodies", new
+        {
+            nameAr = $"عهدة الاستقبال {Guid.NewGuid():N}"[..20], nameEn = $"Front desk {Guid.NewGuid():N}"[..20], holderUserId = cast.OtherCustodian.UserId, lowBalanceThreshold = 0m,
+        });
+        var first = (await api.CreatedAsync(cast.Executive, "/api/custody-accounts", new { kind = "Office", referenceId = cast.CustodyId })).Id();
+        var second = (await api.CreatedAsync(cast.Executive, "/api/custody-accounts", new { kind = "Office", referenceId = otherCustody.Id() })).Id();
+
+        // A return in the first custody's ledger and a funding in the second's, both naming the transfer: received, not a duplicate.
+        var moved = await Transferred(api, cast, new { amount = 2_000m, purpose = "CustodyAdvance", source = new { kind = "Custody", accountId = first }, destination = new { kind = "Custody", accountId = second }, idempotencyKey = Guid.NewGuid().ToString() }, receiver: cast.OtherCustodian);
+        Assert.Equal("Received", moved.Status());
+        Assert.Equal((3_000m, 2_000m), (await Posted(api, cast, first), await Posted(api, cast, second)));
+
+        var reversed = await api.OkAsync(cast.Executive, HttpMethod.Post, $"/api/custody-transfers/{moved.Id()}/reverse", new { reason = "Wrong custody", rowVersion = moved.RowVersion() });
+        Assert.Equal("Reversed", reversed.Status());
+        Assert.Equal((5_000m, 0m), (await Posted(api, cast, first), await Posted(api, cast, second)));
+    }
+
+    private static async Task<decimal> Posted(AccessApi api, OfficeCast cast, int accountId) =>
+        (await api.GetAsync(cast.Executive, $"/api/custody-accounts/{accountId}")).GetProperty("account").Money("posted");
+
     /// <summary>A transfer asked by the Accountant, approved by the Executive, handed out by the Accountant and received by <paramref name="receiver"/>.</summary>
     private static async Task<JsonElement> Transferred(AccessApi api, OfficeCast cast, object body, Session receiver)
     {

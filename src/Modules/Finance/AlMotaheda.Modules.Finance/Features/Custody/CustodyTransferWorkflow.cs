@@ -141,6 +141,13 @@ internal sealed class CustodyTransferWorkflow(
                 ? FinanceProblems.CustodyIsBusy()
                 : FinanceProblems.Conflict(refused.Code, refused.Message);
         }
+        catch (DbUpdateException exception) when (SqlViolations.IsAnyUnique(exception))
+        {
+            // A ledger already has the movement this step writes: nothing is posted, the caller gets a 409, never a 500.
+            await transaction.RollbackAsync(cancellationToken);
+            log.TransferRefused(caller.UserId, transferId, actionName, "movement already posted");
+            return FinanceProblems.MovementAlreadyPosted();
+        }
 
         if (outcome.Problem is { } problem)
         {
@@ -155,6 +162,12 @@ internal sealed class CustodyTransferWorkflow(
         catch (DbUpdateConcurrencyException)
         {
             return ApiProblem.ConcurrencyConflictResult();
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsAnyUnique(exception))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            log.TransferRefused(caller.UserId, transferId, actionName, "movement already posted");
+            return FinanceProblems.MovementAlreadyPosted();
         }
 
         await transaction.CommitAsync(cancellationToken);
