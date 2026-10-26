@@ -16,7 +16,7 @@ internal sealed partial class Demo
         var bootstrap = await SignInAsync("bootstrap", bootstrapEmail, env["Access__Bootstrap__Password"]);
         _userIds["bootstrap"] = bootstrap.UserId;
 
-        foreach (var person in Cast.Everyone)
+        foreach (var person in People)
         {
             var found = (await Admin.GetAsync($"/api/users?search={Uri.EscapeDataString(person.Email)}&pageSize=5"))
                 .Items().FirstOrDefault(user => string.Equals(user.Str("email"), person.Email, StringComparison.OrdinalIgnoreCase));
@@ -94,7 +94,7 @@ internal sealed partial class Demo
         text.AppendLine("| Name | Role | Sign-in e-mail | What to try |");
         text.AppendLine("| --- | --- | --- | --- |");
         text.AppendLine($"| Bootstrap Executive | executive | {env["Access__Bootstrap__Email"]} | The first account the API made; set-up only |");
-        foreach (var person in Cast.Everyone)
+        foreach (var person in People)
         {
             text.AppendLine($"| {person.NameEn} ({person.NameAr}) | {person.Role} | {person.Email} | {Purpose(person)} |");
         }

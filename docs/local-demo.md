@@ -109,6 +109,30 @@ About 170 records, each in the state a real team would leave it (the run prints 
 Balances after the seed (verified on 2026-10-21): bank 900,000; accountant custody 17,000 posted, 7,500 reserved,
 9,500 available; Omar 0; office 8,550; PAY-000001 (5,000) pending.
 
+Known gap: the vehicle-claim step (`Demo.Claims.cs`) still sends the fuel form that the API refuses since the camera
+fuel claims (`CameraFuelClaims`); the full seed stops there until it is moved to the three-photo form. The persona set
+below already uses it.
+
+### The six-persona set (`--personas`)
+
+A smaller, separate data set for role testing: six accounts (Executive, Project Manager, Project Engineer 1 on project
+A, Project Engineer 2 on project B, Accountant, Office Manager) and two projects. Use its own `*_Demo` database (for
+example `AlMotahedaErp_Dev_Demo` in `.local/demo.env`), then:
+
+```bash
+tools/dev/seed-demo.sh --personas --accounts-file ~/Desktop/AlMotaheda_Test_Accounts_LOCAL_ONLY.txt
+```
+
+The accounts file must be outside the repository (the seed refuses a path inside it); it holds the one development
+password and a table of the accounts. The set adds what the full seed lacks: worker rates and corrections of approved
+labor, full and partial settlements and a partial worker payment, subcontracts written by engineers and reviewed by the
+Executive with a cash payment from custody, an owned mixer and a rented excavator under a rental agreement with an
+approved extension, and a camera fuel claim by the engineer who drives the project pickup. No GPS positions are made.
+
+The run ends with a reconciliation: treasury, every custody (Accountant, both engineers, office, pickup), labor
+(approved sheet lines, paid, outstanding) and the rental's commitment are read back and checked against their source
+records; any difference stops the run. A second run ends with `0 created`.
+
 ## 4. Start again from an empty demo
 
 Do not drop or truncate a database to reseed it. Point the demo at a **new** database and a new storage folder

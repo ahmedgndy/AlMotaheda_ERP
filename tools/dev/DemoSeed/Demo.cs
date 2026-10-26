@@ -13,7 +13,8 @@ internal sealed partial class Demo(
     IReadOnlyDictionary<string, string> env,
     Dictionary<string, string> accounts,
     string accountsFile,
-    DateOnly runDate)
+    DateOnly runDate,
+    bool personas = false)
 {
     /// <summary>
     /// The day every demo date is counted from: the first run's date (kept as the treasury opening date + 100 days),
@@ -29,6 +30,12 @@ internal sealed partial class Demo(
     private readonly Dictionary<string, int> _employeeIds = new();
 
     private string DemoPassword => accounts["DEMO_PASSWORD"];
+
+    /// <summary>The accounts this run makes: everyone, or only the six personas (<c>--personas</c>).</summary>
+    private IReadOnlyList<Person> People => personas ? Cast.Personas : Cast.Everyone;
+
+    /// <summary>Who does the HR set-up: the HR user, or the Executive when the persona set has no HR account.</summary>
+    private Session HrDesk => personas ? As(Cast.Ceo) : As(Cast.Hr);
 
     private Session As(Person person) => _sessions[person.Key];
 

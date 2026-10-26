@@ -18,7 +18,27 @@ if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || !(baseUri.IsLo
     return 1;
 }
 
+// --personas: the six-persona development data set (two projects, one account per persona role). Its accounts file must
+// be outside the repository (--accounts-file), so the passwords never sit in a working tree.
+var personas = args.Contains("--personas");
 var accountsFile = Path.Combine(root, ".local", "demo-accounts.env");
+if (personas)
+{
+    var index = Array.IndexOf(args, "--accounts-file");
+    if (index < 0 || index + 1 >= args.Length)
+    {
+        Console.Error.WriteLine("--personas needs --accounts-file <path outside the repository>.");
+        return 1;
+    }
+
+    accountsFile = Path.GetFullPath(args[index + 1]);
+    if (accountsFile.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+    {
+        Console.Error.WriteLine($"Refusing: the persona accounts file must be outside the repository (got {accountsFile}).");
+        return 1;
+    }
+}
+
 var accounts = EnvFile.Read(accountsFile);
 if (!accounts.ContainsKey("DEMO_PASSWORD"))
 {
@@ -35,10 +55,17 @@ if (!health.IsSuccessStatusCode)
     return 1;
 }
 
-var demo = new Demo(http, env, accounts, accountsFile, DateOnly.FromDateTime(DateTime.Today));
+var demo = new Demo(http, env, accounts, accountsFile, DateOnly.FromDateTime(DateTime.Today), personas);
 try
 {
-    await demo.RunAsync();
+    if (personas)
+    {
+        await demo.RunPersonasAsync();
+    }
+    else
+    {
+        await demo.RunAsync();
+    }
 }
 catch (ApiError error)
 {
@@ -46,7 +73,7 @@ catch (ApiError error)
     return 2;
 }
 
-Console.WriteLine($"\nDone: {Log.Created} created, {Log.Reused} already there. Accounts: .local/demo-credentials.md");
+Console.WriteLine($"\nDone: {Log.Created} created, {Log.Reused} already there. Accounts: {(personas ? accountsFile : ".local/demo-credentials.md")}");
 return 0;
 
 static string FindRoot()

@@ -6,7 +6,7 @@ internal sealed partial class Demo
     private async Task EmployeesAsync()
     {
         Log.Section("HR employees");
-        var hr = As(Cast.Hr);
+        var hr = HrDesk;
 
         var departments = List(await hr.GetAsync("/api/hr/departments")).ToList();
         var departmentIds = new Dictionary<string, int>();
@@ -27,7 +27,7 @@ internal sealed partial class Demo
         }
 
         var hireDate = today.AddYears(-2);
-        foreach (var person in Cast.Everyone)
+        foreach (var person in People)
         {
             var employee = (await hr.GetAsync($"/api/hr/employees?search={person.NationalId}&status=Active"))
                 .Items().FirstOrDefault(item => item.Str("nationalId") == person.NationalId);

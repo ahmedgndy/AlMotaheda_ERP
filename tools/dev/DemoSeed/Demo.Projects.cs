@@ -150,7 +150,7 @@ internal sealed partial class Demo
     {
         Log.Section("Projects and teams");
         var ceo = As(Cast.Ceo);
-        foreach (var spec in new[] { Sites.NileTower, Sites.ShoroukSchools, Sites.MaadiVilla, Sites.OfficeBuilding })
+        foreach (var spec in personas ? new[] { Sites.NileTower, Sites.ShoroukSchools } : new[] { Sites.NileTower, Sites.ShoroukSchools, Sites.MaadiVilla, Sites.OfficeBuilding })
         {
             var found = (await ceo.GetAsync($"/api/projects?search={Uri.EscapeDataString(spec.Code)}&pageSize=10"))
                 .Items().FirstOrDefault(row => row.Str("code") == spec.Code);

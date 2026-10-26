@@ -73,6 +73,12 @@ internal static class Cast
     public static readonly IReadOnlyList<Person> Everyone =
         [Ceo, Deputy, Manager, Engineer, Engineer2, Accountant, OfficeManager, Hr, Purchasing, Driver, Driver2];
 
+    /// <summary>
+    /// The six development personas (<c>--personas</c>): Executive, Project Manager, Project Engineer 1 (project A), Project
+    /// Engineer 2 (project B), Accountant and Office Manager.
+    /// </summary>
+    public static readonly IReadOnlyList<Person> Personas = [Ceo, Manager, Engineer, Engineer2, Accountant, OfficeManager];
+
     /// <summary>The HR departments the employees belong to (key, Arabic, English).</summary>
     public static readonly IReadOnlyList<(string Key, string Ar, string En)> Departments =
     [
