@@ -20,6 +20,10 @@ internal sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) :
 
     public DbSet<EquipmentAssignment> EquipmentAssignments => Set<EquipmentAssignment>();
 
+    /// <summary>Rentals of machines on projects: the commitment, its approved extensions and charges, the return.</summary>
+    public DbSet<EquipmentRentalAgreement> EquipmentRentalAgreements => Set<EquipmentRentalAgreement>();
+    public DbSet<EquipmentRentalChange> EquipmentRentalChanges => Set<EquipmentRentalChange>();
+
     public DbSet<EquipmentCost> EquipmentCosts => Set<EquipmentCost>();
     public DbSet<EquipmentCostAdjustment> EquipmentCostAdjustments => Set<EquipmentCostAdjustment>();
 

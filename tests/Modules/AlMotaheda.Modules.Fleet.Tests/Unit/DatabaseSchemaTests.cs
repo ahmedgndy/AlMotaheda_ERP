@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialFleet", "EquipmentCostAdjustments", "EquipmentCostWorkItem", "VehiclesAndCustody", "ClaimOdometerOptional", "VehicleGpsTracking", "CameraFuelClaims"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialFleet", "EquipmentCostAdjustments", "EquipmentCostWorkItem", "VehiclesAndCustody", "ClaimOdometerOptional", "VehicleGpsTracking", "VehicleCustodyEntrySourcePerVehicle", "CameraFuelClaims", "ProjectEquipmentRentals"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -45,6 +45,8 @@ public sealed class DatabaseSchemaTests
         Assert.Contains("CREATE TABLE [fleet].[VehicleTrackingDevice]", script);
         Assert.Contains("CREATE TABLE [fleet].[VehicleTrackingState]", script);
         Assert.Contains("CREATE TABLE [fleet].[VehicleTrackingAlert]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentRentalAgreement]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentRentalChange]", script);
     }
 
     [Theory]
@@ -56,6 +58,14 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE INDEX [IX_EquipmentCost_Project_Status] ON [fleet].[EquipmentCost] ([ProjectId], [Status])")]
     [InlineData("CREATE INDEX [IX_EquipmentCost_Project_Item] ON [fleet].[EquipmentCost] ([ProjectId], [ProjectItemId])")]
     [InlineData("[ProjectItemId] int NULL")]
+    [InlineData("CREATE INDEX [IX_EquipmentAssignment_Project_Item] ON [fleet].[EquipmentAssignment] ([ProjectId], [ProjectItemId])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_EquipmentRentalAgreement_Active] ON [fleet].[EquipmentRentalAgreement] ([EquipmentId]) WHERE [Status] = 'Active'")]
+    [InlineData("CREATE UNIQUE INDEX [UX_EquipmentRentalAgreement_IdempotencyKey] ON [fleet].[EquipmentRentalAgreement] ([IdempotencyKey])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_EquipmentRentalChange_OpenExtension] ON [fleet].[EquipmentRentalChange] ([AgreementId]) WHERE [Kind] = 'Extension' AND [Status] = 'Requested'")]
+    [InlineData("CONSTRAINT [CK_EquipmentRentalAgreement_Amount] CHECK ([Rate] > 0 AND [AgreedQuantity] > 0 AND [OriginalAmount] > 0 AND ABS([OriginalAmount] - ROUND([AgreedQuantity] * [Rate], 2)) < 0.01)")]
+    [InlineData("CONSTRAINT [CK_EquipmentRentalChange_Status] CHECK ([Status] IN ('Requested', 'Approved', 'Rejected'))")]
+    [InlineData("CONSTRAINT [CK_EquipmentCost_RentalAgreement] CHECK ([RentalAgreementId] IS NULL OR [Type] = 'Rental')")]
+    [InlineData("[Number] AS CONCAT('RA-', REPLICATE('0', 6 - LEN([Id])), [Id]) PERSISTED")]
     [InlineData("CONSTRAINT [CK_Equipment_Category] CHECK ([Category] IN ('Tools', 'Medium', 'Heavy', 'Survey', 'Safety', 'Vehicle'))")]
     [InlineData("CONSTRAINT [CK_Equipment_Ownership] CHECK ([Ownership] IN ('Owned', 'Rented'))")]
     [InlineData("CREATE UNIQUE INDEX [UX_VehicleExpense_OutstandingFuel] ON [fleet].[VehicleExpense] ([VehicleId]) WHERE [Type] = 'Fuel' AND [CapturedAt] IS NOT NULL AND [Status] IN ('Submitted', 'Escalated', 'EvidenceRequested')")]

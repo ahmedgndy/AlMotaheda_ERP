@@ -73,6 +73,9 @@ public static class WorkInboxRecordTypes
 
     /// <summary>A payment request waiting for the Executive's decision.</summary>
     public const string PaymentRequest = "PaymentRequest";
+
+    /// <summary>An extension or extra charge of a machine's rental waiting for a decision (Fleet); the record is the agreement.</summary>
+    public const string EquipmentRental = "EquipmentRental";
 }
 
 /// <param name="Reason">One of <see cref="WorkInboxReasons"/>.</param>

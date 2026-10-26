@@ -33,6 +33,27 @@ internal sealed class EquipmentCost
     /// </summary>
     public int? ProjectItemId { get; set; }
 
+    /// <summary>
+    /// The rental agreement a rental cost bills (<see cref="EquipmentRentalAgreement"/>). Only on <c>Rental</c> costs;
+    /// the cost is the invoice, the agreement is the commitment it settles. Empty for an owned machine or a rental
+    /// recorded before agreements existed.
+    /// </summary>
+    public int? RentalAgreementId { get; set; }
+
+    /// <summary>The Price Control item the unit price was compared with, if any.</summary>
+    public int? PriceItemId { get; set; }
+
+    /// <summary>The comparison as made (<c>WithinRange</c>, <c>AboveRange</c>, ...): later ranges never rewrite it.</summary>
+    public string? PriceCheck { get; set; }
+
+    public decimal? ReferenceMaxPrice { get; set; }
+
+    /// <summary>Why a price above its range is right. Required then.</summary>
+    public string? PriceJustification { get; set; }
+
+    /// <summary>The Price Control case opened for this cost, if any. Approval waits for the Executive's decision.</summary>
+    public int? PriceExceptionId { get; set; }
+
     /// <summary>The business date of the cost.</summary>
     public DateOnly CostDate { get; set; }
 

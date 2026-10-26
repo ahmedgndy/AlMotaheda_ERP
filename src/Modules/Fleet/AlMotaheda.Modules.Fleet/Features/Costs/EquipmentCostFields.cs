@@ -24,6 +24,15 @@ internal interface IEquipmentCostFieldsRequest
 
     /// <summary>The work item the machine worked for (main or sub-item of the project); empty for the whole site.</summary>
     int? ProjectItemId { get; }
+
+    /// <summary>The rental agreement a rental invoice bills (16-project-equipment.md); empty otherwise.</summary>
+    int? RentalAgreementId { get; }
+
+    /// <summary>The Price Control item to compare the unit price with, if any.</summary>
+    int? PriceItemId { get; }
+
+    /// <summary>Why a price above its reference range is right.</summary>
+    string? PriceJustification { get; }
 }
 
 /// <summary>
@@ -46,7 +55,10 @@ internal sealed record EquipmentCostFields(
     int? SupplierId,
     CostChannel Channel,
     string? InvoiceNo,
-    int? ProjectItemId = null)
+    int? ProjectItemId = null,
+    int? RentalAgreementId = null,
+    int? PriceItemId = null,
+    string? PriceJustification = null)
 {
     /// <param name="today">The company's business date; a cost can't be dated after it.</param>
     public static EquipmentCostFields? Validate(IEquipmentCostFieldsRequest request, DateOnly today, ValidationErrors errors)
@@ -79,6 +91,23 @@ internal sealed record EquipmentCostFields(
         {
             errors.Add("projectItemId", "projectItemId is not valid.");
         }
+
+        if (request.RentalAgreementId is < 1)
+        {
+            errors.Add("rentalAgreementId", "rentalAgreementId is not valid.");
+        }
+        else if (request.RentalAgreementId is not null && type is not null && type != EquipmentCostType.Rental)
+        {
+            errors.Add("rentalAgreementId", "Only a rental cost bills a rental agreement. Fuel and other costs of a rented machine are recorded on their own.");
+        }
+
+        if (request.PriceItemId is < 1)
+        {
+            errors.Add("priceItemId", "priceItemId is not valid.");
+        }
+
+        var justification = Input.OptionalText(
+            request.PriceJustification, EquipmentCostConfiguration.JustificationMaxLength, errors, "priceJustification", "The justification");
 
         var description = Input.OptionalText(request.Description, EquipmentCostConfiguration.DescriptionMaxLength, errors, "description", "The description");
         var invoiceNo = Input.OptionalText(request.InvoiceNo, EquipmentCostConfiguration.InvoiceNoMaxLength, errors, "invoiceNo", "The invoice number");
@@ -117,6 +146,11 @@ internal sealed record EquipmentCostFields(
             {
                 quantity = NumberInput.RequiredQuantity(request.Quantity, errors, "quantity", "The quantity");
                 rate = NumberInput.RequiredMoney(request.Rate, errors, "rate", "The rate");
+            }
+
+            if (basis == CostBasis.Lump && request.PriceItemId is not null)
+            {
+                errors.Add("priceItemId", "A lump sum has no unit price, so it can't be compared with a reference price. Record it per day, hour or month.");
             }
 
             if (description is null && !errors.Has("description"))
@@ -158,7 +192,10 @@ internal sealed record EquipmentCostFields(
             request.SupplierId,
             channel!.Value,
             invoiceNo,
-            request.ProjectItemId);
+            request.ProjectItemId,
+            request.RentalAgreementId,
+            request.PriceItemId,
+            justification);
     }
 
     public void ApplyTo(EquipmentCost cost)
@@ -177,5 +214,8 @@ internal sealed record EquipmentCostFields(
         cost.Channel = Channel;
         cost.InvoiceNo = InvoiceNo;
         cost.ProjectItemId = ProjectItemId;
+        cost.RentalAgreementId = RentalAgreementId;
+        cost.PriceItemId = PriceItemId;
+        cost.PriceJustification = PriceJustification;
     }
 }

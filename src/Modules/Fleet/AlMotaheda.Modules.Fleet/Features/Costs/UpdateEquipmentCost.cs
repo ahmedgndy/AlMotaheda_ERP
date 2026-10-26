@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -36,7 +37,10 @@ internal static class UpdateEquipmentCost
         string? Channel,
         string? InvoiceNo,
         string? RowVersion,
-        int? ProjectItemId = null) : IEquipmentCostFieldsRequest;
+        int? ProjectItemId = null,
+        int? RentalAgreementId = null,
+        int? PriceItemId = null,
+        string? PriceJustification = null) : IEquipmentCostFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPut("/projects/{projectId:int}/equipment-costs/{costId:int}", HandleAsync)
@@ -53,6 +57,7 @@ internal static class UpdateEquipmentCost
         IUserDirectory users,
         ISupplierDirectory suppliers,
         IProjectItems projectItems,
+        IPriceControl priceControl,
         CompanyClock clock,
         FleetLog log,
         CancellationToken cancellationToken)
@@ -86,6 +91,12 @@ internal static class UpdateEquipmentCost
             return FleetProblems.CompletedProject();
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await AppLock.TryAcquireAsync(db, AppLock.Project(projectId), cancellationToken))
+        {
+            return FleetProblems.TryAgainLater();
+        }
+
         var cost = await db.EquipmentCosts
             .SingleOrDefaultAsync(candidate => candidate.Id == costId && candidate.ProjectId == projectId, cancellationToken);
         if (cost is null)
@@ -114,14 +125,50 @@ internal static class UpdateEquipmentCost
             return problem;
         }
 
+        var (checkedFields, overCommitment) = await RentalInvoiceCheck.CheckAsync(db, projectId, fields!, cost.Id, errors, cancellationToken);
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        if (overCommitment is not null)
+        {
+            return overCommitment;
+        }
+
+        var (priceCheck, priceProblem) = await EquipmentCostPriceControl.CheckAsync(priceControl, checkedFields, errors, cancellationToken);
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        if (priceProblem is not null)
+        {
+            return priceProblem;
+        }
+
         var oldStatus = cost.Status;
-        fields!.ApplyTo(cost);
+        checkedFields.ApplyTo(cost);
         cost.Resubmit(caller.UserId, clock.UtcNow);
         db.Entry(cost).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
+
+        // A corrected price starts clean: a case still counting against the cost is withdrawn, and it is compared again.
+        if (cost.PriceExceptionId is not null)
+        {
+            await priceControl.WithdrawExceptionsAsync(PriceExceptionSources.EquipmentCost, cost.Id, caller.UserId, SharedTransaction.Of(db), cancellationToken);
+        }
+
+        EquipmentCostPriceControl.Apply(cost, priceCheck);
 
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            if (priceCheck is { Gates: true })
+            {
+                var machine = await db.Equipment.AsNoTracking().Where(equipment => equipment.Id == cost.EquipmentId).Select(equipment => equipment.AssetNo).SingleAsync(cancellationToken);
+                await EquipmentCostPriceControl.OpenCaseAsync(priceControl, db, cost, priceCheck, machine, caller.UserId, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
         catch (DbUpdateConcurrencyException)
         {
@@ -133,6 +180,7 @@ internal static class UpdateEquipmentCost
             return FleetProblems.ItemRemoved();
         }
 
+        await transaction.CommitAsync(cancellationToken);
         log.CostResubmitted(caller.UserId, projectId, cost.Id, oldStatus.ToString());
 
         var view = await EquipmentCostView.LoadAsync(db, users, suppliers, projectId, cost.Id, cancellationToken);

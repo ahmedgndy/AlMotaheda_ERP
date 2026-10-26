@@ -83,6 +83,12 @@ internal static class EndEquipmentAssignment
             return FleetProblems.WrongStatus("This assignment has already ended.");
         }
 
+        // A rented machine leaves with its return to the lessor, which keeps the rental and the stay in step.
+        if (await db.EquipmentRentalAgreements.AnyAsync(agreement => agreement.AssignmentId == assignment.Id && agreement.Status == RentalAgreementStatus.Active, cancellationToken))
+        {
+            return FleetProblems.Conflict(FleetProblems.RentalActive, "This machine is rented under an active agreement. Record its return to the lessor instead.");
+        }
+
         if (!AssignmentRules.CanEndOn(assignment.StartDate, endDate, today))
         {
             errors.Add("endDate", $"The end date can't be before the start date ({assignment.StartDate:yyyy-MM-dd}).");

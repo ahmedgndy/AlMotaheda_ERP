@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.Modules.Access.Contracts;
@@ -15,7 +16,8 @@ namespace AlMotaheda.Modules.Fleet.Features.Assignments;
 
 /// <summary>
 /// <c>GET /api/projects/{pid}/equipment</c>: the machines on a project now, or with <c>includeEnded=true</c> every
-/// stay a machine had on it. Only this project's assignments are read.
+/// stay a machine had on it. Only this project's assignments are read. Each stay carries its work item, its derived
+/// state and its rental agreement (rate and figures only with equipment See money).
 /// </summary>
 internal static class ListProjectEquipment
 {
@@ -33,12 +35,15 @@ internal static class ListProjectEquipment
         FleetDbContext db,
         IProjectAccess access,
         IUserDirectory users,
+        ISupplierDirectory suppliers,
+        IProjectItems projectItems,
+        CompanyClock clock,
         CancellationToken cancellationToken,
         bool includeEnded = false,
         int page = 1,
         int pageSize = Paging.DefaultPageSize)
     {
-        if (FleetCaller.From(httpContext.User) is null)
+        if (FleetCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
@@ -59,7 +64,8 @@ internal static class ListProjectEquipment
         var query = AssignmentQueries.OfProject(db, projectId, includeEnded);
         var totalCount = await query.CountAsync(cancellationToken);
         var rows = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
-        var items = await EquipmentAssignmentView.FromAsync(rows, project, users, cancellationToken);
+        var views = await EquipmentAssignmentView.FromAsync(rows, project, users, cancellationToken);
+        var items = await ProjectEquipmentDetails.FillAsync(db, suppliers, projectItems, projectId, views, caller.SeesMoney, clock.Today, cancellationToken);
 
         return TypedResults.Ok(new Response(items, page, pageSize, totalCount));
     }

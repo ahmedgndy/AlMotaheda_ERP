@@ -7,8 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace AlMotaheda.Modules.Fleet.Integration;
 
 /// <summary>
-/// Fleet's part of the work inbox: equipment costs recorded for review (equipment Approve, never the recorder) and
-/// costs returned to their recorder. Amounts only with equipment See money.
+/// Fleet's part of the work inbox: equipment costs recorded for review (equipment Approve, never the recorder), costs
+/// returned to their recorder, and rental extensions and charges waiting for a decision (equipment Approve, never the
+/// requester). Amounts only with equipment See money.
 /// </summary>
 internal sealed class FleetInboxSource(FleetDbContext db) : IWorkInboxSource
 {
@@ -30,6 +31,24 @@ internal sealed class FleetInboxSource(FleetDbContext db) : IWorkInboxSource
             items.AddRange(recorded.Select(cost => new WorkInboxItem(
                 WorkInboxReasons.Review, WorkInboxRecordTypes.EquipmentCost, cost.ProjectId, cost.Id, null, cost.CostDate, cost.CreatedAt,
                 $"{cost.Type} · {Name(cost.NameAr, cost.NameEn)}", seesMoney ? cost.Amount : null, cost.CreatedBy, null)));
+        }
+
+        if (query.Caller.HasPermission(FleetPermissions.Module, PermissionAction.Approve))
+        {
+            var changes = await db.EquipmentRentalChanges.AsNoTracking()
+                .Where(change => ids.Contains(change.Agreement.ProjectId) && change.Status == RentalChangeStatus.Requested && change.RequestedBy != me)
+                .OrderBy(change => change.RequestedAt)
+                .Take(query.Limit)
+                .Select(change => new
+                {
+                    change.AgreementId, change.Agreement.ProjectId, change.Agreement.Number, change.Kind, change.NewExpectedEnd, change.Amount,
+                    change.RequestedAt, change.RequestedBy, change.Agreement.Equipment.NameAr, change.Agreement.Equipment.NameEn,
+                })
+                .ToListAsync(cancellationToken);
+            items.AddRange(changes.Select(change => new WorkInboxItem(
+                WorkInboxReasons.Review, WorkInboxRecordTypes.EquipmentRental, change.ProjectId, change.AgreementId, null,
+                change.NewExpectedEnd ?? DateOnly.FromDateTime(change.RequestedAt), change.RequestedAt,
+                $"{change.Kind} · {change.Number} · {Name(change.NameAr, change.NameEn)}", seesMoney ? change.Amount : null, change.RequestedBy, null)));
         }
 
         var returned = await db.EquipmentCosts.AsNoTracking()

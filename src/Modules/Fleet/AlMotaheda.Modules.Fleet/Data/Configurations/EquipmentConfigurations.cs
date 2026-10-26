@@ -91,6 +91,15 @@ internal sealed class EquipmentAssignmentConfiguration : IEntityTypeConfiguratio
     /// <summary>Written by hand in the migration: the responsible person is an <c>access.User</c>.</summary>
     public const string ResponsibleUserForeignKey = "FK_EquipmentAssignment_User_ResponsibleUserId";
 
+    /// <summary>
+    /// Written by hand in the migration: <c>(ProjectId, ProjectItemId)</c> → <c>projects.ProjectItem (ProjectId, Id)</c>,
+    /// so the database itself refuses a work item of another project.
+    /// </summary>
+    public const string ProjectItemForeignKey = "FK_EquipmentAssignment_ProjectItem_Project_Item";
+
+    /// <summary>The stays on a project's work items; also the index behind <see cref="ProjectItemForeignKey"/>.</summary>
+    public const string ProjectItemIndex = "IX_EquipmentAssignment_Project_Item";
+
     public const int OperatorNameMaxLength = 200;
     public const int NotesMaxLength = 500;
 
@@ -120,6 +129,7 @@ internal sealed class EquipmentAssignmentConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(assignment => new { assignment.EquipmentId, assignment.StartDate }, "IX_EquipmentAssignment_Equipment_Start");
         builder.HasIndex(assignment => new { assignment.ProjectId, assignment.EndDate }, "IX_EquipmentAssignment_Project_End");
         builder.HasIndex(assignment => assignment.ResponsibleUserId, "IX_EquipmentAssignment_ResponsibleUserId");
+        builder.HasIndex(assignment => new { assignment.ProjectId, assignment.ProjectItemId }, ProjectItemIndex);
 
         builder.HasOne(assignment => assignment.Equipment)
             .WithMany()
@@ -150,6 +160,7 @@ internal sealed class EquipmentCostConfiguration : IEntityTypeConfiguration<Equi
     public const int ReviewNoteMaxLength = 500;
     public const int PaymentReferenceMaxLength = 100;
     public const int VoidReasonMaxLength = 300;
+    public const int JustificationMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<EquipmentCost> builder)
     {
@@ -180,6 +191,9 @@ internal sealed class EquipmentCostConfiguration : IEntityTypeConfiguration<Equi
             // Renting and buying on credit both mean owing someone: the supplier must be known.
             table.HasCheckConstraint("CK_EquipmentCost_RentalSupplier", "[Type] <> 'Rental' OR [SupplierId] IS NOT NULL");
             table.HasCheckConstraint("CK_EquipmentCost_CreditSupplier", "[Channel] = 'Custody' OR [SupplierId] IS NOT NULL");
+
+            // Only a rental cost bills a rental agreement.
+            table.HasCheckConstraint("CK_EquipmentCost_RentalAgreement", "[RentalAgreementId] IS NULL OR [Type] = 'Rental'");
 
             // A review is recorded exactly when the row has left Recorded.
             table.HasCheckConstraint(
@@ -212,6 +226,8 @@ internal sealed class EquipmentCostConfiguration : IEntityTypeConfiguration<Equi
         builder.Property(cost => cost.ReviewNote).HasMaxLength(ReviewNoteMaxLength).IsUnicode();
         builder.Property(cost => cost.PaymentReference).HasMaxLength(PaymentReferenceMaxLength).IsUnicode();
         builder.Property(cost => cost.PaymentVoidReason).HasMaxLength(VoidReasonMaxLength).IsUnicode();
+        builder.Property(cost => cost.PriceCheck).HasMaxLength(30).IsUnicode(false);
+        builder.Property(cost => cost.PriceJustification).HasMaxLength(JustificationMaxLength).IsUnicode();
         builder.Property(cost => cost.RowVersion).IsRowVersion();
 
         // The lists of a project: by date, and by status for the review queue.
@@ -220,10 +236,16 @@ internal sealed class EquipmentCostConfiguration : IEntityTypeConfiguration<Equi
         builder.HasIndex(cost => cost.EquipmentId, "IX_EquipmentCost_EquipmentId");
         builder.HasIndex(cost => cost.SupplierId, "IX_EquipmentCost_SupplierId");
         builder.HasIndex(cost => new { cost.ProjectId, cost.ProjectItemId }, ProjectItemIndex);
+        builder.HasIndex(cost => cost.RentalAgreementId, "IX_EquipmentCost_RentalAgreementId").HasFilter("[RentalAgreementId] IS NOT NULL");
 
         builder.HasOne(cost => cost.Equipment)
             .WithMany()
             .HasForeignKey(cost => cost.EquipmentId)
+            .OnDelete(DeleteBehavior.NoAction);
+
+        builder.HasOne<EquipmentRentalAgreement>()
+            .WithMany()
+            .HasForeignKey(cost => cost.RentalAgreementId)
             .OnDelete(DeleteBehavior.NoAction);
     }
 }

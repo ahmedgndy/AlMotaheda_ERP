@@ -66,7 +66,14 @@ internal sealed record EquipmentCostView(
     DateTime? UpdatedAt,
     int? UpdatedBy,
     string RowVersion,
-    int? ProjectItemId = null)
+    int? ProjectItemId = null,
+    int? RentalAgreementId = null,
+    string? RentalAgreementNumber = null,
+    int? PriceItemId = null,
+    string? PriceCheck = null,
+    decimal? ReferenceMaxPrice = null,
+    string? PriceJustification = null,
+    int? PriceExceptionId = null)
 {
     public static EquipmentCostView From(
         EquipmentCostRow row, IReadOnlyDictionary<int, UserSummary> people, IReadOnlyDictionary<int, SupplierRef> suppliers)
@@ -125,7 +132,14 @@ internal sealed record EquipmentCostView(
             row.UpdatedAt,
             row.UpdatedBy,
             RowVersions.Format(row.RowVersion),
-            row.ProjectItemId);
+            row.ProjectItemId,
+            row.RentalAgreementId,
+            row.RentalAgreementNumber,
+            row.PriceItemId,
+            row.PriceCheck,
+            row.ReferenceMaxPrice,
+            row.PriceJustification,
+            row.PriceExceptionId);
     }
 
     /// <summary>Builds the views of a page with one name lookup for every person and one for every supplier on it.</summary>

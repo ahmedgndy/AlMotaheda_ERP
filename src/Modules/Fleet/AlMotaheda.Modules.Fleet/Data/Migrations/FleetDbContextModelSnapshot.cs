@@ -166,6 +166,9 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<int?>("ProjectItemId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("ResponsibleUserId")
                         .HasColumnType("int");
 
@@ -188,6 +191,8 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.HasIndex(new[] { "EquipmentId", "StartDate" }, "IX_EquipmentAssignment_Equipment_Start");
 
                     b.HasIndex(new[] { "ProjectId", "EndDate" }, "IX_EquipmentAssignment_Project_End");
+
+                    b.HasIndex(new[] { "ProjectId", "ProjectItemId" }, "IX_EquipmentAssignment_Project_Item");
 
                     b.HasIndex(new[] { "ResponsibleUserId" }, "IX_EquipmentAssignment_ResponsibleUserId");
 
@@ -279,6 +284,22 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.Property<int?>("PaymentVoidedBy")
                         .HasColumnType("int");
 
+                    b.Property<string>("PriceCheck")
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int?>("PriceExceptionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PriceItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PriceJustification")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
                     b.Property<decimal?>("PricePerLiter")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -296,6 +317,13 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.Property<decimal?>("Rate")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("ReferenceMaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<int?>("RentalAgreementId")
+                        .HasColumnType("int");
 
                     b.Property<string>("ReviewNote")
                         .HasMaxLength(500)
@@ -345,6 +373,9 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                     b.HasIndex(new[] { "ProjectId", "Status" }, "IX_EquipmentCost_Project_Status");
 
+                    b.HasIndex(new[] { "RentalAgreementId" }, "IX_EquipmentCost_RentalAgreementId")
+                        .HasFilter("[RentalAgreementId] IS NOT NULL");
+
                     b.HasIndex(new[] { "SupplierId" }, "IX_EquipmentCost_SupplierId");
 
                     b.ToTable("EquipmentCost", "fleet", t =>
@@ -362,6 +393,8 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                             t.HasCheckConstraint("CK_EquipmentCost_PaymentMethod", "[PaymentMethod] IS NULL OR [PaymentMethod] IN ('BankTransfer', 'Cheque', 'Cash')");
 
                             t.HasCheckConstraint("CK_EquipmentCost_PaymentVoid", "([PaymentVoidedAt] IS NULL AND [PaymentVoidedBy] IS NULL AND [PaymentVoidReason] IS NULL) OR ([PaymentVoidedAt] IS NOT NULL AND [PaymentVoidedBy] IS NOT NULL AND [PaymentVoidReason] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EquipmentCost_RentalAgreement", "[RentalAgreementId] IS NULL OR [Type] = 'Rental'");
 
                             t.HasCheckConstraint("CK_EquipmentCost_RentalSupplier", "[Type] <> 'Rental' OR [SupplierId] IS NOT NULL");
 
@@ -500,6 +533,266 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                             t.HasCheckConstraint("CK_EquipmentRental_Rate", "[Rate] > 0");
 
                             t.HasCheckConstraint("CK_EquipmentRental_RateBasis", "[RateBasis] IN ('Day', 'Month', 'Hour')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentRentalAgreement", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("ActualReturnDate")
+                        .HasColumnType("date");
+
+                    b.Property<TimeOnly?>("ActualReturnTime")
+                        .HasColumnType("time");
+
+                    b.Property<decimal>("AgreedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<int>("AssignmentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ContractNo")
+                        .HasMaxLength(50)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("CreatedBy")
+                        .HasColumnType("int");
+
+                    b.Property<int>("EquipmentId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("ExpectedEndDate")
+                        .HasColumnType("date");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<string>("Number")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasComputedColumnSql("CONCAT('RA-', REPLICATE('0', 6 - LEN([Id])), [Id])", true);
+
+                    b.Property<decimal>("OriginalAmount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("PriceCheck")
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int?>("PriceItemId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Rate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("RateBasis")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<decimal?>("ReferenceMaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ReturnCondition")
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("ReturnNotes")
+                        .HasMaxLength(1000)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<DateTime?>("ReturnedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ReturnedBy")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly>("StartDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int>("SupplierId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("EquipmentId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentRentalAgreement_Active")
+                        .HasFilter("[Status] = 'Active'");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentRentalAgreement_IdempotencyKey");
+
+                    b.HasIndex("Number")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentRentalAgreement_Number");
+
+                    b.HasIndex(new[] { "AssignmentId" }, "IX_EquipmentRentalAgreement_AssignmentId");
+
+                    b.HasIndex(new[] { "ProjectId", "Status" }, "IX_EquipmentRentalAgreement_Project_Status");
+
+                    b.HasIndex(new[] { "SupplierId" }, "IX_EquipmentRentalAgreement_SupplierId");
+
+                    b.ToTable("EquipmentRentalAgreement", "fleet", t =>
+                        {
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_Amount", "[Rate] > 0 AND [AgreedQuantity] > 0 AND [OriginalAmount] > 0 AND ABS([OriginalAmount] - ROUND([AgreedQuantity] * [Rate], 2)) < 0.01");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_Dates", "[ExpectedEndDate] >= [StartDate]");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_RateBasis", "[RateBasis] IN ('Day', 'Month', 'Hour')");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_Return", "([Status] = 'Active' AND [ActualReturnDate] IS NULL AND [ActualReturnTime] IS NULL AND [ReturnCondition] IS NULL AND [ReturnedAt] IS NULL AND [ReturnedBy] IS NULL) OR ([Status] = 'Returned' AND [ActualReturnDate] IS NOT NULL AND [ReturnCondition] IS NOT NULL AND [ReturnedAt] IS NOT NULL AND [ReturnedBy] IS NOT NULL AND [ActualReturnDate] >= [StartDate])");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_ReturnCondition", "[ReturnCondition] IS NULL OR [ReturnCondition] IN ('Good', 'Damaged')");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalAgreement_Status", "[Status] IN ('Active', 'Returned')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentRentalChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("AgreementId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<Guid>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<DateOnly?>("NewExpectedEnd")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("PreviousExpectedEnd")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("Quantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal?>("Rate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("RequestedBy")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("AgreementId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentRentalChange_OpenExtension")
+                        .HasFilter("[Kind] = 'Extension' AND [Status] = 'Requested'");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_EquipmentRentalChange_IdempotencyKey");
+
+                    b.HasIndex(new[] { "AgreementId", "Id" }, "IX_EquipmentRentalChange_Agreement");
+
+                    b.ToTable("EquipmentRentalChange", "fleet", t =>
+                        {
+                            t.HasCheckConstraint("CK_EquipmentRentalChange_Amount", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalChange_Decision", "([Status] = 'Requested' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL) OR ([Status] <> 'Requested' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalChange_Kind", "[Kind] IN ('Extension', 'Charge')");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalChange_KindColumns", "([Kind] = 'Extension' AND [PreviousExpectedEnd] IS NOT NULL AND [NewExpectedEnd] IS NOT NULL AND [Quantity] IS NOT NULL AND [Rate] IS NOT NULL AND [NewExpectedEnd] > [PreviousExpectedEnd] AND [Quantity] > 0 AND [Rate] > 0 AND ABS([Amount] - ROUND([Quantity] * [Rate], 2)) < 0.01) OR ([Kind] = 'Charge' AND [PreviousExpectedEnd] IS NULL AND [NewExpectedEnd] IS NULL AND [Quantity] IS NULL AND [Rate] IS NULL)");
+
+                            t.HasCheckConstraint("CK_EquipmentRentalChange_Status", "[Status] IN ('Requested', 'Approved', 'Rejected')");
                         });
                 });
 
@@ -1683,6 +1976,11 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
 
+                    b.HasOne("AlMotaheda.Modules.Fleet.Data.EquipmentRentalAgreement", null)
+                        .WithMany()
+                        .HasForeignKey("RentalAgreementId")
+                        .OnDelete(DeleteBehavior.NoAction);
+
                     b.Navigation("Equipment");
                 });
 
@@ -1704,6 +2002,36 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                         .IsRequired();
 
                     b.Navigation("Equipment");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentRentalAgreement", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Fleet.Data.EquipmentAssignment", "Assignment")
+                        .WithMany()
+                        .HasForeignKey("AssignmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.HasOne("AlMotaheda.Modules.Fleet.Data.Equipment", "Equipment")
+                        .WithMany()
+                        .HasForeignKey("EquipmentId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Assignment");
+
+                    b.Navigation("Equipment");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentRentalChange", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Fleet.Data.EquipmentRentalAgreement", "Agreement")
+                        .WithMany("Changes")
+                        .HasForeignKey("AgreementId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+
+                    b.Navigation("Agreement");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.Vehicle", b =>
@@ -1849,6 +2177,11 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
             modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentCost", b =>
                 {
                     b.Navigation("Adjustments");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentRentalAgreement", b =>
+                {
+                    b.Navigation("Changes");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.VehicleExpense", b =>

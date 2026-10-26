@@ -41,6 +41,16 @@ public sealed class FleetApiSecurityTests
         { "GET", "/api/projects/1/equipment-costs/2/voided-payments", "equipment:V" },
         { "GET", "/api/projects/1/equipment-summary", "equipment:F" },
         { "POST", "/api/projects/1/equipment-costs/2/adjustments", "equipment:CE" },
+        { "PUT", "/api/projects/1/equipment-costs/2/item", "equipment:A" },
+        { "PUT", "/api/projects/1/equipment/2/item", "equipment:E" },
+        { "GET", "/api/projects/1/equipment-rentals", "equipment:V" },
+        { "GET", "/api/projects/1/equipment-rentals/2", "equipment:V" },
+        { "POST", "/api/projects/1/equipment-rentals", "equipment:E" },
+        { "POST", "/api/projects/1/equipment-rentals/2/extensions", "equipment:E" },
+        { "POST", "/api/projects/1/equipment-rentals/2/charges", "equipment:E" },
+        { "POST", "/api/projects/1/equipment-rentals/2/changes/3/approve", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/changes/3/reject", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/return", "equipment:E" },
     };
 
     [Theory]
@@ -122,6 +132,14 @@ public sealed class FleetApiSecurityTests
     [InlineData("POST", "/api/projects/1/equipment-costs/2/reject", "note,rowVersion")]
     [InlineData("POST", "/api/projects/1/equipment-costs/2/payment", "method,paidOn,rowVersion")]
     [InlineData("POST", "/api/projects/1/equipment-costs/2/payment/void", "reason,rowVersion")]
+    [InlineData("PUT", "/api/projects/1/equipment-costs/2/item", "rowVersion")]
+    [InlineData("PUT", "/api/projects/1/equipment/2/item", "rowVersion")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals", "agreedQuantity,equipmentId,expectedEndDate,idempotencyKey,rate,rateBasis,startDate,supplierId")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/extensions", "additionalQuantity,idempotencyKey,newExpectedEndDate,reason")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/charges", "amount,idempotencyKey,reason")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/changes/3/approve", "rowVersion")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/changes/3/reject", "note,rowVersion")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/return", "actualReturnDate,condition,rowVersion")]
     public async Task Empty_forms_list_their_required_fields(string method, string path, string fields)
     {
         var (app, database) = await StartAsync();
@@ -216,6 +234,13 @@ public sealed class FleetApiSecurityTests
     [InlineData("POST", "/api/projects/1/equipment-costs/2/reject")]
     [InlineData("POST", "/api/projects/1/equipment-costs/2/payment")]
     [InlineData("POST", "/api/projects/1/equipment-costs/2/payment/void")]
+    [InlineData("PUT", "/api/projects/1/equipment-costs/2/item")]
+    [InlineData("PUT", "/api/projects/1/equipment/2/item")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/extensions")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/charges")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/changes/3/approve")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals/2/return")]
     public async Task A_completed_project_takes_no_change_from_anyone_but_an_executive(string method, string path)
     {
         var (app, _) = await StartAsync(new VisibleProject(IsCompleted: true, Executive: false));
@@ -400,12 +425,103 @@ public sealed class FleetApiSecurityTests
         Assert.Contains(field, await ErrorFields(response));
     }
 
+    [Fact]
+    public async Task A_rental_form_reports_every_failing_field_before_any_database_work()
+    {
+        var (app, database) = await StartAsync();
+        await using var _ = app;
+        var token = TestTokens.Create(role: Manager, permissions: [("equipment", "VCE")]);
+
+        var response = await Send(app, "POST", "/api/projects/1/equipment-rentals", token, new
+        {
+            idempotencyKey = Guid.NewGuid(),
+            equipmentId = 3,
+            supplierId = 4,
+            rateBasis = "Week",
+            rate = 0,
+            startDate = "2999-01-05",
+            expectedEndDate = "2999-01-01",
+            agreedQuantity = -3,
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        Assert.Equal(["agreedQuantity", "expectedEndDate", "rate", "rateBasis", "startDate"], (await ErrorFields(response)).Order());
+        Assert.Empty(database.Commands);
+    }
+
+    [Fact]
+    public async Task Registering_a_new_machine_while_renting_it_needs_equipment_create()
+    {
+        await using var app = await TestApplication.StartAsync();
+        var token = TestTokens.Create(role: Manager, permissions: [("equipment", "VEAF")]);
+
+        var response = await Send(app, "POST", "/api/projects/1/equipment-rentals", token, new
+        {
+            idempotencyKey = Guid.NewGuid(),
+            newEquipment = new { assetNo = "MX-9", nameAr = "خلاطة", nameEn = "Mixer", category = "Medium", typeName = "Concrete mixer" },
+            supplierId = 4, rateBasis = "Day", rate = 2000, startDate = "2026-01-01", expectedEndDate = "2026-01-03", agreedQuantity = 3,
+        });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task A_rental_cost_names_an_agreement_only_as_a_rental_and_a_lump_sum_is_never_price_checked()
+    {
+        var (app, database) = await StartAsync();
+        await using var _ = app;
+        var token = TestTokens.Create(role: Manager, permissions: [("equipment", "VE")]);
+
+        var fuelOnAgreement = await Send(app, "POST", "/api/projects/1/equipment-costs", token, new
+        {
+            equipmentId = 3, costDate = "2026-01-15", type = "Fuel", liters = 40, pricePerLiter = 15.25m, channel = "Custody", rentalAgreementId = 2,
+        });
+        var lumpPriced = await Send(app, "POST", "/api/projects/1/equipment-costs", token, new
+        {
+            equipmentId = 3, costDate = "2026-01-15", type = "Maintenance", basis = "Lump", amount = 900, description = "Hydraulic hose", channel = "Custody", priceItemId = 7,
+        });
+
+        Assert.Equal(["rentalAgreementId"], await ErrorFields(fuelOnAgreement));
+        Assert.Equal(["priceItemId"], await ErrorFields(lumpPriced));
+        Assert.Empty(database.Commands);
+    }
+
     /// <summary>A body that passes validation for each endpoint, so tests reach the checks after it.</summary>
     internal static object? ValidBody(string method, string path)
     {
         if (method == "GET")
         {
             return null;
+        }
+
+        if (path.EndsWith("/item", StringComparison.Ordinal))
+        {
+            return new { projectItemId = 5, rowVersion = RowVersion };
+        }
+
+        if (path.Contains("/equipment-rentals", StringComparison.Ordinal))
+        {
+            if (path.EndsWith("/extensions", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), newExpectedEndDate = "2026-01-04", additionalQuantity = 1, reason = "Pouring took a day longer" };
+            }
+
+            if (path.EndsWith("/charges", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), amount = 750, reason = "Transport back to the lessor's yard" };
+            }
+
+            if (path.EndsWith("/return", StringComparison.Ordinal))
+            {
+                return new { actualReturnDate = "2026-01-04", actualReturnTime = "17:30", condition = "Good", rowVersion = RowVersion };
+            }
+
+            if (path.EndsWith("/approve", StringComparison.Ordinal) || path.EndsWith("/reject", StringComparison.Ordinal))
+            {
+                return new { note = "Agreed with the lessor", rowVersion = RowVersion };
+            }
+
+            return RentalAgreementBody();
         }
 
         if (path.EndsWith("/adjustments", StringComparison.Ordinal))
@@ -458,6 +574,21 @@ public sealed class FleetApiSecurityTests
     private static object CostBody(string type, string channel, int? supplierId) => type == "Fuel"
         ? new { equipmentId = 3, costDate = "2026-01-15", type, liters = 182.5m, pricePerLiter = 15.25m, channel, supplierId }
         : new { equipmentId = 3, costDate = "2026-01-15", type, basis = "Day", quantity = 15, rate = 3500, description = "Rental 1-15 Jan", channel, supplierId };
+
+    /// <summary>A concrete mixer rented for three days at EGP 2,000 per day (illustrative figures).</summary>
+    internal static object RentalAgreementBody() => new
+    {
+        idempotencyKey = Guid.NewGuid(),
+        equipmentId = 3,
+        supplierId = 4,
+        contractNo = "RC-2026-118",
+        rateBasis = "Day",
+        rate = 2000,
+        startDate = "2026-01-01",
+        expectedEndDate = "2026-01-03",
+        agreedQuantity = 3,
+        projectItemId = 5,
+    };
 
     private static object RentalBody() => new { supplierId = 4, rateBasis = "Day", rate = 3500, startDate = "2026-01-01" };
 

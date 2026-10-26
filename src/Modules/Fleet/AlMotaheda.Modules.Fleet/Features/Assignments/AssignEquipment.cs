@@ -26,13 +26,13 @@ namespace AlMotaheda.Modules.Fleet.Features.Assignments;
 /// </remarks>
 internal static class AssignEquipment
 {
-    internal sealed record Request(int? EquipmentId, int? ResponsibleUserId, string? OperatorName, string? StartDate, string? Notes);
+    internal sealed record Request(int? EquipmentId, int? ResponsibleUserId, string? OperatorName, string? StartDate, string? Notes, int? ProjectItemId = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment", HandleAsync)
             .RequirePermission(FleetPermissions.Module, PermissionAction.Edit)
             .WithName("AssignEquipment")
-            .WithSummary("Send a machine to a project (startDate defaults to today). 409 equipment_assigned, equipment_unavailable");
+            .WithSummary("Send a machine to a project, optionally for one of its work items (startDate defaults to today). 409 equipment_assigned, equipment_unavailable, item_inactive");
 
     internal static async Task<Results<Created<EquipmentAssignmentView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
@@ -41,6 +41,8 @@ internal static class AssignEquipment
         FleetDbContext db,
         IProjectAccess access,
         IUserDirectory users,
+        ISupplierDirectory suppliers,
+        IProjectItems projectItems,
         CompanyClock clock,
         FleetLog log,
         CancellationToken cancellationToken)
@@ -61,6 +63,11 @@ internal static class AssignEquipment
         if (request.ResponsibleUserId is < 1)
         {
             errors.Add("responsibleUserId", "responsibleUserId is not valid.");
+        }
+
+        if (request.ProjectItemId is < 1)
+        {
+            errors.Add("projectItemId", "projectItemId is not valid.");
         }
 
         var operatorName = Input.OptionalText(
@@ -108,6 +115,11 @@ internal static class AssignEquipment
             errors.Add("equipmentId", "The machine was not found in the register.");
         }
 
+        if (request.ProjectItemId is { } itemId && await WorkItemChoice.CheckAsync(projectItems, projectId, itemId, currentItemId: null, errors, cancellationToken) is { } itemProblem)
+        {
+            return itemProblem;
+        }
+
         if (errors.HasErrors)
         {
             return FleetProblems.Validation(errors);
@@ -148,6 +160,7 @@ internal static class AssignEquipment
         {
             EquipmentId = equipmentId,
             ProjectId = projectId,
+            ProjectItemId = request.ProjectItemId,
             ResponsibleUserId = request.ResponsibleUserId,
             OperatorName = operatorName,
             StartDate = startDate,
@@ -165,12 +178,17 @@ internal static class AssignEquipment
         {
             return FleetProblems.AlreadyAssigned();
         }
+        catch (DbUpdateException exception) when (assignment.ProjectItemId is not null && SqlViolations.IsReferenceOrCheck(exception))
+        {
+            return FleetProblems.ItemRemoved();
+        }
 
         await transaction.CommitAsync(cancellationToken);
         log.EquipmentAssigned(caller.UserId, projectId, equipmentId, assignment.Id);
 
         var row = await AssignmentQueries.One(db, projectId, assignment.Id).SingleAsync(cancellationToken);
-        var view = (await EquipmentAssignmentView.FromAsync([row], project, users, cancellationToken))[0];
+        var views = await EquipmentAssignmentView.FromAsync([row], project, users, cancellationToken);
+        var view = (await ProjectEquipmentDetails.FillAsync(db, suppliers, projectItems, projectId, views, caller.SeesMoney, today, cancellationToken))[0];
         return TypedResults.Created($"/api/projects/{projectId}/equipment", view);
     }
 }

@@ -123,4 +123,7 @@ internal enum LinkedEntityType
     SupplyAgreement,
     PayrollSettlement,
     ContractVariation,
+
+    /// <summary>A rental agreement of a machine on the project (Fleet): the contract, quotation, invoices, return photos.</summary>
+    EquipmentRental,
 }

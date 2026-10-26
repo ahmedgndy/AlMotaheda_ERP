@@ -17,7 +17,7 @@ public sealed class LinkKindTests
             ProjectRecordKinds.Expense, ProjectRecordKinds.SupplierPayment, ProjectRecordKinds.DailyReport, ProjectRecordKinds.ReportRequest,
             ProjectRecordKinds.Budget, ProjectRecordKinds.LaborSheet, ProjectRecordKinds.SubContract, ProjectRecordKinds.SubPayment,
             ProjectRecordKinds.Equipment, ProjectRecordKinds.EquipmentCost, ProjectRecordKinds.CustodyEntry, ProjectRecordKinds.SupplyAgreement,
-            ProjectRecordKinds.PayrollSettlement, ProjectRecordKinds.ContractVariation,
+            ProjectRecordKinds.PayrollSettlement, ProjectRecordKinds.ContractVariation, ProjectRecordKinds.EquipmentRental,
         ];
 
         Assert.Equal(kinds.Order(StringComparer.Ordinal), Enum.GetNames<LinkedEntityType>().Order(StringComparer.Ordinal));

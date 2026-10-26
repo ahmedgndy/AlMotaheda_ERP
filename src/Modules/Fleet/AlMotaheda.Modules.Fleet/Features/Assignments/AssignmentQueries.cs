@@ -1,6 +1,7 @@
 using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Fleet.Common;
 using AlMotaheda.Modules.Fleet.Data;
+using AlMotaheda.Modules.Fleet.Features.Rentals;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -20,6 +21,7 @@ internal sealed class AssignmentRow
     public EquipmentCondition Condition { get; init; }
     public EquipmentStatus EquipmentStatus { get; init; }
     public int ProjectId { get; init; }
+    public int? ProjectItemId { get; init; }
     public int? ResponsibleUserId { get; init; }
     public string? OperatorName { get; init; }
     public DateOnly StartDate { get; init; }
@@ -79,6 +81,7 @@ internal static class AssignmentQueries
             Condition = assignment.Equipment.Condition,
             EquipmentStatus = assignment.Equipment.Status,
             ProjectId = assignment.ProjectId,
+            ProjectItemId = assignment.ProjectItemId,
             ResponsibleUserId = assignment.ResponsibleUserId,
             OperatorName = assignment.OperatorName,
             StartDate = assignment.StartDate,
@@ -94,7 +97,8 @@ internal static class AssignmentQueries
 
 /// <summary>
 /// One stay of a machine on a project, as every assignment endpoint and the machine's history return it.
-/// The project's code and names are filled only for a project the caller may see.
+/// The project's code and names are filled only for a project the caller may see. The project's own equipment list
+/// also fills the work item, the derived state and the rental summary (<see cref="ProjectEquipmentDetails"/>).
 /// </summary>
 internal sealed record EquipmentAssignmentView(
     int Id,
@@ -121,7 +125,11 @@ internal sealed record EquipmentAssignmentView(
     FleetPerson AssignedBy,
     DateTime? EndedAt,
     FleetPerson? EndedBy,
-    string RowVersion)
+    string RowVersion,
+    int? ProjectItemId = null,
+    ProjectItemView? ProjectItem = null,
+    string? State = null,
+    RentalAgreementSummary? Rental = null)
 {
     public static EquipmentAssignmentView From(AssignmentRow row, ProjectAccessInfo? project, IReadOnlyDictionary<int, UserSummary> people) =>
         new(
@@ -149,7 +157,8 @@ internal sealed record EquipmentAssignmentView(
             FleetPerson.From(row.AssignedBy, people),
             row.EndedAt,
             FleetPerson.FromOptional(row.EndedBy, people),
-            RowVersions.Format(row.RowVersion));
+            RowVersions.Format(row.RowVersion),
+            row.ProjectItemId);
 
     /// <summary>The views of one project's rows, with one name lookup for every person on them.</summary>
     public static async Task<IReadOnlyList<EquipmentAssignmentView>> FromAsync(

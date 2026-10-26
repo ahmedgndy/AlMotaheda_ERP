@@ -42,6 +42,13 @@ internal sealed class EquipmentCostRow
     public DateTime? UpdatedAt { get; init; }
     public int? UpdatedBy { get; init; }
     public byte[] RowVersion { get; init; } = [];
+    public int? RentalAgreementId { get; init; }
+    public string? RentalAgreementNumber { get; init; }
+    public int? PriceItemId { get; init; }
+    public string? PriceCheck { get; init; }
+    public decimal? ReferenceMaxPrice { get; init; }
+    public string? PriceJustification { get; init; }
+    public int? PriceExceptionId { get; init; }
 
     /// <summary>The recorded amount plus its approved adjustments: what every figure uses.</summary>
     public decimal AdjustedAmount { get; init; }
@@ -218,12 +225,12 @@ internal static class EquipmentCostQueries
             query = query.Where(cost => cost.CostDate <= to);
         }
 
-        return Project(query.OrderByDescending(cost => cost.CostDate).ThenByDescending(cost => cost.Id));
+        return Project(db, query.OrderByDescending(cost => cost.CostDate).ThenByDescending(cost => cost.Id));
     }
 
     /// <summary>One cost of a project, or none when the id belongs to another project.</summary>
     public static IQueryable<EquipmentCostRow> One(FleetDbContext db, int projectId, int costId) =>
-        Project(db.EquipmentCosts.AsNoTracking().Where(cost => cost.ProjectId == projectId && cost.Id == costId));
+        Project(db, db.EquipmentCosts.AsNoTracking().Where(cost => cost.ProjectId == projectId && cost.Id == costId));
 
     /// <summary>The numbers and names of a few machines.</summary>
     public static IQueryable<EquipmentNameRow> Names(FleetDbContext db, IReadOnlyCollection<int> equipmentIds) =>
@@ -236,7 +243,7 @@ internal static class EquipmentCostQueries
         db.EquipmentAssignments.AsNoTracking()
             .Where(assignment => assignment.ProjectId == projectId && assignment.EquipmentId == equipmentId);
 
-    private static IQueryable<EquipmentCostRow> Project(IQueryable<EquipmentCost> query) =>
+    private static IQueryable<EquipmentCostRow> Project(FleetDbContext db, IQueryable<EquipmentCost> query) =>
         query.Select(cost => new EquipmentCostRow
         {
             Id = cost.Id,
@@ -283,5 +290,13 @@ internal static class EquipmentCostQueries
             UpdatedAt = cost.UpdatedAt,
             UpdatedBy = cost.UpdatedBy,
             RowVersion = cost.RowVersion,
+            RentalAgreementId = cost.RentalAgreementId,
+            RentalAgreementNumber = cost.RentalAgreementId == null ? null
+                : db.EquipmentRentalAgreements.Where(agreement => agreement.Id == cost.RentalAgreementId).Select(agreement => agreement.Number).FirstOrDefault(),
+            PriceItemId = cost.PriceItemId,
+            PriceCheck = cost.PriceCheck,
+            ReferenceMaxPrice = cost.ReferenceMaxPrice,
+            PriceJustification = cost.PriceJustification,
+            PriceExceptionId = cost.PriceExceptionId,
         });
 }

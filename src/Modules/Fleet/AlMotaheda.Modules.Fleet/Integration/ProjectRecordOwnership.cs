@@ -4,14 +4,14 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Fleet.Integration;
 
-/// <summary>The Fleet module's answer to <see cref="IProjectRecordOwnership"/>: equipment costs and machines.</summary>
+/// <summary>The Fleet module's answer to <see cref="IProjectRecordOwnership"/>: equipment costs, machines and rental agreements.</summary>
 /// <remarks>
 /// A machine is company-wide, so "on this project" means it has been assigned to the project at some time (open or
 /// ended stay). A document or a daily report can still point to a machine that has since moved to another site.
 /// </remarks>
 internal sealed class FleetRecordOwnership(FleetDbContext db) : IProjectRecordOwnership
 {
-    public IReadOnlyCollection<string> Kinds { get; } = [ProjectRecordKinds.Equipment, ProjectRecordKinds.EquipmentCost];
+    public IReadOnlyCollection<string> Kinds { get; } = [ProjectRecordKinds.Equipment, ProjectRecordKinds.EquipmentCost, ProjectRecordKinds.EquipmentRental];
 
     public async Task<IReadOnlySet<int>> FindOnProjectAsync(
         int projectId, string kind, IReadOnlyCollection<int> ids, CancellationToken cancellationToken)
@@ -31,6 +31,8 @@ internal sealed class FleetRecordOwnership(FleetDbContext db) : IProjectRecordOw
             .Where(stay => stay.ProjectId == projectId && ids.Contains(stay.EquipmentId)).Select(stay => stay.EquipmentId).Distinct(),
         ProjectRecordKinds.EquipmentCost => db.EquipmentCosts.AsNoTracking()
             .Where(cost => cost.ProjectId == projectId && ids.Contains(cost.Id)).Select(cost => cost.Id),
+        ProjectRecordKinds.EquipmentRental => db.EquipmentRentalAgreements.AsNoTracking()
+            .Where(agreement => agreement.ProjectId == projectId && ids.Contains(agreement.Id)).Select(agreement => agreement.Id),
         _ => null,
     };
 }

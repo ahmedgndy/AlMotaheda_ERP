@@ -43,6 +43,10 @@ internal static class FleetProblems
     public const string AlreadyPosted = "already_posted";
     public const string VehicleTrackingNoticeNotAccepted = "vehicle_tracking_notice_not_accepted";
     public const string FuelClaimOutstanding = "fuel_claim_outstanding";
+    public const string RentalActive = "rental_active";
+    public const string ExtensionPending = "extension_pending";
+    public const string ExtensionStale = "extension_stale";
+    public const string ExceedsCommitment = "exceeds_commitment";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -194,6 +198,36 @@ internal static class FleetProblems
             extensions: new Dictionary<string, object?> { [ApiProblem.CodeKey] = FuelClaimOutstanding, ["claimId"] = claimId, ["claimNumber"] = number, ["claimStatus"] = status });
 
     public static ProblemHttpResult PostedAlready() => Conflict(AlreadyPosted, "This claim was already posted to the vehicle's custody.");
+
+    public static ProblemHttpResult RentalNotFound() => NotFound("rental agreement");
+
+    public static ProblemHttpResult RentalChangeNotFound() => NotFound("rental change");
+
+    /// <summary>A machine is rented under one active agreement at a time.</summary>
+    public static ProblemHttpResult RentalAlreadyActive() =>
+        Conflict(RentalActive, "This machine already has an active rental agreement. Record its return first.");
+
+    /// <summary>An extension waits for a decision: decide it before another extension or the return.</summary>
+    public static ProblemHttpResult ExtensionWaiting() =>
+        Conflict(ExtensionPending, "An extension of this rental is waiting for a decision. Approve or reject it first.");
+
+    /// <summary>The expected end moved after the extension was requested, so it no longer extends the current period.</summary>
+    public static ProblemHttpResult ExtensionOutdated() =>
+        Conflict(ExtensionStale, "The rental's expected end changed after this extension was requested. Reject it and request it again.");
+
+    /// <summary>A rental invoice above what the agreement commits: an extension or charge must be approved first.</summary>
+    public static ProblemHttpResult AboveCommitment(decimal billable) =>
+        Conflict(ExceedsCommitment, $"This invoice is above what the rental agreement commits ({billable:0.00} is left). Request and approve an extension or a charge first.");
+
+    /// <summary>A unit price above its reference range under the Block policy.</summary>
+    public static ProblemHttpResult PriceBlocked(decimal unitPrice, decimal maxPrice, string unit) =>
+        Conflict(PriceAboveRange, $"The price per {unit} {unitPrice:0.00} is above the highest reference price {maxPrice:0.00}. The company policy refuses it.");
+
+    public static ProblemHttpResult CostPriceCasePending() =>
+        Conflict(PriceExceptionPending, "The price of this cost waits for the Executive's decision in Price Control.");
+
+    public static ProblemHttpResult CostPriceCaseRejected() =>
+        Conflict(PriceExceptionRejected, "The Executive rejected the price of this cost. It can't be approved at this price; return it to be fixed.");
 
     /// <summary>Another change to the same records held its lock for too long; safe to retry.</summary>
     public static ProblemHttpResult TryAgainLater() =>

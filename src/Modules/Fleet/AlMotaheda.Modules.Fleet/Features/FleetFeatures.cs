@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Fleet.Features.Claims;
 using AlMotaheda.Modules.Fleet.Features.Costs;
 using AlMotaheda.Modules.Fleet.Features.Gps;
 using AlMotaheda.Modules.Fleet.Features.Register;
+using AlMotaheda.Modules.Fleet.Features.Rentals;
 using AlMotaheda.Modules.Fleet.Features.Vehicles;
 using AlMotaheda.Modules.Fleet.Features.Violations;
 using Microsoft.AspNetCore.Routing;
@@ -47,6 +48,17 @@ internal static class FleetFeatures
         ListProjectEquipment.Map(api);
         AssignEquipment.Map(api);
         EndEquipmentAssignment.Map(api);
+        SetAssignmentItem.Map(api);
+
+        // Rentals of machines on a project: the agreement, its extensions and charges, the return.
+        ListRentalAgreements.Map(api);
+        GetRentalAgreement.Map(api);
+        CreateRentalAgreement.Map(api);
+        RequestRentalExtension.Map(api);
+        RequestRentalCharge.Map(api);
+        ApproveRentalChange.Map(api);
+        RejectRentalChange.Map(api);
+        ReturnRentedEquipment.Map(api);
 
         // Equipment costs of a project.
         ListEquipmentCosts.Map(api);
@@ -56,6 +68,7 @@ internal static class FleetFeatures
         ApproveEquipmentCost.Map(api);
         ReturnEquipmentCost.Map(api);
         RejectEquipmentCost.Map(api);
+        MoveEquipmentCostItem.Map(api);
         RequestEquipmentCostAdjustment.Map(api);
         DecideEquipmentCostAdjustment.Map(api);
         RecordEquipmentCostPayment.Map(api);

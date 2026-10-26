@@ -29,8 +29,8 @@ internal static class ApproveEquipmentCost
 
     internal static Task<Results<Ok<EquipmentCostView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int costId, EquipmentCostReviewRequest request, HttpContext httpContext, FleetDbContext db, IProjectAccess access,
-        IUserDirectory users, ISupplierDirectory suppliers, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Approved, projectId, costId, request, httpContext, db, access, users, suppliers, clock, log, cancellationToken);
+        IUserDirectory users, ISupplierDirectory suppliers, IPriceControl priceControl, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
+        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Approved, projectId, costId, request, httpContext, db, access, users, suppliers, priceControl, clock, log, cancellationToken);
 }
 
 /// <summary><c>POST /api/projects/{pid}/equipment-costs/{id}/return</c>: back to the recorder to fix, with a note.</summary>
@@ -44,8 +44,8 @@ internal static class ReturnEquipmentCost
 
     internal static Task<Results<Ok<EquipmentCostView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int costId, EquipmentCostReviewRequest request, HttpContext httpContext, FleetDbContext db, IProjectAccess access,
-        IUserDirectory users, ISupplierDirectory suppliers, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Returned, projectId, costId, request, httpContext, db, access, users, suppliers, clock, log, cancellationToken);
+        IUserDirectory users, ISupplierDirectory suppliers, IPriceControl priceControl, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
+        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Returned, projectId, costId, request, httpContext, db, access, users, suppliers, priceControl, clock, log, cancellationToken);
 }
 
 /// <summary><c>POST /api/projects/{pid}/equipment-costs/{id}/reject</c>: final; the cost is never recognized.</summary>
@@ -59,8 +59,8 @@ internal static class RejectEquipmentCost
 
     internal static Task<Results<Ok<EquipmentCostView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int costId, EquipmentCostReviewRequest request, HttpContext httpContext, FleetDbContext db, IProjectAccess access,
-        IUserDirectory users, ISupplierDirectory suppliers, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Rejected, projectId, costId, request, httpContext, db, access, users, suppliers, clock, log, cancellationToken);
+        IUserDirectory users, ISupplierDirectory suppliers, IPriceControl priceControl, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
+        EquipmentCostReview.HandleAsync(EquipmentCostStatus.Rejected, projectId, costId, request, httpContext, db, access, users, suppliers, priceControl, clock, log, cancellationToken);
 }
 
 /// <summary>
@@ -80,6 +80,7 @@ internal static class EquipmentCostReview
         IProjectAccess access,
         IUserDirectory users,
         ISupplierDirectory suppliers,
+        IPriceControl priceControl,
         CompanyClock clock,
         FleetLog log,
         CancellationToken cancellationToken)
@@ -131,6 +132,16 @@ internal static class EquipmentCostReview
                 return FleetProblems.ReviewerIsRecorder();
             case CostDecision.WrongStatus:
                 return FleetProblems.WrongStatus($"Only a recorded cost can be reviewed. This one is {cost.Status}.");
+        }
+
+        // The Price Control gate, as on every other path: a pending or rejected case blocks approval.
+        if (target == EquipmentCostStatus.Approved && cost.PriceExceptionId is not null)
+        {
+            var states = await priceControl.StatesAsync(PriceExceptionSources.EquipmentCost, [cost.Id], cancellationToken);
+            if (states.TryGetValue(cost.Id, out var state) && state.IsOpen)
+            {
+                return state.Status == "Rejected" ? FleetProblems.CostPriceCaseRejected() : FleetProblems.CostPriceCasePending();
+            }
         }
 
         cost.Review(target, caller.UserId, clock.UtcNow, note);

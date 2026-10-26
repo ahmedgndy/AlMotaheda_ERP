@@ -1,9 +1,10 @@
 # Fleet module: site equipment
 
 Module `AlMotaheda.Modules.Fleet`, schema `fleet`, permission module `equipment` (and `payments`).
-Read `00-overview.md` first. Vehicles, their drivers and operating custody, expense claims, violations and the GPS
-abstraction (permission modules `fleet` and `fuel`) are in `12-treasury-custody.md`; vehicle GPS tracking (drivers'
-phones, trips, stops, monitoring) is in `14-fleet-gps.md`.
+Read `00-overview.md` first. Rental agreements of machines on projects (extensions, charges, return, commitment),
+the work item of a stay and Price Control on equipment costs are in `16-project-equipment.md`. Vehicles, their drivers
+and operating custody, expense claims, violations and the GPS abstraction (permission modules `fleet` and `fuel`) are in
+`12-treasury-custody.md`; vehicle GPS tracking (drivers' phones, trips, stops, monitoring) is in `14-fleet-gps.md`.
 
 ## 1. Tables
 

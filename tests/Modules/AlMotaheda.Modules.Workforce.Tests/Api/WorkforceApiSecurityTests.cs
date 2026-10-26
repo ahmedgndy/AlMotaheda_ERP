@@ -27,14 +27,17 @@ public sealed class WorkforceApiSecurityTests
         { "PUT", "/api/trades/1", "workers:E" },
         { "GET", "/api/workers", "workers:V" },
         { "GET", "/api/workers/1", "workers:V" },
-        { "POST", "/api/workers", "workers:E" },
+        { "POST", "/api/workers", "workers:CE" },
+        { "GET", "/api/workers/duplicates?phone=01001234567", "workers:CE" },
+        { "GET", "/api/workers/1/rates", "workers:FE" },
+        { "POST", "/api/workers/1/rates", "workers:E" },
         { "PUT", "/api/workers/1", "workers:E" },
         { "GET", "/api/workers/1/account", "workers:F" },
         { "GET", "/api/workers/1/payments", "workers:F" },
         { "POST", "/api/workers/1/payments", "payments:C" },
         { "POST", "/api/worker-payments/1/void", "payments:A" },
         { "GET", "/api/projects/1/workers", "workers:V" },
-        { "POST", "/api/projects/1/workers", "workers:E" },
+        { "POST", "/api/projects/1/workers", "workers:CE" },
         { "POST", "/api/projects/1/workers/2/end", "workers:E" },
         { "GET", "/api/projects/1/labor/sheets", "workers:V" },
         { "GET", "/api/projects/1/labor/sheets/2", "workers:V" },
@@ -47,6 +50,13 @@ public sealed class WorkforceApiSecurityTests
         { "PUT", "/api/projects/1/labor/sheets/2/allocations", "workers:CEA" },
         { "PUT", "/api/projects/1/labor/lines/3/allocations", "workers:EA" },
         { "GET", "/api/projects/1/labor/summary", "workers:V" },
+        { "GET", "/api/projects/1/labor/corrections", "workers:V" },
+        { "POST", "/api/projects/1/labor/lines/3/corrections", "workers:CE" },
+        { "POST", "/api/projects/1/labor/corrections/2/approve", "workers:A" },
+        { "POST", "/api/projects/1/labor/corrections/2/reject", "workers:A" },
+        { "GET", "/api/projects/1/items/2/labor", "workers:V" },
+        { "GET", "/api/projects/1/labor/workers/2/statement", "workers:F" },
+        { "GET", "/api/projects/1/labor/previous-team", "workers:C" },
     };
 
     [Theory]
@@ -397,6 +407,8 @@ public sealed class WorkforceApiSecurityTests
             _ when path.EndsWith("/payments", StringComparison.Ordinal) =>
                 new { paymentDate = "2026-01-20", amount = 1000, method = "Cash", idempotencyKey = Guid.NewGuid().ToString() },
             _ when path.EndsWith("/void", StringComparison.Ordinal) => new { reason = "Entered twice", rowVersion = RowVersion },
+            _ when path.EndsWith("/rates", StringComparison.Ordinal) => new { dailyRate = 500, reason = "New agreement" },
+            _ when path.EndsWith("/corrections", StringComparison.Ordinal) => new { days = 1, overtimeHours = 2, dailyRate = 500, reason = "Two hours were left out" },
             _ when path.StartsWith("/api/workers", StringComparison.Ordinal) =>
                 new { nameAr = "أحمد علي", nameEn = "Ahmed Ali", nationalId = "29304120137073", tradeId = 3, status = "Active", rowVersion = RowVersion },
             _ when path.EndsWith("/end", StringComparison.Ordinal) => new { rowVersion = RowVersion },

@@ -53,6 +53,7 @@ public sealed class FleetModule : IModule
         services.AddSingleton<IFleetFileStore, LocalFleetFileStore>();
         services.AddScoped<ICustodyLedgerSource, VehicleCustodyLedgerSource>();
         services.AddScoped<IPriceExceptionSource, VehicleExpensePriceExceptionSource>();
+        services.AddScoped<IPriceExceptionSource, EquipmentCostPriceExceptionSource>();
         FleetFeatures.AddServices(services);
 
         services.AddHostedService<FleetStartup>();

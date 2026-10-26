@@ -23,6 +23,9 @@ namespace AlMotaheda.Modules.Fleet.Features.Costs;
 /// (409 <c>never_on_project</c>). Equipment fuel, rental and maintenance are recorded only here, never as project
 /// expenses, so they are counted once. An optional <c>projectItemId</c> puts the cost on a work item (main or
 /// sub-item) of this project: 400 when it is not on the project, 409 <c>item_inactive</c> when it is inactive.
+/// A rental cost of a rented machine bills its agreement (<c>rentalAgreementId</c>), within the commitment (409
+/// <c>exceeds_commitment</c>). A <c>priceItemId</c> compares the unit price with Price Control: above the range it needs
+/// a justification and, under the gating policy, opens a case the Executive decides before the cost can be approved.
 /// </remarks>
 internal static class CreateEquipmentCost
 {
@@ -40,7 +43,10 @@ internal static class CreateEquipmentCost
         int? SupplierId,
         string? Channel,
         string? InvoiceNo,
-        int? ProjectItemId = null) : IEquipmentCostFieldsRequest;
+        int? ProjectItemId = null,
+        int? RentalAgreementId = null,
+        int? PriceItemId = null,
+        string? PriceJustification = null) : IEquipmentCostFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment-costs", HandleAsync)
@@ -56,6 +62,7 @@ internal static class CreateEquipmentCost
         IUserDirectory users,
         ISupplierDirectory suppliers,
         IProjectItems projectItems,
+        IPriceControl priceControl,
         CompanyClock clock,
         FleetLog log,
         CancellationToken cancellationToken)
@@ -99,6 +106,35 @@ internal static class CreateEquipmentCost
             return problem;
         }
 
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await AppLock.TryAcquireAsync(db, AppLock.Project(projectId), cancellationToken))
+        {
+            return FleetProblems.TryAgainLater();
+        }
+
+        // A rental invoice is checked against its agreement under the lock; then the price, as on every money path.
+        var (checkedFields, overCommitment) = await RentalInvoiceCheck.CheckAsync(db, projectId, fields!, currentCostId: null, errors, cancellationToken);
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        if (overCommitment is not null)
+        {
+            return overCommitment;
+        }
+
+        var (priceCheck, priceProblem) = await EquipmentCostPriceControl.CheckAsync(priceControl, checkedFields, errors, cancellationToken);
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        if (priceProblem is not null)
+        {
+            return priceProblem;
+        }
+
         var cost = new EquipmentCost
         {
             ProjectId = projectId,
@@ -106,18 +142,27 @@ internal static class CreateEquipmentCost
             CreatedAt = clock.UtcNow,
             CreatedBy = caller.UserId,
         };
-        fields!.ApplyTo(cost);
+        checkedFields.ApplyTo(cost);
+        EquipmentCostPriceControl.Apply(cost, priceCheck);
 
         db.EquipmentCosts.Add(cost);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
+            if (priceCheck is { Gates: true })
+            {
+                var machine = await db.Equipment.AsNoTracking().Where(equipment => equipment.Id == cost.EquipmentId).Select(equipment => equipment.AssetNo).SingleAsync(cancellationToken);
+                await EquipmentCostPriceControl.OpenCaseAsync(priceControl, db, cost, priceCheck, machine, caller.UserId, cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
         catch (DbUpdateException exception) when (cost.ProjectItemId is not null && SqlViolations.IsReferenceOrCheck(exception))
         {
             // The work item was deleted by someone else after our check: a lost race is a 409, never a 500.
             return FleetProblems.ItemRemoved();
         }
+
+        await transaction.CommitAsync(cancellationToken);
         log.CostRecorded(caller.UserId, projectId, cost.Id, cost.EquipmentId, cost.Type.ToString(), cost.Channel.ToString());
 
         var view = await EquipmentCostView.LoadAsync(db, users, suppliers, projectId, cost.Id, cancellationToken);

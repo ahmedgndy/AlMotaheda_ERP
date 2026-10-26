@@ -178,3 +178,18 @@ internal sealed class VehicleExpensePriceExceptionSource(FleetLog log) : IPriceE
         return Task.CompletedTask;
     }
 }
+
+/// <summary>
+/// Told by Projects when the Executive decides a price case on an equipment cost. The cost stays where it is: the
+/// reviewer approves it on its own screen, where the gate reads the case's state. Nothing to write here but the log.
+/// </summary>
+internal sealed class EquipmentCostPriceExceptionSource(FleetLog log) : IPriceExceptionSource
+{
+    public string SourceType => PriceExceptionSources.EquipmentCost;
+
+    public Task OnDecidedAsync(PriceExceptionDecision decision, SharedTransaction transaction, CancellationToken cancellationToken)
+    {
+        log.CostPriceCaseDecided(decision.DecidedBy, decision.SourceId, decision.Status);
+        return Task.CompletedTask;
+    }
+}

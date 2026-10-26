@@ -29,6 +29,9 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
     [LoggerMessage(EventId = 5022, Level = LogLevel.Information, Message = "User {ActorId} ended assignment {AssignmentId} of equipment {EquipmentId} on project {ProjectId}")]
     public partial void AssignmentEnded(int actorId, int projectId, int equipmentId, int assignmentId);
 
+    [LoggerMessage(EventId = 5023, Level = LogLevel.Information, Message = "User {ActorId} set work item {ProjectItemId} on assignment {AssignmentId} on project {ProjectId}; was {OldItemId}")]
+    public partial void AssignmentItemSet(int actorId, int projectId, int assignmentId, int? projectItemId, int? oldItemId);
+
     [LoggerMessage(EventId = 5031, Level = LogLevel.Information, Message = "User {ActorId} recorded equipment cost {CostId} ({Type}, {Channel}) for equipment {EquipmentId} on project {ProjectId}")]
     public partial void CostRecorded(int actorId, int projectId, int costId, int equipmentId, string type, string channel);
 
@@ -37,6 +40,12 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
 
     [LoggerMessage(EventId = 5033, Level = LogLevel.Information, Message = "User {ActorId} reviewed equipment cost {CostId} on project {ProjectId}: {NewStatus}")]
     public partial void CostReviewed(int actorId, int projectId, int costId, string newStatus);
+
+    [LoggerMessage(EventId = 5034, Level = LogLevel.Information, Message = "User {ActorId} moved approved equipment cost {CostId} on project {ProjectId} from work item {OldItemId} to {ProjectItemId}")]
+    public partial void CostItemMoved(int actorId, int projectId, int costId, int? oldItemId, int? projectItemId);
+
+    [LoggerMessage(EventId = 5035, Level = LogLevel.Information, Message = "Price case of equipment cost {CostId}: {Status} by user {ActorId}")]
+    public partial void CostPriceCaseDecided(int actorId, int costId, string status);
 
     [LoggerMessage(EventId = 5041, Level = LogLevel.Information, Message = "User {ActorId} recorded the payment of equipment cost {CostId} on project {ProjectId} ({Method})")]
     public partial void CostPaid(int actorId, int projectId, int costId, string method);
@@ -52,6 +61,18 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
 
     [LoggerMessage(EventId = 5045, Level = LogLevel.Information, Message = "User {ActorId} decided adjustment {AdjustmentId} of equipment cost {CostId} on project {ProjectId}: {Outcome}")]
     public partial void CostAdjustmentDecided(int actorId, int projectId, int costId, int adjustmentId, string outcome);
+
+    [LoggerMessage(EventId = 5051, Level = LogLevel.Information, Message = "User {ActorId} rented equipment {EquipmentId} for project {ProjectId} (agreement {AgreementId}, lessor {SupplierId})")]
+    public partial void RentalAgreementCreated(int actorId, int projectId, int equipmentId, int agreementId, int supplierId);
+
+    [LoggerMessage(EventId = 5052, Level = LogLevel.Information, Message = "User {ActorId} requested {Kind} {ChangeId} of rental agreement {AgreementId} on project {ProjectId}")]
+    public partial void RentalChangeRequested(int actorId, int projectId, int agreementId, int changeId, string kind);
+
+    [LoggerMessage(EventId = 5053, Level = LogLevel.Information, Message = "User {ActorId} decided rental change {ChangeId} of agreement {AgreementId} on project {ProjectId}: {Outcome}")]
+    public partial void RentalChangeDecided(int actorId, int projectId, int agreementId, int changeId, string outcome);
+
+    [LoggerMessage(EventId = 5054, Level = LogLevel.Information, Message = "User {ActorId} recorded the return of rental agreement {AgreementId} on project {ProjectId} ({Condition}); ended assignment {AssignmentId}")]
+    public partial void RentalReturned(int actorId, int projectId, int agreementId, string condition, int? assignmentId);
 
     [LoggerMessage(EventId = 5091, Level = LogLevel.Warning, Message = "User {ActorId} was refused {Action}: {Reason}")]
     public partial void ActionRefused(int? actorId, string action, string reason);

@@ -18,6 +18,13 @@ internal sealed class EquipmentAssignment
     /// <summary>The engineer or user who answers for the machine on site (<c>access.User</c>), if anyone.</summary>
     public int? ResponsibleUserId { get; set; }
 
+    /// <summary>
+    /// The work item the machine works for on this stay (<c>projects.ProjectItem</c> of <see cref="ProjectId"/>, a
+    /// composite key written by hand in the migration). The default item of the stay's new costs; each cost keeps its
+    /// own item, so changing this never moves a recorded cost. Empty: the whole site.
+    /// </summary>
+    public int? ProjectItemId { get; set; }
+
     /// <summary>The operator, as typed: operators are often workers without a login.</summary>
     public string? OperatorName { get; set; }
 

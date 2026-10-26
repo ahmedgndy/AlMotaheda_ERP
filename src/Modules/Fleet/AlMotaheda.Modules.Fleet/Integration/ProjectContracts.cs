@@ -1,5 +1,6 @@
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Features.Costs;
+using AlMotaheda.Modules.Fleet.Features.Rentals;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -7,7 +8,8 @@ namespace AlMotaheda.Modules.Fleet.Integration;
 
 /// <summary>
 /// The equipment cost group of a project, for the overview, the budget comparison and the reports. Recognized = approved equipment costs in the period; paid = custody at
-/// approval and credit once its payment is recorded; pending review = recorded costs; committed = 0.
+/// approval and credit once its payment is recorded; pending review = recorded costs; committed = what the project's
+/// active rental agreements commit and is not recognized yet (never a cost, never paid; whatever the period).
 /// </summary>
 /// <remarks>
 /// Only this project's rows are read, flat, and the arithmetic is <see cref="EquipmentCostSettlement.Figures"/>, the
@@ -22,7 +24,18 @@ internal sealed class EquipmentCostSource(FleetDbContext db) : IProjectCostSourc
     {
         var rows = await EquipmentCostQueries.SettlementRows(db, projectId, from, to).ToListAsync(cancellationToken);
         var claims = await VehicleExpenseSettlement.Rows(db, projectId, from, to).ToListAsync(cancellationToken);
-        return EquipmentCostSettlement.Figures(rows.Concat(claims));
+        var figures = EquipmentCostSettlement.Figures(rows.Concat(claims));
+
+        var agreements = await RentalAgreementQueries.Active(db, projectId).ToListAsync(cancellationToken);
+        if (agreements.Count == 0)
+        {
+            return figures;
+        }
+
+        var invoices = await RentalAgreementViews.InvoicesAsync(db, projectId, agreements, cancellationToken);
+        var committed = agreements.Sum(agreement =>
+            RentalAgreementRules.Figures(agreement.Terms, invoices[agreement.Id].Select(invoice => invoice.Settlement)).RemainingCommitment);
+        return figures with { Committed = committed };
     }
 }
 

@@ -13,6 +13,11 @@ Settings: `Fleet:ClaimExecutiveApprovalAbove`, `Fleet:MaxClaimAgeDays`, `Fleet:I
 `Fleet:ImageMaxMegabytes`, `Fleet:DocumentMaxMegabytes`, `Fleet:Gps:Provider` (`None`: no provider shipped),
 `Fleet:Storage:RootPath`. **Apply the HR migrations before the Fleet migrations**: the driver keys point at `hr.Employee`.
 
+Project equipment (rental agreements with approved extensions and charges, the actual return, the commitment kept
+apart from cost and payment, the work item of a stay, Price Control on equipment costs) is described in
+`docs/project-workspace/16-project-equipment.md`; code in `Features/Rentals`, `Features/Assignments/SetAssignmentItem.cs`,
+`Features/Costs/EquipmentCostChecks.cs` and `MoveEquipmentCostItem.cs`.
+
 ## What it does
 
 - **Register:** one `Equipment` row per machine for its whole life (asset number unique, upper-case). A machine is

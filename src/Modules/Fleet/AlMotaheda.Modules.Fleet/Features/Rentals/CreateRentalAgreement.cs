@@ -1,0 +1,453 @@
+using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
+using AlMotaheda.Modules.Fleet.Common;
+using AlMotaheda.Modules.Fleet.Data;
+using AlMotaheda.Modules.Fleet.Data.Configurations;
+using AlMotaheda.Modules.Fleet.Features.Assignments;
+using AlMotaheda.Modules.Fleet.Features.Costs;
+using AlMotaheda.Modules.Fleet.Features.Register;
+using AlMotaheda.Modules.Fleet.Security;
+using AlMotaheda.Modules.Projects.Contracts;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.HttpResults;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.EntityFrameworkCore;
+
+namespace AlMotaheda.Modules.Fleet.Features.Rentals;
+
+/// <summary>
+/// <c>POST /api/projects/{pid}/equipment-rentals</c>: rent a machine for this project. In one transaction: the machine
+/// is registered when it is new (<c>newEquipment</c>, needs equipment Create too), its stay on the project starts (or
+/// its open stay here is used), the register's rental terms follow the agreement, and the agreement is saved.
+/// </summary>
+/// <remarks>
+/// <list type="bullet">
+///   <item>The basis is chosen explicitly and the billable quantity is typed: the server never infers it from dates.</item>
+///   <item>The original amount is agreed quantity × rate, rounded once. It is a commitment, not a cost.</item>
+///   <item>409 <c>rental_active</c> when the machine already has an active agreement; <c>equipment_assigned</c> when it is
+///   on another project; <c>equipment_unavailable</c>; <c>invalid_status</c> for an owned machine (assign it instead).</item>
+///   <item>A resend with the same <c>idempotencyKey</c> returns the first agreement (200).</item>
+/// </list>
+/// </remarks>
+internal static class CreateRentalAgreement
+{
+    internal sealed record NewEquipmentRequest(
+        string? AssetNo, string? NameAr, string? NameEn, string? Category, string? TypeName, string? SerialNo, string? Condition);
+
+    internal sealed record Request(
+        Guid? IdempotencyKey,
+        int? EquipmentId,
+        NewEquipmentRequest? NewEquipment,
+        int? SupplierId,
+        string? ContractNo,
+        string? RateBasis,
+        decimal? Rate,
+        string? StartDate,
+        string? ExpectedEndDate,
+        decimal? AgreedQuantity,
+        int? ProjectItemId,
+        int? PriceItemId,
+        int? ResponsibleUserId,
+        string? OperatorName,
+        string? Notes);
+
+    /// <summary>The register form of a machine registered with its first rental.</summary>
+    private sealed record NewMachine(NewEquipmentRequest Source, RentalTermsRequest Terms) : IEquipmentFieldsRequest
+    {
+        public string? AssetNo => Source.AssetNo;
+        public string? NameAr => Source.NameAr;
+        public string? NameEn => Source.NameEn;
+        public string? Category => Source.Category;
+        public string? TypeName => Source.TypeName;
+        public string? SerialNo => Source.SerialNo;
+        public string? Ownership => nameof(EquipmentOwnership.Rented);
+        public string? Condition => Source.Condition ?? nameof(EquipmentCondition.Good);
+        public string? Status => null;
+        public string? Notes => null;
+        public RentalTermsRequest? Rental => Terms;
+    }
+
+    public static void Map(IEndpointRouteBuilder api) =>
+        api.MapPost("/projects/{projectId:int}/equipment-rentals", HandleAsync)
+            .RequirePermission(FleetPermissions.Module, PermissionAction.Edit)
+            .WithName("CreateEquipmentRental")
+            .WithSummary("Rent a machine for a project: lessor, basis, rate, period, agreed billable quantity and work item (equipment Edit; Create too for a new machine). 409 rental_active, equipment_assigned, equipment_unavailable");
+
+    internal static async Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
+        int projectId,
+        Request request,
+        HttpContext httpContext,
+        FleetDbContext db,
+        IProjectAccess access,
+        IUserDirectory users,
+        ISupplierDirectory suppliers,
+        IProjectItems projectItems,
+        IPriceControl priceControl,
+        CompanyClock clock,
+        FleetLog log,
+        CancellationToken cancellationToken)
+    {
+        if (FleetCaller.From(httpContext.User) is not { } caller)
+        {
+            return ApiProblem.ForbiddenResult();
+        }
+
+        if (request.NewEquipment is not null && !caller.Can(PermissionAction.Create))
+        {
+            return ApiProblem.ForbiddenResult("Registering a new machine needs equipment Create.");
+        }
+
+        var today = clock.Today;
+        var errors = new ValidationErrors();
+
+        if (request.IdempotencyKey is null || request.IdempotencyKey == Guid.Empty)
+        {
+            errors.Add("idempotencyKey", "idempotencyKey must be a GUID made by the app for this form.");
+        }
+
+        if ((request.EquipmentId is null) == (request.NewEquipment is null))
+        {
+            errors.Add("equipmentId", "Choose a machine of the register (equipmentId) or register a new one (newEquipment), not both.");
+        }
+        else if (request.EquipmentId is < 1)
+        {
+            errors.Add("equipmentId", "equipmentId is not valid.");
+        }
+
+        if (request.SupplierId is null or < 1)
+        {
+            errors.Add("supplierId", "The lessor (supplierId) is required.");
+        }
+
+        var basis = Input.RequiredName<RateBasis>(request.RateBasis, errors, "rateBasis");
+        var rate = NumberInput.RequiredMoney(request.Rate, errors, "rate", "The rate");
+        var startDate = Input.RequiredDate(request.StartDate, errors, "startDate", "The start date");
+        var expectedEnd = Input.RequiredDate(request.ExpectedEndDate, errors, "expectedEndDate", "The expected end");
+        var quantity = NumberInput.RequiredQuantity(request.AgreedQuantity, errors, "agreedQuantity", "The agreed billable quantity");
+        var contractNo = Input.OptionalText(request.ContractNo, EquipmentRentalAgreementConfiguration.ContractNoMaxLength, errors, "contractNo", "The contract number");
+        var notes = Input.OptionalText(request.Notes, EquipmentRentalAgreementConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var operatorName = Input.OptionalText(request.OperatorName, EquipmentAssignmentConfiguration.OperatorNameMaxLength, errors, "operatorName", "The operator name");
+
+        if (startDate > today)
+        {
+            errors.Add("startDate", "The rental starts when the machine is on site: the start date can't be in the future.");
+        }
+
+        if (startDate is { } start && expectedEnd is { } end && end < start)
+        {
+            errors.Add("expectedEndDate", "The expected end can't be before the start date.");
+        }
+
+        if (request.ProjectItemId is < 1)
+        {
+            errors.Add("projectItemId", "projectItemId is not valid.");
+        }
+
+        if (request.ResponsibleUserId is < 1)
+        {
+            errors.Add("responsibleUserId", "responsibleUserId is not valid.");
+        }
+
+        decimal originalAmount = 0;
+        if (rate is { } agreedRate && quantity is { } agreedQuantity)
+        {
+            originalAmount = RentalAgreementRules.OriginalAmount(agreedQuantity, agreedRate);
+            if (originalAmount <= 0 || originalAmount > NumberInput.MaxMoney)
+            {
+                errors.Add("agreedQuantity", $"The agreed amount must be between 0.01 and {NumberInput.MaxMoney:0.00}.");
+            }
+        }
+
+        EquipmentFields? machine = null;
+        if (request.NewEquipment is { } newEquipment)
+        {
+            machine = EquipmentFields.Validate(
+                new NewMachine(newEquipment, new RentalTermsRequest(request.SupplierId, request.RateBasis, request.Rate, request.StartDate, null)), errors);
+        }
+
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        var project = await access.FindVisibleAsync(httpContext.User, projectId, cancellationToken);
+        if (project is null)
+        {
+            return FleetProblems.ProjectNotFound();
+        }
+
+        if (project.WritesBlocked)
+        {
+            return FleetProblems.CompletedProject();
+        }
+
+        var key = request.IdempotencyKey!.Value;
+        if (await RepeatAsync(db, users, suppliers, projectItems, projectId, key, caller, clock, cancellationToken) is { } repeat)
+        {
+            return repeat;
+        }
+
+        // The ids on the form, each reported on its own field.
+        SupplierChoice.Check(request.SupplierId!.Value, await suppliers.FindAsync([request.SupplierId.Value], cancellationToken), errors, "supplierId");
+        if (request.ProjectItemId is { } itemId)
+        {
+            var items = await projectItems.FindAsync(projectId, [itemId], cancellationToken);
+            if (!items.TryGetValue(itemId, out var item))
+            {
+                errors.Add("projectItemId", "The work item was not found on this project.");
+            }
+            else if (!item.IsActive)
+            {
+                return FleetProblems.InactiveItem();
+            }
+        }
+
+        if (request.ResponsibleUserId is { } responsibleId)
+        {
+            var people = await users.FindAsync([responsibleId], cancellationToken);
+            if (!people.TryGetValue(responsibleId, out var person) || !person.IsActive)
+            {
+                errors.Add("responsibleUserId", "The user was not found or is disabled.");
+            }
+        }
+
+        // The rate compared with Price Control, as information on the agreement (the binding check is on each invoice).
+        PriceVerdict? verdict = null;
+        if (request.PriceItemId is { } priceItemId)
+        {
+            var found = await priceControl.FindItemsAsync([priceItemId], cancellationToken);
+            if (!found.TryGetValue(priceItemId, out var priceItem) || !priceItem.IsActive)
+            {
+                errors.Add("priceItemId", "The price item was not found or is inactive.");
+            }
+            else
+            {
+                verdict = await priceControl.CheckAsync(
+                    new PriceCheckRequest(priceItemId, request.SupplierId, startDate!.Value, EquipmentPricing.UnitOf(basis!.Value), rate!.Value, quantity!.Value),
+                    cancellationToken);
+                if (verdict.Result == PriceVerdict.UnitMismatch)
+                {
+                    errors.Add("priceItemId", $"The price item is per {priceItem.Unit}, not per {basis}, so the rate can't be compared.");
+                }
+            }
+        }
+
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        var now = clock.UtcNow;
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        int equipmentId;
+        if (machine is not null)
+        {
+            if (await db.Equipment.AnyAsync(candidate => candidate.AssetNo == machine.AssetNo, cancellationToken))
+            {
+                return FleetProblems.AssetNoAlreadyUsed();
+            }
+
+            var registered = new Equipment { CreatedAt = now, CreatedBy = caller.UserId };
+            machine.ApplyTo(registered);
+            db.Equipment.Add(registered);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, EquipmentConfiguration.AssetNoIndex))
+            {
+                return FleetProblems.AssetNoAlreadyUsed();
+            }
+
+            equipmentId = registered.Id;
+            log.EquipmentCreated(caller.UserId, equipmentId, registered.Ownership.ToString());
+        }
+        else
+        {
+            equipmentId = request.EquipmentId!.Value;
+        }
+
+        if (!await AppLock.TryAcquireAsync(db, AppLock.Equipment(equipmentId), cancellationToken))
+        {
+            return FleetProblems.TryAgainLater();
+        }
+
+        // Read under the lock: the machine, where it is, its terms and whether it is already rented.
+        var state = await db.Equipment.AsNoTracking()
+            .Where(candidate => candidate.Id == equipmentId)
+            .Select(candidate => new
+            {
+                candidate.Ownership,
+                candidate.Status,
+                Open = db.EquipmentAssignments
+                    .Where(assignment => assignment.EquipmentId == candidate.Id && assignment.EndDate == null)
+                    .Select(assignment => new { assignment.Id, assignment.ProjectId, assignment.StartDate })
+                    .FirstOrDefault(),
+                LastEnd = db.EquipmentAssignments
+                    .Where(assignment => assignment.EquipmentId == candidate.Id && assignment.EndDate != null)
+                    .Max(assignment => assignment.EndDate),
+                Rented = db.EquipmentRentalAgreements.Any(agreement => agreement.EquipmentId == candidate.Id && agreement.Status == RentalAgreementStatus.Active),
+            })
+            .SingleOrDefaultAsync(cancellationToken);
+        if (state is null)
+        {
+            errors.Add("equipmentId", "The machine was not found in the register.");
+            return FleetProblems.Validation(errors);
+        }
+
+        if (state.Ownership != EquipmentOwnership.Rented)
+        {
+            return FleetProblems.WrongStatus("This machine is owned by the company. Assign it to the project instead of renting it.");
+        }
+
+        if (state.Rented)
+        {
+            return FleetProblems.RentalAlreadyActive();
+        }
+
+        // The open stay here is used as it is (a rented machine already on site); otherwise a new stay starts.
+        EquipmentAssignment? stay = null;
+        int assignmentId;
+        if (state.Open is { } open && open.ProjectId == projectId)
+        {
+            if (startDate < open.StartDate)
+            {
+                errors.Add("startDate", $"The machine has been on this project since {open.StartDate:yyyy-MM-dd}; the rental can't start before that.");
+                return FleetProblems.Validation(errors);
+            }
+
+            assignmentId = open.Id;
+        }
+        else
+        {
+            switch (AssignmentRules.CanAssign(state.Status, state.Open is not null, state.LastEnd, startDate!.Value))
+            {
+                case AssignDecision.AlreadyAssigned:
+                    return FleetProblems.AlreadyAssigned();
+                case AssignDecision.Unavailable:
+                    return FleetProblems.Unavailable(state.Status.ToString());
+                case AssignDecision.OverlapsHistory:
+                    errors.Add("startDate", $"The machine was on a project until {state.LastEnd:yyyy-MM-dd}; the start date can't be before that.");
+                    return FleetProblems.Validation(errors);
+            }
+
+            stay = new EquipmentAssignment
+            {
+                EquipmentId = equipmentId,
+                ProjectId = projectId,
+                ProjectItemId = request.ProjectItemId,
+                ResponsibleUserId = request.ResponsibleUserId,
+                OperatorName = operatorName,
+                StartDate = startDate.Value,
+                AssignedAt = now,
+                AssignedBy = caller.UserId,
+            };
+            db.EquipmentAssignments.Add(stay);
+            assignmentId = 0;
+        }
+
+        // The register's reference terms follow the agreement when they can (never backwards in time).
+        var terms = await db.EquipmentRentals.Where(rental => rental.EquipmentId == equipmentId).ToListAsync(cancellationToken);
+        var earliest = RentalTimeline.EarliestNextStart(terms.Select(term => (term.StartDate, term.EndDate)).ToList());
+        if (earliest is null || startDate >= earliest)
+        {
+            var openTerms = terms.SingleOrDefault(term => term.EndDate is null);
+            if (openTerms is not null)
+            {
+                openTerms.EndDate = RentalTimeline.CloseBefore(startDate!.Value);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            db.EquipmentRentals.Add(new RentalTermsFields(request.SupplierId.Value, basis!.Value, rate!.Value, startDate!.Value, null).ToRow(equipmentId, now, caller.UserId));
+        }
+
+        var agreement = new EquipmentRentalAgreement
+        {
+            EquipmentId = equipmentId,
+            ProjectId = projectId,
+            SupplierId = request.SupplierId.Value,
+            ContractNo = contractNo,
+            RateBasis = basis!.Value,
+            Rate = rate!.Value,
+            StartDate = startDate!.Value,
+            ExpectedEndDate = expectedEnd!.Value,
+            AgreedQuantity = quantity!.Value,
+            OriginalAmount = originalAmount,
+            PriceItemId = request.PriceItemId,
+            PriceCheck = verdict?.Result,
+            ReferenceMaxPrice = verdict?.MaxPrice,
+            Status = RentalAgreementStatus.Active,
+            Notes = notes,
+            IdempotencyKey = key,
+            CreatedAt = now,
+            CreatedBy = caller.UserId,
+        };
+        if (stay is not null)
+        {
+            agreement.Assignment = stay;
+        }
+        else
+        {
+            agreement.AssignmentId = assignmentId;
+        }
+
+        db.EquipmentRentalAgreements.Add(agreement);
+
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, EquipmentRentalAgreementConfiguration.IdempotencyKeyIndex))
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            db.ChangeTracker.Clear();
+            if (await RepeatAsync(db, users, suppliers, projectItems, projectId, key, caller, clock, cancellationToken) is { } first)
+            {
+                return first;
+            }
+
+            return FleetProblems.Conflict(FleetProblems.IdempotencyKeyReused, "This form was already used on another project.");
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, EquipmentRentalAgreementConfiguration.ActiveAgreementIndex))
+        {
+            return FleetProblems.RentalAlreadyActive();
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, EquipmentAssignmentConfiguration.OpenAssignmentIndex))
+        {
+            return FleetProblems.AlreadyAssigned();
+        }
+        catch (DbUpdateException exception) when (request.ProjectItemId is not null && SqlViolations.IsReferenceOrCheck(exception))
+        {
+            return FleetProblems.ItemRemoved();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        if (stay is not null)
+        {
+            log.EquipmentAssigned(caller.UserId, projectId, equipmentId, stay.Id);
+        }
+
+        log.RentalAgreementCreated(caller.UserId, projectId, equipmentId, agreement.Id, agreement.SupplierId);
+
+        var details = await RentalAgreementViews.LoadAsync(db, users, suppliers, projectItems, projectId, agreement.Id, caller.SeesMoney, clock, cancellationToken);
+        return TypedResults.Created($"/api/projects/{projectId}/equipment-rentals/{agreement.Id}", details!);
+    }
+
+    /// <summary>The agreement already saved with this key on this project (a resend), or <c>null</c>.</summary>
+    private static async Task<Ok<RentalAgreementDetails>?> RepeatAsync(
+        FleetDbContext db, IUserDirectory users, ISupplierDirectory suppliers, IProjectItems projectItems, int projectId, Guid key, FleetCaller caller,
+        CompanyClock clock, CancellationToken cancellationToken)
+    {
+        var first = await db.EquipmentRentalAgreements.AsNoTracking()
+            .Where(agreement => agreement.IdempotencyKey == key && agreement.ProjectId == projectId)
+            .Select(agreement => (int?)agreement.Id)
+            .SingleOrDefaultAsync(cancellationToken);
+        return first is { } id
+            ? TypedResults.Ok((await RentalAgreementViews.LoadAsync(db, users, suppliers, projectItems, projectId, id, caller.SeesMoney, clock, cancellationToken))!)
+            : null;
+    }
+}

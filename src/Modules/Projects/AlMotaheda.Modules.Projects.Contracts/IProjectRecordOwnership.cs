@@ -28,6 +28,9 @@ public static class ProjectRecordKinds
 
     /// <summary>A change of a subcontract's value (the signed variation order).</summary>
     public const string ContractVariation = "ContractVariation";
+
+    /// <summary>A machine's rental agreement on the project (the contract, quotation, invoices, return photos).</summary>
+    public const string EquipmentRental = "EquipmentRental";
 }
 
 /// <summary>

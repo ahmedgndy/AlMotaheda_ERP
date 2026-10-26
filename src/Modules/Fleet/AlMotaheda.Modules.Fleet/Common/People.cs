@@ -52,3 +52,21 @@ internal static class SupplierChoice
         }
     }
 }
+
+/// <summary>Checks a work item chosen on a form: on the project, and active unless it is the one the record already has.</summary>
+internal static class WorkItemChoice
+{
+    /// <returns>409 <c>item_inactive</c> for a newly chosen inactive item; otherwise <c>null</c> (a missing item is a field error).</returns>
+    public static async Task<Microsoft.AspNetCore.Http.HttpResults.ProblemHttpResult?> CheckAsync(
+        IProjectItems projectItems, int projectId, int itemId, int? currentItemId, ValidationErrors errors, CancellationToken cancellationToken)
+    {
+        var items = await projectItems.FindAsync(projectId, [itemId], cancellationToken);
+        if (!items.TryGetValue(itemId, out var item))
+        {
+            errors.Add("projectItemId", "The work item was not found on this project.");
+            return null;
+        }
+
+        return !item.IsActive && itemId != currentItemId ? FleetProblems.InactiveItem() : null;
+    }
+}
