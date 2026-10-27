@@ -51,6 +51,7 @@ internal sealed record OfficeExpenseView(
     int Round,
     string Status,
     string PostingStatus,
+    string Stage,
     bool WaitingForPrice,
     bool WaitingForFunds,
     OfficePersonRef? CreatedBy,
@@ -80,6 +81,7 @@ internal sealed record OfficeExpenseRow(
     DateOnly ExpenseDate,
     string Status,
     string PostingStatus,
+    string Stage,
     int RequiredApprovals,
     int ApprovalsThisRound,
     IReadOnlyList<string> ReviewReasons,
@@ -87,6 +89,30 @@ internal sealed record OfficeExpenseRow(
     string? PriceCheck,
     OfficePersonRef? CreatedBy,
     DateTime SubmittedAt);
+
+/// <summary>
+/// Where an expense stands for the money, in one word for the screens: only <see cref="Posted"/> has reduced the
+/// custody's recorded balance. Pending, approved-but-not-posted, returned and rejected expenses never have.
+/// </summary>
+internal static class OfficeExpenseStages
+{
+    public const string PendingReview = "PendingReview";
+    public const string ApprovedNotPosted = "ApprovedNotPosted";
+    public const string Posted = "Posted";
+    public const string Reversed = "Reversed";
+    public const string Rejected = "Rejected";
+    public const string Returned = "Returned";
+
+    public static string Of(OfficeExpenseStatus status, OfficePostingStatus posting) => (status, posting) switch
+    {
+        (_, OfficePostingStatus.Reversed) => Reversed,
+        (_, OfficePostingStatus.Posted) => Posted,
+        (OfficeExpenseStatus.Rejected, _) => Rejected,
+        (OfficeExpenseStatus.Returned, _) => Returned,
+        (OfficeExpenseStatus.Approved, _) => ApprovedNotPosted,
+        _ => PendingReview,
+    };
+}
 
 internal static class ExpenseQueries
 {
@@ -136,11 +162,11 @@ internal static class ExpenseQueries
             expense.Vendor, expense.InvoiceNo, expense.Quantity, expense.Unit, expense.UnitPrice, expense.Discount, expense.Tax, expense.Amount,
             expense.ExpenseDate, expense.SpendRequestId,
             expense.PriceItemId is null
-                ? null
+                ? new OfficeExpensePriceView(PriceVerdict.NoReference, null, null, null, null, null, null, null, expense.PriceJustification, null, null)
                 : new OfficeExpensePriceView(expense.PriceCheck, expense.PriceRangeId, expense.ReferencePrice, expense.ReferenceMinPrice, expense.ReferenceMaxPrice,
                     expense.VariancePerUnit, expense.VarianceTotal, expense.VariancePercent, expense.PriceJustification, expense.PriceExceptionId, state?.Status),
             expense.RequiredApprovals, ExpensePolicy.Split(expense.ReviewReasons), DuplicateCheck.Parse(expense.DuplicateOf), expense.Round,
-            expense.Status.ToString(), expense.PostingStatus.ToString(), waitingForPrice,
+            expense.Status.ToString(), expense.PostingStatus.ToString(), OfficeExpenseStages.Of(expense.Status, expense.PostingStatus), waitingForPrice,
             expense.Status == OfficeExpenseStatus.Approved && expense.PostingStatus == OfficePostingStatus.NotPosted && priceCleared,
             OfficePersonRef.From(expense.CreatedBy, people), expense.CreatedAt, expense.SubmittedAt,
             approvals.Select(approval => new OfficeApprovalView(OfficePersonRef.From(approval.ApproverUserId, people), approval.ApproverRole, approval.Round,
@@ -170,7 +196,7 @@ internal static class ExpenseQueries
         return rows.Select(row => new OfficeExpenseRow(
                 row.Expense.Id, row.Expense.CustodyId, row.Expense.Category, row.Expense.Description, row.Expense.Vendor, row.Expense.InvoiceNo,
                 row.Expense.Amount, row.Expense.ExpenseDate, row.Expense.Status.ToString(), row.Expense.PostingStatus.ToString(),
-                row.Expense.RequiredApprovals, row.Approvals, ExpensePolicy.Split(row.Expense.ReviewReasons), row.Expense.DuplicateOf is not null,
+                OfficeExpenseStages.Of(row.Expense.Status, row.Expense.PostingStatus), row.Expense.RequiredApprovals, row.Approvals, ExpensePolicy.Split(row.Expense.ReviewReasons), row.Expense.DuplicateOf is not null,
                 row.Expense.PriceCheck, OfficePersonRef.From(row.Expense.CreatedBy, people), row.Expense.SubmittedAt))
             .ToList();
     }

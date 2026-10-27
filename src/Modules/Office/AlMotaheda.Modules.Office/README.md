@@ -27,7 +27,8 @@ requests, and cash counts. Company overhead: nothing here belongs to a project.
 ## Approval policy (server-side, `ExpensePolicy`)
 
 One approval for a routine expense. **Two** (two different people, one of them the Executive) when the total is above
-`Office:RoutineApprovalLimit`, the price is above the central range or its unit can't be compared, it looks like a
+`Office:RoutineApprovalLimit`, the price is above the central range or its unit can't be compared, **no central price
+rule applies** (no item named, or no approved range in force on the date: a missing rule is never a pass), it looks like a
 duplicate (same receipt SHA-256, same vendor + invoice, or same vendor + amount + date), it is a repair, an emergency,
 above its estimate, or above the available cash. Nobody approves what they recorded or a custody they hold. A double
 tap answers 200 with the same record; the unique index `UX_OfficeExpenseApproval_Once` keeps one approval per person
@@ -35,11 +36,21 @@ per round.
 
 ## Price Control
 
-An expense may name an item of the central price list in the office categories (`Office:PriceCategories`, default
-Internet, OfficeExpenses, Maintenance). The comparison (range, variance) is copied onto the expense when submitted and
-never rewritten. Above the range under the gating policy, a central case (`PriceExceptionSources.OfficeExpense`, no
-project) is opened for the Executive: **approve once** (catalog unchanged), **approve with a new price** (a new central
-range from its date; history kept), or **reject** (the expense never posts). `IPriceControl` gained `ListItemsAsync`
+Every expense is compared with the central price list (`IPriceControl`, items of `Office:PriceCategories`, default
+Internet, OfficeExpenses, Maintenance), per unit in the item's own unit, never the total against a unit price. The
+comparison (range, variance) is copied onto the expense when submitted and never rewritten. Without an item, or with
+no range in force, the result is `NoReference` and the Executive must review it (see the policy above).
+
+Above the range the expense is **never refused at the door and never deducted**: it is kept with its receipts and
+history. Whatever `Projects:PriceCheckPolicy` says (Warn included), a central case (`PriceExceptionSources.OfficeExpense`,
+no project) is opened for the Executive: **approve once** (catalog unchanged), **approve with a new price** (a new central
+range from its date; history kept), or **reject** — which rejects the expense (never posted, its custodian notified by
+the status rule). Under policy `Block` the expense is saved and rejected automatically with the reason (no case). A
+justification is optional above the range and required only when the unit can't be compared. The custodian can't
+decide price cases or change reference prices (catalog permissions), and passing the price check approves nothing.
+
+Each expense view and row carries `stage`: `PendingReview`, `ApprovedNotPosted`, `Posted`, `Reversed`, `Rejected`,
+`Returned`. Only `Posted` has reduced the recorded balance. `IPriceControl` gained `ListItemsAsync`
 and `WithdrawExceptionsAsync`; office cases are visible to office reviewers in the Price Control inbox.
 
 ## Roles

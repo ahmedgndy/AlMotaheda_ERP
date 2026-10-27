@@ -54,7 +54,7 @@ public sealed class OfficeRulesTests
 
     [Theory]
     [InlineData(new string[0], 1)]
-    [InlineData(new[] { OfficeReviewReasons.NoReference }, 1)]
+    [InlineData(new[] { OfficeReviewReasons.NoReference }, 2)]
     [InlineData(new[] { OfficeReviewReasons.AboveLimit }, 2)]
     [InlineData(new[] { OfficeReviewReasons.AboveRange }, 2)]
     [InlineData(new[] { OfficeReviewReasons.UnitMismatch }, 2)]

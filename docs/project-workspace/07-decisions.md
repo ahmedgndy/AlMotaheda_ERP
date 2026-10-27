@@ -42,6 +42,8 @@
 | T15 | A reviewer's custody adjustment is a ledger transaction the holder is told of and may dispute; a reviewer resolves by keeping it or undoing it with an opposite adjustment. Never a payroll deduction | The brief: no balance overwrite, every change reconstructible, deductions only through HR |
 | T16 | A new price item's first range is approved only when a database-checked Executive creates it; otherwise it is a pending proposal like any later change. Permission removals are audited through the change tracker; the audit table refuses updates and deletes by trigger | Section 14 and 17: no one's own number becomes the reference without the Executive; the trail is complete and immutable |
 | T17 | The Office custody joins Finance's registry as kind `Office` through `OfficeCustodyLedgerSource` (supersedes T6's reservation): the Office ledger stays the one ledger; Finance writes transfers and adjustments into it in its transaction | The user chose option (a): merge the Office branch, then register its custody; one hierarchy, one central page |
+| O1 | Office expenses: every expense is checked against the central Price Control. No item or no range in force is `NoReference` and needs the Executive's approval (two approvals); a price above its range is kept and held for the Executive's central decision whatever `Projects:PriceCheckPolicy` says (under `Block` it is rejected automatically, still kept); an Executive's price rejection rejects the expense. Only a posted expense reduces the balance | The Office Manager brief (2026-10-27): mandatory central price control, a missing rule is never a pass, nothing deducted before approvals and posting |
+| O2 | The Office Manager (`office_admin`) app: Home is the office page (balance first), Home and More only; the treasury, payment requests, reports and Work (tasks and approvals) are hidden, and Finance transfers to them are confirmed from the office Home. Backend permissions (`custody` VC, `reports` VC, `payments` V) are unchanged | Same brief; the permission catalog belongs to the granular-permissions work (owner question below) |
 | E1–E7 | Engineer workspace: contract review (`Subcontractors:ContractReview`), engineer subcontractors View + Create only, a worker's tasks are allocation portions, Executive-only amendments, payment requests capped at what is owed, no "earnings" shown, custody cash confirmed by a custody reviewer. Details and the open owner questions in `17-engineer-workspace.md` §2 | Least privilege where the brief left the policy open |
 
 ## 2. Open business questions (need an answer from the company)
@@ -74,6 +76,15 @@
 9. **Contract value, client certificates and money in** are not built, so the overview has no "certified",
    "received" or "margin".
 10. **Opening balances** ("before the system") are not built.
+12. **Office Manager permissions on the server.** The app hides reports and the treasury from `office_admin`, but the
+    seeded role still has `reports` VC, `custody` VC and `payments` V. Remove `reports` (and `payments` View)
+    from the role? `custody` VC is needed to confirm Finance transfers and ask for top-ups.
+13. **Executive funding the office directly.** Today the Accountant agrees an office funding request (Finance then
+    asks the Executive to approve the payment), or asks a custody transfer the Executive approves. An Executive's own
+    transfer request needs a second Executive (no one decides their own). Should an Executive be able to fund the
+    office alone?
+14. **Office expenses with no price item** (tea, sugar…) now always need the Executive. Should the company add
+    catalog items for the everyday office categories so routine ones need one approval?
 11. **Budget approval by its author.** An Executive may approve a budget they drafted (B1 has no "own record"
     rule, unlike every other approval). Fine with one Executive; should a second person be required?
 

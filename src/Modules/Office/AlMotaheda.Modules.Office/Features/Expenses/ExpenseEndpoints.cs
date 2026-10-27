@@ -870,7 +870,8 @@ internal static class ExpenseSubmission
 
     /// <summary>
     /// After the expense has its id: binds its photos, completes its repair or purchase request, opens the central
-    /// price case when the price is above its range, and alerts the reviewers. Saves; the caller commits.
+    /// price case when the price is above its range (or rejects it automatically under policy Block), and alerts the
+    /// reviewers. Saves; the caller commits.
     /// </summary>
     public static async Task FinishAsync(
         OfficeDbContext db,
@@ -886,8 +887,9 @@ internal static class ExpenseSubmission
         CancellationToken cancellationToken)
     {
         AttachmentBinding.Bind(attachments, OfficeAttachmentOwners.Expense, expense.Id, now);
+        var refusedByPrice = verdict is { IsAboveRange: true, Blocked: true };
 
-        if (expense.SpendRequestId is { } spendId
+        if (!refusedByPrice && expense.SpendRequestId is { } spendId
             && await db.SpendRequests.SingleAsync(spend => spend.Id == spendId, cancellationToken) is { } spend
             && spend.Status != OfficeSpendStatus.Completed)
         {
@@ -896,8 +898,29 @@ internal static class ExpenseSubmission
             spend.CompletedAt = now;
         }
 
-        if (verdict is { IsAboveRange: true, Gates: true })
+        if (refusedByPrice)
         {
+            // Policy Block: refused automatically, but kept with its receipts, comparison and history; never posted.
+            expense.MoveTo(OfficeExpenseStatus.Rejected);
+            expense.DecidedBy = null;
+            expense.DecidedAt = now;
+            expense.DecisionNote = ExpensePricing.AboveRangeNote(expense);
+            log.ExpenseMoved(userId, expense.Id, expense.Status.ToString());
+
+            // A corrected repair cost refused again: its request waits for an acceptable expense.
+            if (expense.SpendRequestId is { } refusedSpendId
+                && await db.SpendRequests.SingleOrDefaultAsync(spend => spend.Id == refusedSpendId, cancellationToken) is { Status: OfficeSpendStatus.Completed } done
+                && done.ExpenseId == expense.Id)
+            {
+                done.MoveTo(OfficeSpendStatus.Approved);
+                done.ExpenseId = null;
+                done.CompletedAt = null;
+            }
+        }
+        else if (verdict is { IsAboveRange: true })
+        {
+            // Mandatory for office expenses whatever the company policy (Warn included): above the range, the expense
+            // waits for the Executive's central decision and is never posted before it.
             await db.SaveChangesAsync(cancellationToken);
             expense.PriceExceptionId = await priceControl.OpenExceptionAsync(
                 new PriceExceptionDraft(
@@ -909,7 +932,13 @@ internal static class ExpenseSubmission
             log.PriceCaseOpened(expense.Id, expense.PriceExceptionId.Value);
         }
 
-        alerts.Add<OfficeExpenseSubmittedAlert>(db, await alerts.ReviewersAsync(userId, cancellationToken), custody.Id, OfficeAttachmentOwners.Expense, expense.Id, now);
+        // Both reviewer roles (Accountant, Executive) are told of every expense waiting for review; one refused
+        // automatically waits for nobody (it stays in their lists).
+        if (!refusedByPrice)
+        {
+            alerts.Add<OfficeExpenseSubmittedAlert>(db, await alerts.ReviewersAsync(userId, cancellationToken), custody.Id, OfficeAttachmentOwners.Expense, expense.Id, now);
+        }
+
         await db.SaveChangesAsync(cancellationToken);
         log.ExpenseSubmitted(userId, expense.Id, expense.Round, expense.RequiredApprovals);
     }

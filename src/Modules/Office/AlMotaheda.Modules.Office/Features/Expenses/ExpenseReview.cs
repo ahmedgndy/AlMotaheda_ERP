@@ -12,14 +12,15 @@ namespace AlMotaheda.Modules.Office.Features.Expenses;
 /// </summary>
 /// <remarks>
 /// Two approvals when the total is above the routine limit, the price is above its central range or its unit can't
-/// be compared, it looks like a duplicate, it is a repair (always) or an emergency repair recorded after the fact,
+/// be compared, no approved central price applies (no item named, or the item has no range in force on the date: a
+/// missing rule is never a pass, so the Executive reviews it), it looks like a duplicate, it is a repair (always) or an emergency repair recorded after the fact,
 /// the final cost is above the approved estimate, or it is more than the custody's available balance.
 /// </remarks>
 internal static class ExpensePolicy
 {
     private static readonly string[] ElevatingReasons =
     [
-        OfficeReviewReasons.AboveRange, OfficeReviewReasons.UnitMismatch, OfficeReviewReasons.AboveLimit, OfficeReviewReasons.DuplicateRisk,
+        OfficeReviewReasons.AboveRange, OfficeReviewReasons.UnitMismatch, OfficeReviewReasons.NoReference, OfficeReviewReasons.AboveLimit, OfficeReviewReasons.DuplicateRisk,
         OfficeReviewReasons.Repair, OfficeReviewReasons.Emergency, OfficeReviewReasons.AboveEstimate, OfficeReviewReasons.AboveAvailable,
     ];
 
@@ -39,9 +40,11 @@ internal static class ExpensePolicy
 internal static class ExpensePricing
 {
     /// <summary>
-    /// Compares the expense with Price Control when it names a price item. Refuses an item outside the office
-    /// categories, an inactive item, a price the policy blocks, and an above-range or unit-mismatched price without a
-    /// justification. Returns the verdict (or <c>null</c> when no item is named) and the refusal.
+    /// Compares the expense with Price Control (every office expense is checked). Refuses an item outside the office
+    /// categories, an inactive item, and a unit that can't be compared without a justification. A price above its
+    /// range is never refused here: the expense is kept with its receipts and history and held (a central case for the
+    /// Executive) or, under policy Block, rejected automatically (<see cref="ExpenseSubmission"/>). No item named, or
+    /// no range in force, gives no verdict to pass: the expense goes to the Executive's review (<see cref="Reasons"/>).
     /// </summary>
     public static async Task<(PriceVerdict? Verdict, ProblemHttpResult? Refused, ValidationErrors? Errors)> CheckAsync(
         IPriceControl priceControl, ExpenseFields fields, IReadOnlyCollection<string> officeCategories, CancellationToken cancellationToken)
@@ -59,25 +62,24 @@ internal static class ExpensePricing
             return (null, null, errors);
         }
 
+        // Per unit, in the item's own unit: an invoice total is never compared with a unit price.
         var verdict = await priceControl.CheckAsync(
             new PriceCheckRequest(itemId, null, fields.ExpenseDate, fields.Unit, fields.UnitPrice, fields.Quantity), cancellationToken);
 
-        if (verdict.IsAboveRange && verdict.Blocked)
-        {
-            return (verdict, OfficeProblems.PriceRefused(fields.UnitPrice, verdict.MaxPrice ?? 0), null);
-        }
-
-        if ((verdict.IsAboveRange || verdict.Result == PriceVerdict.UnitMismatch) && fields.PriceJustification is null)
+        if (verdict.Result == PriceVerdict.UnitMismatch && fields.PriceJustification is null)
         {
             var errors = new ValidationErrors();
-            errors.Add("priceJustification", verdict.IsAboveRange
-                ? $"The unit price is above the allowed range ({verdict.MinPrice:0.00} – {verdict.MaxPrice:0.00} per {item.Unit}). Explain why."
-                : $"The price list quotes this item per {item.Unit}. Use that unit, or explain why it can't be compared.");
+            errors.Add("priceJustification", $"The price list quotes this item per {item.Unit}. Use that unit, or explain why it can't be compared.");
             return (verdict, null, errors);
         }
 
         return (verdict, null, null);
     }
+
+    /// <summary>Why the price is not a plain pass, in words for the custodian and the reviewers.</summary>
+    public static string AboveRangeNote(OfficeExpense expense) =>
+        $"Price Control: the unit price {expense.UnitPrice:0.00} per {expense.Unit} is above the highest allowed price "
+        + $"{expense.ReferenceMaxPrice:0.00} (reference {expense.ReferencePrice:0.00}) in force on {expense.ExpenseDate:yyyy-MM-dd}.";
 
     public static void Apply(OfficeExpense expense, PriceVerdict? verdict)
     {
@@ -91,12 +93,13 @@ internal static class ExpensePricing
         expense.VariancePercent = verdict is null ? null : Math.Clamp(verdict.VariancePercent, -9_999_999m, 9_999_999m);
     }
 
+    /// <summary>No verdict (no item named) counts as no reference: a missing price rule is never a pass.</summary>
     public static IEnumerable<string> Reasons(PriceVerdict? verdict) => verdict?.Result switch
     {
         PriceVerdict.AboveRange => [OfficeReviewReasons.AboveRange],
         PriceVerdict.UnitMismatch => [OfficeReviewReasons.UnitMismatch],
-        PriceVerdict.NoReference => [OfficeReviewReasons.NoReference],
-        _ => [],
+        PriceVerdict.WithinRange or PriceVerdict.BelowRange => [],
+        _ => [OfficeReviewReasons.NoReference],
     };
 }
 

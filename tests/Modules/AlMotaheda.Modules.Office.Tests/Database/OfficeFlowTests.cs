@@ -66,7 +66,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         // C: a routine expense: 3 × 150. Pending first (available drops, recorded doesn't), then posted once.
         var receipt = await api.PhotoAsync(cast.Custodian);
         var key = Guid.NewGuid();
-        var body = ExpenseBody(cast.CustodyId, 3m, 150m, [receipt], vendor: "Al Nour Library", invoiceNo: "A-77", key: key);
+        var body = ExpenseBody(cast, 3m, 150m, [receipt], vendor: "Al Nour Library", invoiceNo: "A-77", key: key);
         var expense = await api.CreatedAsync(cast.Custodian, "/api/office/expenses", body);
         Assert.Equal((450m, 1, "Submitted"), (expense.Money("amount"), expense.GetProperty("requiredApprovals").GetInt32(), expense.Status()));
         balance = await api.BalanceAsync(cast.Custodian, cast.CustodyId);
@@ -114,14 +114,14 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         await api.FundAsync(cast, 20_000m);
 
         // D: no receipt, a PDF as a receipt, someone else's photo.
-        var noReceipt = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian, ExpenseBody(cast.CustodyId, 1m, 100m, []));
+        var noReceipt = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian, ExpenseBody(cast, 1m, 100m, []));
         Assert.Equal("receipt_required", await CodeOf(noReceipt));
         var pdf = await api.UploadAsync(cast.Custodian, "Receipt", Pdf());
         Assert.Equal((HttpStatusCode.UnsupportedMediaType, "file_type_not_allowed"), (pdf.StatusCode, await CodeOf(pdf)));
         var program = await api.UploadAsync(cast.Custodian, "Receipt", [0x4D, 0x5A, 0x90, 0x00, 0x03]);
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, program.StatusCode);
         var foreign = await api.PhotoAsync(cast.OtherCustodian);
-        var foreignUse = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian, ExpenseBody(cast.CustodyId, 1m, 100m, [foreign]));
+        var foreignUse = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian, ExpenseBody(cast, 1m, 100m, [foreign]));
         Assert.Equal("attachment_invalid", await CodeOf(foreignUse));
 
         // The same photo upload retried stores one file.
@@ -140,7 +140,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/office/attachments/{photoId}/content", cast.OtherCustodian)).StatusCode);
 
         // E: 6,000 is above the routine limit: two approvals, the second the Executive's.
-        var big = await api.CreatedAsync(cast.Custodian, "/api/office/expenses", ExpenseBody(cast.CustodyId, 2m, 3_000m, [photoId], category: "Equipment"));
+        var big = await api.CreatedAsync(cast.Custodian, "/api/office/expenses", ExpenseBody(cast, 2m, 3_000m, [photoId], category: "Equipment"));
         Assert.Equal(2, big.GetProperty("requiredApprovals").GetInt32());
         Assert.Contains("AboveLimit", big.Strings("reviewReasons"));
 
@@ -189,14 +189,18 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         var check = await api.OkAsync(cast.Custodian, HttpMethod.Post, "/api/office/price-check", new { priceItemId = itemId, unit = "Subscription", unitPrice = 650m });
         Assert.Equal("AboveRange", check.GetProperty("result").GetString());
 
-        // F: above the range needs a justification, two approvals and the Executive's price decision before posting.
+        // F: above the range is never refused at the door: the expense is kept with its receipt (a justification is
+        // optional) and held for the Executive's price decision, with two approvals, before any posting.
+        var unexplained = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
+            ExpenseBody(cast, 1m, 650m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Subscription", priceItemId: itemId));
+        Assert.Equal(("AboveRange", "Pending", "PendingReview"), (unexplained.GetProperty("price").GetProperty("result").GetString(),
+            unexplained.GetProperty("price").GetProperty("exceptionStatus").GetString(), unexplained.GetProperty("stage").GetString()));
+        Assert.True(unexplained.GetProperty("waitingForPrice").GetBoolean());
+
         var receipt = await api.PhotoAsync(cast.Custodian);
-        var noReason = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian,
-            ExpenseBody(cast.CustodyId, 1m, 650m, [receipt], category: "Internet", unit: "Subscription", priceItemId: itemId));
-        Assert.Equal(["priceJustification"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(noReason));
 
         var dear = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 650m, [receipt], category: "Internet", unit: "Subscription", priceItemId: itemId, priceJustification: "Faster line after outage"));
+            ExpenseBody(cast, 1m, 650m, [receipt], category: "Internet", unit: "Subscription", priceItemId: itemId, priceJustification: "Faster line after outage"));
         var price = dear.GetProperty("price");
         Assert.Equal(("AboveRange", 500m, 150m, "Pending"), (price.GetProperty("result").GetString(), price.Money("maxPrice"), price.Money("variancePerUnit"),
             price.GetProperty("exceptionStatus").GetString()));
@@ -217,7 +221,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
 
         // G: the Executive raises the central price; the expense keeps the comparison it was made with.
         var second = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 600m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Subscription", priceItemId: itemId,
+            ExpenseBody(cast, 1m, 600m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Subscription", priceItemId: itemId,
                 priceJustification: "New tariff"));
         await api.DecidePriceAsync(cast.Executive, second.GetProperty("price").GetProperty("exceptionId").GetInt32(), "approve-with-price", "Tariff changed",
             new() { ["minPrice"] = 550m, ["maxPrice"] = 650m, ["referencePrice"] = 600m, ["effectiveFrom"] = Today });
@@ -227,20 +231,23 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         var firstKept = await api.GetAsync(cast.Custodian, $"/api/office/expenses/{dear.Id()}");
         Assert.Equal(500m, firstKept.GetProperty("price").Money("maxPrice"));
 
-        // H: a rejected price never posts; the accountant then rejects the expense.
+        // H: a price the Executive rejects rejects the expense: never posted, the custodian is told, history kept.
         var tooDear = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 900m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Subscription", priceItemId: itemId,
+            ExpenseBody(cast, 1m, 900m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Subscription", priceItemId: itemId,
                 priceJustification: "Premium plan"));
-        await api.DecidePriceAsync(cast.Executive, tooDear.GetProperty("price").GetProperty("exceptionId").GetInt32(), "reject", "Not needed");
         await api.DecidedExpenseAsync(cast.Accountant, tooDear.Id(), "approve");
-        var stuck = await api.DecidedExpenseAsync(cast.Executive, tooDear.Id(), "approve");
-        Assert.Equal(("Approved", "NotPosted"), (stuck.Status(), stuck.GetProperty("postingStatus").GetString()));
-        var rejected = await api.DecidedExpenseAsync(cast.Accountant, tooDear.Id(), "reject", "Price refused by the Executive");
-        Assert.Equal(("Rejected", "NotPosted"), (rejected.Status(), rejected.GetProperty("postingStatus").GetString()));
+        await api.DecidePriceAsync(cast.Executive, tooDear.GetProperty("price").GetProperty("exceptionId").GetInt32(), "reject", "Not needed");
+        var rejected = await api.GetAsync(cast.Custodian, $"/api/office/expenses/{tooDear.Id()}");
+        Assert.Equal(("Rejected", "NotPosted", "Rejected"), (rejected.Status(), rejected.GetProperty("postingStatus").GetString(), rejected.GetProperty("stage").GetString()));
+        Assert.Contains("Not needed", rejected.GetProperty("decisionNote").GetString());
+        Assert.NotEmpty(rejected.GetProperty("attachments").EnumerateArray());
+        Assert.Equal("invalid_status", await CodeOf(await api.DecideExpenseAsync(cast.Executive, tooDear.Id(), "approve")));
+        Assert.NotEmpty(await api.NotificationsAsync(cast.Custodian, "RecordRejected"));
+        Assert.Equal(9_350m, (await api.BalanceAsync(cast.Custodian, cast.CustodyId)).Money("recorded"));
 
         // A unit that can't be compared needs a justification and a second approval.
         var monthly = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 450m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Month", priceItemId: itemId,
+            ExpenseBody(cast, 1m, 450m, [await api.PhotoAsync(cast.Custodian)], category: "Internet", unit: "Month", priceItemId: itemId,
                 priceJustification: "Billed per month"));
         Assert.Equal(("UnitMismatch", 2), (monthly.GetProperty("price").GetProperty("result").GetString(), monthly.GetProperty("requiredApprovals").GetInt32()));
     }
@@ -255,19 +262,19 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
 
         var bytes = Jpeg();
         var original = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 300m, [await api.PhotoAsync(cast.Custodian, bytes: bytes)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-9"));
+            ExpenseBody(cast, 1m, 300m, [await api.PhotoAsync(cast.Custodian, bytes: bytes)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-9"));
         Assert.Equal(1, original.GetProperty("requiredApprovals").GetInt32());
 
         // I: the same invoice number of the same vendor.
         var sameInvoice = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 2m, 50m, [await api.PhotoAsync(cast.Custodian)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-9"));
+            ExpenseBody(cast, 2m, 50m, [await api.PhotoAsync(cast.Custodian)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-9"));
         Assert.Contains("DuplicateRisk", sameInvoice.Strings("reviewReasons"));
         Assert.Contains(original.Id(), sameInvoice.GetProperty("duplicateOf").EnumerateArray().Select(id => id.GetInt32()));
         Assert.Equal(2, sameInvoice.GetProperty("requiredApprovals").GetInt32());
 
         // The same receipt photo again (another upload of the same bytes).
         var samePhoto = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 120m, [await api.PhotoAsync(cast.Custodian, bytes: bytes)], category: "Refreshments"));
+            ExpenseBody(cast, 1m, 120m, [await api.PhotoAsync(cast.Custodian, bytes: bytes)], category: "Refreshments"));
         Assert.Contains(original.Id(), samePhoto.GetProperty("duplicateOf").EnumerateArray().Select(id => id.GetInt32()));
 
         // J: the Accountant approves (1 of 2), the Executive returns it; the correction is a new round.
@@ -276,7 +283,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         Assert.Equal("Returned", returned.Status());
         Assert.NotEmpty(await api.NotificationsAsync(cast.Custodian, "RecordReturned"));
 
-        var corrected = ExpenseBody(cast.CustodyId, 2m, 50m, [await api.PhotoAsync(cast.Custodian)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-10");
+        var corrected = ExpenseBody(cast, 2m, 50m, [await api.PhotoAsync(cast.Custodian)], category: "Cleaning", vendor: "Clean Co", invoiceNo: "INV-10");
         corrected["rowVersion"] = returned.RowVersion();
         var byOther = await api.SendAsync(HttpMethod.Put, $"/api/office/expenses/{sameInvoice.Id()}", cast.OtherCustodian, corrected);
         Assert.Equal(HttpStatusCode.NotFound, byOther.StatusCode);
@@ -319,7 +326,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
 
         // Not approved yet: its cost can't be recorded. Approving it reserves the estimate, but moves no cash.
         var early = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian,
-            ExpenseBody(cast.CustodyId, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
+            ExpenseBody(cast, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
                 unit: "Job", spendRequestId: repair.Id()));
         Assert.Equal("spend_request_invalid", await CodeOf(early));
         await api.OkAsync(cast.Accountant, HttpMethod.Post, $"/api/office/spend-requests/{repair.Id()}/approve", new { rowVersion = repair.RowVersion() });
@@ -328,11 +335,11 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
 
         // The final cost needs a photo of the finished repair.
         var noAfter = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian,
-            ExpenseBody(cast.CustodyId, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian)], category: "Maintenance", unit: "Job", spendRequestId: repair.Id()));
+            ExpenseBody(cast, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian)], category: "Maintenance", unit: "Job", spendRequestId: repair.Id()));
         Assert.Equal("evidence_required", await CodeOf(noAfter));
 
         var cost = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
+            ExpenseBody(cast, 1m, 1_200m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
                 unit: "Job", spendRequestId: repair.Id()));
         Assert.Equal(["AboveEstimate", "Repair"], cost.Strings("reviewReasons").Where(reason => reason is "AboveEstimate" or "Repair").Order());
         Assert.Equal(2, cost.GetProperty("requiredApprovals").GetInt32());
@@ -341,7 +348,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
 
         // One cost: a second expense for the same repair is refused.
         var twice = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian,
-            ExpenseBody(cast.CustodyId, 1m, 100m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
+            ExpenseBody(cast, 1m, 100m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
                 unit: "Job", spendRequestId: repair.Id()));
         Assert.Equal("spend_request_invalid", await CodeOf(twice));
 
@@ -358,7 +365,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
             idempotencyKey = Guid.NewGuid(),
         });
         var emergencyCost = await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 350m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
+            ExpenseBody(cast, 1m, 350m, [await api.PhotoAsync(cast.Custodian), await api.PhotoAsync(cast.Custodian, "AfterRepair")], category: "Maintenance",
                 unit: "Job", spendRequestId: emergency.Id()));
         Assert.Contains("Emergency", emergencyCost.Strings("reviewReasons"));
         Assert.Equal(2, emergencyCost.GetProperty("requiredApprovals").GetInt32());
@@ -374,7 +381,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         await api.OkAsync(cast.Accountant, HttpMethod.Post, $"/api/office/spend-requests/{noPhotoPossible.Id()}/waive-after-evidence",
             new { note = "Fitted inside the ceiling, nothing to see", rowVersion = approvedLight.RowVersion() });
         await api.CreatedAsync(cast.Custodian, "/api/office/expenses",
-            ExpenseBody(cast.CustodyId, 1m, 180m, [await api.PhotoAsync(cast.Custodian)], category: "Maintenance", unit: "Job", spendRequestId: noPhotoPossible.Id()));
+            ExpenseBody(cast, 1m, 180m, [await api.PhotoAsync(cast.Custodian)], category: "Maintenance", unit: "Job", spendRequestId: noPhotoPossible.Id()));
     }
 
     /// <summary>M and N: counts never move cash by themselves; low balance; cash waits for funding; reversal, return and closing.</summary>
@@ -444,7 +451,7 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         var custody = await api.GetAsync(cast.Accountant, $"/api/office/custodies/{cast.CustodyId}");
         custody = await api.OkAsync(cast.Accountant, HttpMethod.Post, $"/api/office/custodies/{cast.CustodyId}/suspend", new { reason = "Audit", rowVersion = custody.RowVersion() });
         var whileSuspended = await api.SendAsync(HttpMethod.Post, "/api/office/expenses", cast.Custodian,
-            ExpenseBody(cast.CustodyId, 1m, 10m, [await api.PhotoAsync(cast.Custodian)]));
+            ExpenseBody(cast, 1m, 10m, [await api.PhotoAsync(cast.Custodian)]));
         Assert.Equal("custody_inactive", await CodeOf(whileSuspended));
         custody = await api.OkAsync(cast.Accountant, HttpMethod.Post, $"/api/office/custodies/{cast.CustodyId}/reopen", new { reason = "Audit done", rowVersion = custody.RowVersion() });
 

@@ -1,6 +1,7 @@
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Office.Common;
 using AlMotaheda.Modules.Office.Data;
+using AlMotaheda.Modules.Office.Data.Configurations;
 using AlMotaheda.Modules.Office.Features.Alerts;
 using AlMotaheda.Modules.Office.Features.Ledger;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -11,7 +12,7 @@ namespace AlMotaheda.Modules.Office.Integration;
 /// <summary>
 /// The Executive decided the price case of an office expense in Price Control (in Projects' transaction). Approved
 /// (once, or with a new central price): an expense whose approvals are all in is posted now, if the cash covers it.
-/// Rejected: nothing is posted; the expense waits for the reviewers to reject it or return it for correction. The
+/// Rejected: the expense is rejected with the Executive's note and is never posted (its custodian is told). The
 /// expense keeps the price comparison it was submitted with, whatever the catalog says later.
 /// </summary>
 internal sealed class OfficePriceExceptionSource(
@@ -33,11 +34,6 @@ internal sealed class OfficePriceExceptionSource(
         }
 
         log.PriceCaseDecided(decision.SourceId, decision.ExceptionId, decision.Status);
-        if (!decision.Approved)
-        {
-            return;
-        }
-
         if (!await AppLock.TryAcquireAsync(joined, AppLock.Custody(custodyId.Value), cancellationToken))
         {
             throw new InvalidOperationException("The office custody is busy. Try the decision again in a moment.");
@@ -47,6 +43,32 @@ internal sealed class OfficePriceExceptionSource(
         if (expense.PriceExceptionId != decision.ExceptionId)
         {
             // An older case of a corrected expense: the current one decides.
+            return;
+        }
+
+        if (!decision.Approved)
+        {
+            // The Executive refused the price: the expense is rejected (never posted), its receipts and history kept.
+            // The status change notifies its custodian (Platform rule OfficeExpense Rejected → CreatedBy).
+            if (expense.PostingStatus == OfficePostingStatus.NotPosted && expense.CanMoveTo(OfficeExpenseStatus.Rejected))
+            {
+                expense.MoveTo(OfficeExpenseStatus.Rejected);
+                expense.DecidedBy = decision.DecidedBy;
+                expense.DecidedAt = clock.UtcNow;
+                var note = $"Price Control: {decision.Note}";
+                expense.DecisionNote = note.Length <= OfficeLengths.Note ? note : note[..OfficeLengths.Note];
+                if (expense.SpendRequestId is { } spendId
+                    && await joined.SpendRequests.SingleOrDefaultAsync(spend => spend.Id == spendId, cancellationToken) is { Status: OfficeSpendStatus.Completed } spend)
+                {
+                    spend.MoveTo(OfficeSpendStatus.Approved);
+                    spend.ExpenseId = null;
+                    spend.CompletedAt = null;
+                }
+
+                await joined.SaveChangesAsync(cancellationToken);
+                log.ExpenseMoved(decision.DecidedBy, expense.Id, expense.Status.ToString());
+            }
+
             return;
         }
 
