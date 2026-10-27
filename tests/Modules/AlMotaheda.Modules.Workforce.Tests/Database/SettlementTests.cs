@@ -66,10 +66,12 @@ public sealed class SettlementTests(SqlServerFixture database)
         var from = api.Today().AddDays(-6).Iso();
         var to = api.Today().Iso();
 
-        // The engineer (a custody holder) sees what the week owes.
+        // The engineer (a custody holder) sees what the week owes, but not the custody balance (decision P5);
+        // the accountant sees both.
         var payable = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/labor/payable?from={from}&to={to}", cast.Engineer));
         Assert.Equal(1_600m, payable.Money("outstanding"));
-        Assert.Equal(2_000m, payable.Money("custodyBalance"));
+        Assert.Equal(JsonValueKind.Null, payable.GetProperty("custodyBalance").ValueKind);
+        Assert.Equal(JsonValueKind.Null, payable.GetProperty("shortfall").ValueKind);
 
         // The engineer pays everything in cash; the form is sent twice.
         var key = Guid.NewGuid();
@@ -84,7 +86,7 @@ public sealed class SettlementTests(SqlServerFixture database)
         Assert.Equal(cast.EngineerId, settlement.GetProperty("paidByUserId").GetInt32());
 
         // The cash is out of the custody at once; the days are held, not paid yet.
-        Assert.Equal(400m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(400m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
         var held = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/labor/payable?from={from}&to={to}", cast.Accountant));
         Assert.Equal((0m, 1_600m, 0m), (held.Money("paid"), held.Money("held"), held.Money("outstanding")));
         Assert.Equal(1_600m, (await api.SummaryAsync(cast.Accountant, cast.ProjectId)).Money("outstanding"));
@@ -140,7 +142,7 @@ public sealed class SettlementTests(SqlServerFixture database)
         await EnsureStatus(reversed, HttpStatusCode.OK);
         Assert.Equal("Reversed", (await Json(reversed)).GetProperty("status").GetString());
         Assert.Equal(1_600m, (await api.SummaryAsync(cast.Accountant, cast.ProjectId)).Money("outstanding"));
-        Assert.Equal(2_000m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(2_000m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
 
         // Nothing was deleted: the settlement, its payments (voided) and the custody line (released) stay for the audit.
         var kept = await api.WithServiceAsync<WorkforceDbContext, (int Payments, int Voided)>(async db => (
@@ -175,7 +177,7 @@ public sealed class SettlementTests(SqlServerFixture database)
             SettlementBody(api, Guid.NewGuid(), lines: [(worker, 400m)]));
         await EnsureStatus(recorded, HttpStatusCode.Created);
         var settlement = await Json(recorded);
-        Assert.Equal(600m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(600m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
 
         var noReason = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/labor/settlements/{settlement.Id()}/reject", cast.Accountant,
             new { rowVersion = settlement.GetProperty("rowVersion").GetString() });
@@ -183,7 +185,7 @@ public sealed class SettlementTests(SqlServerFixture database)
         var rejected = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/labor/settlements/{settlement.Id()}/reject", cast.Accountant,
             new { note = "No signatures", rowVersion = settlement.GetProperty("rowVersion").GetString() });
         await EnsureStatus(rejected, HttpStatusCode.OK);
-        Assert.Equal(1_000m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(1_000m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
 
         // A rejected settlement can't be confirmed later, and the day can be paid again.
         Assert.Equal("invalid_status", await CodeOf(await DecideAsync(api, cast.Accountant, cast.ProjectId, await Json(rejected), "confirm")));
@@ -217,7 +219,7 @@ public sealed class SettlementTests(SqlServerFixture database)
         var held = await api.WithServiceAsync<WorkforceDbContext, decimal>(db =>
             db.PayrollSettlementAllocations.Where(allocation => allocation.SettlementLine.Settlement.ProjectId == cast.ProjectId).SumAsync(allocation => allocation.Amount));
         Assert.Equal(400m, held);
-        Assert.Equal(600m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(600m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
     }
 
     private static async Task<List<(string Type, int Id)>> InboxTypesAsync(ProjectsApi api, Session session)

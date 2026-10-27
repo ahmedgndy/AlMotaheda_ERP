@@ -54,8 +54,8 @@ internal static class PermissionCatalog
             {
                 // No custody View (19-permissions.md, decision P5): the engineer asks for funding, records expenses and
                 // confirms cash they receive (custody Create), but the balance, the statement and the funding screens
-                // are Finance's and the Executive's. No site (daily site reports): a manager's and the Executive's.
-                ["projects"] = "VC", ["workers"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
+                // are Finance's and the Executive's. Site VC stays: it also records goods received on site (P-Q1).
+                ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
                 ["equipment"] = "V", ["custody"] = "C", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
                 // Writes subcontracts and asks to pay them (engineer workspace, decision E2): never edits a signed

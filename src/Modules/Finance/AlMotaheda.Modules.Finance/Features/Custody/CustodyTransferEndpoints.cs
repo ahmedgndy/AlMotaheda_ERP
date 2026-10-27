@@ -586,7 +586,9 @@ internal static class CustodyTransferEndpoints
             return FinanceProblems.Validation(errors);
         }
 
-        if (!await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.View, cancellationToken))
+        // The holder confirms with custody View or Create (decision P5): the same two the endpoint accepts.
+        if (!await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.View, cancellationToken)
+            && !await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.Create, cancellationToken))
         {
             return FinanceProblems.Revoked();
         }

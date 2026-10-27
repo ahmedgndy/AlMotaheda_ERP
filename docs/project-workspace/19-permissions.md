@@ -64,7 +64,7 @@ no new role. Overlaps with `18-module-audit.md` (branch `feature/erp-module-audi
 | projects (incl. suppliers, expenses, BOQ, documents) | VCEF | VC | VAF | — | V | — | — |
 | subcontractors | VCEF | VC | VCEF | — | — | — | — |
 | workers (workforce, daily team) | VCAF | VC | VCEAF | — | — | — | — |
-| site (daily site reports) | VCAF | **— (was VC)** | VF | — | — | — | — |
+| site (daily site reports, goods received on site) | VCAF | VC (tab hidden in the app) | VF | — | — | — | — |
 | equipment | VEA | V | VAF | — | V | — | — |
 | fleet / fuel | VCF / VAF | VC / VC | VAF / VAF | — | V / VC | — | — |
 | custody | V | **C (was VC)** | VAF | VC | VC | — | — |
@@ -85,7 +85,7 @@ Monitoring stays read-only (V; the Executive VE) with no pay or approve power. I
 | P2 | A per-project module scope is a narrowing of a membership, not a separate grant table | It can't escalate. Ending the membership ends the scope, and both rows stay as history |
 | P3 | No new action letters (Delete, Pay, Export). They map to the existing letters and modules (§1) | Adding letters re-keys tokens, seed ids and every client grid. Asked as P-Q3 |
 | P4 | Endpoints without a module permission ignore limited memberships | Deny by default. A limited member's inbox and overview can't leak other modules |
-| P5 | Engineer defaults: custody View removed (Create kept), site removed. Own custody transfers (list, one, receive, cancel) accept custody View **or** Create, and handlers still show only the caller's own | The brief: engineers submit funding and expenses and see each request's status, never the balance, statement or funding screens. A refused overdraft says "not enough funds" with the same code `custody_insufficient`, without the balance |
+| P5 | Engineer defaults: custody View removed (Create kept). `site` is kept because it also gates recording goods received on site (`POST /procurement/purchase-orders/{id}/receipts`); the app hides the Site Reports tab from engineers, and reviewing a report needs site Approve, which engineers don't have. Own custody transfers (list, one, receive, cancel) accept custody View **or** Create, and handlers still show only the caller's own | The brief: engineers submit funding and expenses and see each request's status, never the balance, statement or funding screens. A refused overdraft says "not enough funds" with the same code `custody_insufficient`, without the balance |
 | P6 | The engineer Home is the project list. Engineers have no Projects tab, and `/projects` and `/projects/new` redirect them to Home | The brief: one list, no duplicate page. `/projects/{id}/…` deep links and notifications keep working |
 
 ## 5. Verified fixes in this round (beyond the model)
@@ -100,8 +100,10 @@ Monitoring stays read-only (V; the Executive VE) with no pay or approve power. I
 
 ## 6. Owner questions (P-Q1 to P-Q7; not duplicating Q1–Q11 of the module audit)
 
-- **P-Q1 Daily site reports.** Engineers no longer have `site`, so they can't write daily reports. Confirm, or keep
-  engineer Create (write) and make only reading other people's reports manager-only?
+- **P-Q1 Daily site reports.** The brief removes Site Reports from engineers. The `site` permission also records goods
+  received on site, so engineers keep it on the server and only the app's Site Reports tab is hidden. Should engineers
+  still write daily reports (today: yes, through the API), or should goods receipts get their own permission so `site`
+  can be removed?
 - **P-Q2 Engineer custody adjustments.** Without custody View an engineer can't see or dispute an adjustment or
   cash count on their custody (`/custody-accounts/{id}/adjustments`). Who disputes for them: the project manager,
   or should dispute accept custody Create?

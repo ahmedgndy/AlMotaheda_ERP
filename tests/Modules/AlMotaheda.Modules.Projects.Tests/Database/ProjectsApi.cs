@@ -35,6 +35,9 @@ internal sealed class ProjectsApi : IAsyncDisposable
         return (user.GetProperty("id").GetInt32(), session);
     }
 
+    public Task<Session> GrantAsync(Session executive, Session user, string module, params string[] actions) =>
+        Access.GrantAsync(executive, user, module, actions);
+
     public async Task<int> CreateUserAsync(Session executive, string role) =>
         (await Access.CreateUserAsync(executive, role)).GetProperty("id").GetInt32();
 

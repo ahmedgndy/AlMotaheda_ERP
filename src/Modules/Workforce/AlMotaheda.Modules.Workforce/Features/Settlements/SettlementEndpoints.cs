@@ -184,7 +184,10 @@ internal static class SettlementEndpoints
             .ThenBy(item => item.NameEn)
             .ToList();
 
-        decimal? balance = await custody.CanHoldAsync(projectId, caller.UserId, cancellationToken)
+        // The holder's balance (and the shortfall it gives away) only with custody View: a site engineer pays the week
+        // from custody but doesn't see the balance (19-permissions.md, P5); the server still refuses an overdraft.
+        decimal? balance = httpContext.User.HasPermission(CustodyModule, PermissionAction.View)
+                           && await custody.CanHoldAsync(projectId, caller.UserId, cancellationToken)
             ? await custody.BalanceAsync(projectId, caller.UserId, cancellationToken)
             : null;
 

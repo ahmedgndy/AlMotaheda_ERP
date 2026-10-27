@@ -111,6 +111,21 @@ internal sealed class AccessApi : IAsyncDisposable
         return (user, await Session.FromAsync(changed));
     }
 
+    /// <summary>
+    /// An Executive sets one module's actions for a user (a user override), then the user's session is refreshed so
+    /// its token carries them. For tests whose subject needs a permission the role no longer grants by default
+    /// (for example a site engineer writing daily reports, 19-permissions.md P-Q1).
+    /// </summary>
+    public async Task<Session> GrantAsync(Session executive, Session user, string module, params string[] actions)
+    {
+        var current = await Json(await SendAsync(HttpMethod.Get, $"/api/users/{user.UserId}/permissions", executive));
+        await EnsureStatus(await SendAsync(HttpMethod.Put, $"/api/users/{user.UserId}/permissions/{module}", executive,
+            new { actions, rowVersion = current.GetProperty("rowVersion").GetString() }), HttpStatusCode.OK);
+        var refreshed = await RefreshAsync(user.RefreshCookie);
+        await EnsureStatus(refreshed, HttpStatusCode.OK);
+        return await Session.FromAsync(refreshed);
+    }
+
     public Task<HttpResponseMessage> SendAsync(HttpMethod method, string path, Session? session, object? body = null) =>
         SendAsync(method, path, session?.AccessToken, body, session?.RefreshCookie);
 

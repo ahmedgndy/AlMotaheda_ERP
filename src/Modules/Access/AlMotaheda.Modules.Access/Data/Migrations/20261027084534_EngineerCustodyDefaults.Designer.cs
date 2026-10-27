@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace AlMotaheda.Modules.Access.Data.Migrations
 {
     [DbContext(typeof(AccessDbContext))]
-    [Migration("20261027052928_EngineerCustodyAndSiteDefaults")]
-    partial class EngineerCustodyAndSiteDefaults
+    [Migration("20261027084534_EngineerCustodyDefaults")]
+    partial class EngineerCustodyDefaults
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -1737,6 +1737,18 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                         {
                             RoleId = 3,
                             PermissionId = 12,
+                            CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 16,
+                            CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 17,
                             CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new

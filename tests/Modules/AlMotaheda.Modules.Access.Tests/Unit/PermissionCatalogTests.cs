@@ -29,13 +29,13 @@ public sealed class PermissionCatalogTests
         var links = PermissionCatalog.SeedRolePermissions().ToList();
 
         Assert.Equal(["executive", "manager", "engineer", "office_admin", "accountant", "staff", "hr", "purchasing"], roles.Select(role => role.Code));
-        Assert.Equal(231, links.Count);
-        Assert.Equal(231, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
+        Assert.Equal(233, links.Count);
+        Assert.Equal(233, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
 
         var countsByRole = links.GroupBy(link => link.RoleId).ToDictionary(group => group.Key, group => group.Count());
         Assert.Equal(92, countsByRole[PermissionCatalog.RoleId("executive")]);
         Assert.Equal(41, countsByRole[PermissionCatalog.RoleId("manager")]);
-        Assert.Equal(17, countsByRole[PermissionCatalog.RoleId("engineer")]);
+        Assert.Equal(19, countsByRole[PermissionCatalog.RoleId("engineer")]);
         Assert.Equal(8, countsByRole[PermissionCatalog.RoleId("office_admin")]);
         Assert.Equal(56, countsByRole[PermissionCatalog.RoleId("accountant")]);
         Assert.Equal(9, countsByRole[PermissionCatalog.RoleId("staff")]);
@@ -56,9 +56,10 @@ public sealed class PermissionCatalogTests
     // Engineer workspace (decision E2): writes subcontracts and asks to pay them; never approves or sees their money.
     [InlineData("engineer", "subcontractors", "VC")]
     [InlineData("engineer", "catalog", "V")]
-    // Decision P5 (19-permissions.md): no custody balances or statements, no daily site reports; still asks for funding.
+    // Decision P5 (19-permissions.md): no custody balances or statements; still asks for funding and confirms receipt.
     [InlineData("engineer", "custody", "C")]
-    [InlineData("engineer", "site", "")]
+    // Site stays: daily reports and goods received on site (P-Q1); reviewing a report needs site Approve.
+    [InlineData("engineer", "site", "VC")]
     [InlineData("hr", "hr", "VCEF")]
     [InlineData("hr", "payments", "")]
     [InlineData("accountant", "hr", "VAF")]

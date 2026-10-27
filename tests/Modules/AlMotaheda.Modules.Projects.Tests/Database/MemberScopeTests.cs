@@ -47,8 +47,15 @@ public sealed class MemberScopeTests(SqlServerFixture database)
 
         // View only: writing a subcontract on A is refused like a project the engineer can't see (the token alone
         // would allow it: the engineer's role has subcontractors Create).
-        var create = await api.SendAsync(HttpMethod.Post, $"/api/projects/{projectA}/subcontracts", session, new { });
+        var company = await api.SendAsync(HttpMethod.Post, "/api/subcontractors", executive, new { nameAr = "شركة البناء", nameEn = "Build Co", specialty = "Civil" });
+        await EnsureStatus(company, HttpStatusCode.Created);
+        var create = await api.SendAsync(HttpMethod.Post, $"/api/projects/{projectA}/subcontracts", session, new
+        {
+            subcontractorId = (await Json(company)).GetProperty("id").GetInt32(), model = "UnitRate", value = 100_000m, retentionPercent = 0m,
+            startDate = "2026-01-01", endDate = "2026-12-31", status = "Active", scope = "Concrete",
+        });
         Assert.Equal(HttpStatusCode.NotFound, create.StatusCode);
+        Assert.Equal(0, (await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{projectA}/subcontracts", session))).GetProperty("items").GetArrayLength());
     }
 
     [DatabaseFact]
