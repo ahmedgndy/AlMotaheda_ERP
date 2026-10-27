@@ -16,10 +16,22 @@ internal sealed class EffectivePermissions
 {
     private readonly Dictionary<string, SortedSet<PermissionAction>> _actionsByModule;
 
-    private EffectivePermissions(Dictionary<string, SortedSet<PermissionAction>> actionsByModule, HashSet<string> overriddenModules)
+    private readonly HashSet<(string Module, PermissionAction Action)> _roleGrants;
+    private readonly Dictionary<(string Module, PermissionAction Action), bool> _overrides;
+    private readonly bool _executive;
+
+    private EffectivePermissions(
+        Dictionary<string, SortedSet<PermissionAction>> actionsByModule,
+        HashSet<string> overriddenModules,
+        HashSet<(string Module, PermissionAction Action)> roleGrants,
+        Dictionary<(string Module, PermissionAction Action), bool> overrides,
+        bool executive)
     {
         _actionsByModule = actionsByModule;
         OverriddenModules = overriddenModules;
+        _roleGrants = roleGrants;
+        _overrides = overrides;
+        _executive = executive;
     }
 
     /// <summary>Modules where the user's override replaces the role's permissions ("Customised").</summary>
@@ -34,10 +46,11 @@ internal sealed class EffectivePermissions
             ? new List<(string Module, PermissionAction Action, bool IsGranted)>()
             : userOverrides.ToList();
         var overriddenModules = overrides.Select(entry => entry.Module).ToHashSet(StringComparer.Ordinal);
+        var roleGrants = rolePermissions.ToHashSet();
 
         var actionsByModule = new Dictionary<string, SortedSet<PermissionAction>>(StringComparer.Ordinal);
 
-        foreach (var (module, action) in rolePermissions.Where(entry => !overriddenModules.Contains(entry.Module)))
+        foreach (var (module, action) in roleGrants.Where(entry => !overriddenModules.Contains(entry.Module)))
         {
             Add(actionsByModule, module, action);
         }
@@ -47,7 +60,46 @@ internal sealed class EffectivePermissions
             Add(actionsByModule, module, action);
         }
 
-        return new EffectivePermissions(actionsByModule, overriddenModules);
+        var overrideMap = new Dictionary<(string Module, PermissionAction Action), bool>();
+        foreach (var (module, action, isGranted) in overrides)
+        {
+            overrideMap[(module, action)] = isGranted;
+        }
+
+        return new EffectivePermissions(actionsByModule, overriddenModules, roleGrants, overrideMap, ignoreOverrides);
+    }
+
+    /// <summary>
+    /// Every module and action of the catalog with whether it is granted and why, for the permissions screen
+    /// ("why can this person approve fuel?"). Project scope is separate: the Projects module explains memberships.
+    /// </summary>
+    public IReadOnlyList<PermissionReason> Explain() =>
+        (from module in PermissionCatalog.Modules
+         from action in PermissionActions.All
+         select new PermissionReason(module, action.ToString(), Has(module, action), ReasonFor(module, action))).ToList();
+
+    private string ReasonFor(string module, PermissionAction action)
+    {
+        var fromRole = _roleGrants.Contains((module, action));
+        if (_executive)
+        {
+            return fromRole ? PermissionReasons.Executive : PermissionReasons.NotGranted;
+        }
+
+        if (!OverriddenModules.Contains(module))
+        {
+            return fromRole ? PermissionReasons.Role : PermissionReasons.NotGranted;
+        }
+
+        // An override decides all five actions of its module; an action without a row is denied.
+        var granted = _overrides.TryGetValue((module, action), out var value) && value;
+        return (granted, fromRole) switch
+        {
+            (true, true) => PermissionReasons.UserGrant,
+            (true, false) => PermissionReasons.UserGrantAboveRole,
+            (false, true) => PermissionReasons.UserDenyOfRole,
+            _ => PermissionReasons.NotGranted,
+        };
     }
 
     public bool Has(string module, PermissionAction action) =>
@@ -79,6 +131,35 @@ internal sealed class EffectivePermissions
 
         actions.Add(action);
     }
+}
+
+/// <summary>One action of one module on the permissions screen: granted or not, and the rule that decided it.</summary>
+/// <param name="Reason">One of <see cref="PermissionReasons"/>.</param>
+internal sealed record PermissionReason(string Module, string Action, bool Granted, string Reason);
+
+/// <summary>
+/// Why an action is granted or denied, in the order the rules apply (19-permissions.md, precedence): deny by default;
+/// the role grants; a user override replaces the role for its whole module, granting or denying each action.
+/// </summary>
+internal static class PermissionReasons
+{
+    /// <summary>The Executive role: always its role's permissions, never overridden.</summary>
+    public const string Executive = "Executive";
+
+    /// <summary>Granted by the role, and the module has no override.</summary>
+    public const string Role = "Role";
+
+    /// <summary>Neither the role nor an override grants it (deny by default).</summary>
+    public const string NotGranted = "NotGranted";
+
+    /// <summary>Granted by the user's override; the role grants it too.</summary>
+    public const string UserGrant = "UserGrant";
+
+    /// <summary>Granted by the user's override although the role doesn't: more than the role, shown as a warning.</summary>
+    public const string UserGrantAboveRole = "UserGrantAboveRole";
+
+    /// <summary>The role grants it, but the user's override removes it.</summary>
+    public const string UserDenyOfRole = "UserDenyOfRole";
 }
 
 /// <summary>Loads a user's effective permissions from the database: two small indexed queries.</summary>

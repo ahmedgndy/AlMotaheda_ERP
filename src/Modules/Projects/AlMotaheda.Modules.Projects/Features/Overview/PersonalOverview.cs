@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -75,8 +76,11 @@ internal static class PersonalOverview
             .ToListAsync(cancellationToken);
 
         // The custody the person holds on each project they are on, and on any other visible project where they still hold cash.
+        // Custody figures are for holders with custody View: a site engineer (no custody View, decision P5) gets their
+        // projects, requests and sections, but no balance or statement, and the custody queries are skipped.
+        var seesCustody = caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View);
         var projectIds = memberships.Select(row => row.ProjectId).ToList();
-        var holding = await db.CustodyEntries.AsNoTracking().Where(entry => entry.HolderUserId == me && !projectIds.Contains(entry.ProjectId))
+        var holding = !seesCustody ? [] : await db.CustodyEntries.AsNoTracking().Where(entry => entry.HolderUserId == me && !projectIds.Contains(entry.ProjectId))
             .Join(visible, entry => entry.ProjectId, project => project.Id, (entry, project) => project.Id).Distinct().ToListAsync(cancellationToken);
         var codes = memberships.ToDictionary(row => row.ProjectId, row => row.Code);
         foreach (var code in await visible.Where(project => holding.Contains(project.Id)).Select(project => new { project.Id, project.Code }).ToListAsync(cancellationToken))
@@ -86,7 +90,7 @@ internal static class PersonalOverview
 
         var custody = new List<CustodyRow>();
         var movements = new List<MovementRow>();
-        foreach (var projectId in projectIds.Concat(holding))
+        foreach (var projectId in seesCustody ? projectIds.Concat(holding) : [])
         {
             var rows = (await CustodyQueries.MovementsAsync(db, projectId, me, cancellationToken)).Select(row => row.Movement).ToList();
             if (rows.Count == 0)

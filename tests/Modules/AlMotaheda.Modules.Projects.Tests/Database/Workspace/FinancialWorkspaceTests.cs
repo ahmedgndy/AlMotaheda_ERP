@@ -31,9 +31,9 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
         await EnsureStatus(asked, HttpStatusCode.Created);
         var request = await Json(asked);
         Assert.Equal("CustodyFunding", request.GetProperty("sourceType").GetString());
-        Assert.Equal(0m, await api.BalanceAsync(team.Engineer, team.ProjectId, team.EngineerId));
+        Assert.Equal(0m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
         await api.SettleAsync(team.Accountant, request);
-        Assert.Equal(1_000m, await api.BalanceAsync(team.Engineer, team.ProjectId, team.EngineerId));
+        Assert.Equal(1_000m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
 
         // The purchase: 2 m3 of sand at 100 from a merchant, on Concrete works, paid from custody. Sent twice with the same key.
         var key = Guid.NewGuid();
@@ -48,7 +48,7 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
         Assert.Equal("Sand merchant", sand.GetProperty("payeeName").GetString());
 
         // Cash is gone at once (waiting for review), counted once; not a cost until someone else approves it.
-        var pending = (await api.CustodyAsync(team.Engineer, team.ProjectId, team.EngineerId)).GetProperty("custody");
+        var pending = (await api.CustodyAsync(team.Accountant, team.ProjectId, team.EngineerId)).GetProperty("custody");
         Assert.Equal(800m, pending.Dec("balance"));
         Assert.Equal(200m, pending.Dec("spentPending"));
         Assert.Equal(0m, (await api.ItemRowAsync(team.Manager, team.ProjectId, concrete.Id())).Dec("totalCost"));
@@ -84,10 +84,10 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
         var returnKey = Guid.NewGuid();
         await EnsureStatus(await api.ReturnAsync(team.Accountant, team.ProjectId, team.EngineerId, 300m, returnKey), HttpStatusCode.Created);
         await EnsureStatus(await api.ReturnAsync(team.Accountant, team.ProjectId, team.EngineerId, 300m, returnKey), HttpStatusCode.OK);
-        Assert.Equal(500m, await api.BalanceAsync(team.Engineer, team.ProjectId, team.EngineerId));
+        Assert.Equal(500m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
 
         // The statement runs oldest first and ends on the balance.
-        var lines = (await api.CustodyAsync(team.Engineer, team.ProjectId, team.EngineerId)).GetProperty("lines").EnumerateArray().ToList();
+        var lines = (await api.CustodyAsync(team.Accountant, team.ProjectId, team.EngineerId)).GetProperty("lines").EnumerateArray().ToList();
         Assert.Equal([1_000m, -200m, -300m], lines.Select(line => line.Dec("amount")));
         Assert.Equal(500m, lines[^1].Dec("balance"));
     }
@@ -97,12 +97,17 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var team = await api.TeamAsync();
-        var (otherId, other) = await api.CreateSignedInUserAsync(team.Executive, "engineer");
+        // A driver on the team holds custody View (the staff default) and sees only their own custody.
+        var (otherId, other) = await api.CreateSignedInUserAsync(team.Executive, "staff");
         await api.SendAsync(HttpMethod.Post, $"/api/projects/{team.ProjectId}/members", team.Executive,
-            new { userId = otherId, responsibility = "SiteEngineer", startDate = "2026-01-01" });
+            new { userId = otherId, responsibility = "TeamMember", startDate = "2026-01-01" });
         await api.FundAsync(team.Engineer, team.Accountant, team.ProjectId, 500m);
 
-        // Another engineer of the project sees only their own custody; the engineer's is not found for them.
+        // A site engineer has no custody View (decision P5): not even their own balance or statement.
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", team.Engineer)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody/{team.EngineerId}", team.Engineer)).StatusCode);
+
+        // Another holder of the project sees only their own custody; the engineer's is not found for them.
         var list = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", other));
         Assert.All(list.GetProperty("items").EnumerateArray(), item => Assert.Equal(otherId, item.GetProperty("holderUserId").GetInt32()));
         Assert.False(list.GetProperty("seesAll").GetBoolean());
@@ -118,7 +123,7 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
         }
 
         // Someone off the project gets 404 for the whole project; an engineer can't fund someone else's custody.
-        var (_, outsider) = await api.CreateSignedInUserAsync(team.Executive, "engineer");
+        var (_, outsider) = await api.CreateSignedInUserAsync(team.Executive, "staff");
         Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", outsider)).StatusCode);
         var forOther = await api.SendAsync(HttpMethod.Post, $"/api/projects/{team.ProjectId}/custody/fundings", other,
             new { holderUserId = team.EngineerId, amount = 100m, idempotencyKey = Guid.NewGuid().ToString() });
@@ -151,7 +156,7 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
         Assert.Equal("custody_insufficient", await CodeOf(second));
 
         Assert.Equal(1, await api.QueryAsync(db => db.ProjectExpenses.CountAsync(expense => expense.ProjectId == team.ProjectId)));
-        Assert.Equal(20m, await api.BalanceAsync(team.Engineer, team.ProjectId, team.EngineerId));
+        Assert.Equal(20m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
     }
 
     [DatabaseFact]

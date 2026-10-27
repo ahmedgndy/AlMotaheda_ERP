@@ -231,7 +231,7 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
         Assert.Equal("Pending", settlement.GetProperty("status").GetString());
 
         // Not paid yet: the cash is out of the custody once, the 100 is held, the worker isn't "paid".
-        Assert.Equal(900m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(900m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
         var held = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/labor/workers/{worker}/statement", cast.Engineer));
         Assert.Equal((0m, 100m, 20m), (held.Money("paid"), held.Money("held"), held.Money("outstanding")));
         var tooMuch = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/labor/settlements", cast.Engineer, new
@@ -249,7 +249,7 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
         Assert.Equal((120m, 100m, 0m, 20m), (after.Money("approved"), after.Money("paid"), after.Money("held"), after.Money("outstanding")));
         var account = await api.AccountAsync(cast.Accountant, worker);
         Assert.Equal((120m, 100m, 20m), (account.Money("approvedPay"), account.Money("paid"), account.Money("outstanding")));
-        Assert.Equal(900m, await api.BalanceAsync(cast.Engineer, cast.ProjectId, cast.EngineerId));
+        Assert.Equal(900m, await api.BalanceAsync(cast.Accountant, cast.ProjectId, cast.EngineerId));
         var entries = await api.QueryAsync(db => db.CustodyEntries.CountAsync(entry => entry.SourceType == "PayrollSettlement" && entry.SourceId == settlement.Id()));
         Assert.Equal(1, entries);
         var item = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/items/{concrete}/labor", cast.Executive));
@@ -280,9 +280,11 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
         Assert.Equal(1_800m, (await api.AccountAsync(cast.Executive, worker)).Money("approvedPay"));
 
         // O: 1,200 owed on this project, 500 in the engineer's custody: a shortfall of 700, nothing marked paid.
+        // The holder sees the balance and the shortfall only with custody View (decision P5), granted here.
         await api.FundAsync(cast.Engineer, cast.Accountant, cast.ProjectId, 500m);
+        var holder = await api.GrantAsync(cast.Executive, cast.Engineer, "custody", "View", "Create");
         var payable = await Json(await api.SendAsync(HttpMethod.Get,
-            $"/api/projects/{cast.ProjectId}/labor/payable?from={api.Today().AddDays(-6).Iso()}&to={api.Today().Iso()}", cast.Engineer));
+            $"/api/projects/{cast.ProjectId}/labor/payable?from={api.Today().AddDays(-6).Iso()}&to={api.Today().Iso()}", holder));
         Assert.Equal((1_200m, 500m, 700m, 0m), (payable.Money("outstanding"), payable.Money("custodyBalance"), payable.Money("shortfall"), payable.Money("paid")));
     }
 

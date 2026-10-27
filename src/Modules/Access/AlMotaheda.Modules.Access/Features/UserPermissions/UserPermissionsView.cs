@@ -7,14 +7,15 @@ namespace AlMotaheda.Modules.Access.Features.UserPermissions;
 
 /// <summary>
 /// A user's effective permissions, the modules where their own setting replaces the role's ("Customised"),
-/// and the user's rowVersion to send back with a change.
+/// the user's rowVersion to send back with a change, and every action with the rule that grants or denies it.
 /// </summary>
 internal sealed record UserPermissionsView(
     int UserId,
     string Role,
     Dictionary<string, string[]> Permissions,
     IReadOnlyList<string> OverriddenModules,
-    string RowVersion)
+    string RowVersion,
+    IReadOnlyList<PermissionReason> Explanation)
 {
     public static async Task<UserPermissionsView?> LoadAsync(
         AccessDbContext db, PermissionResolver resolver, int userId, CancellationToken cancellationToken)
@@ -37,6 +38,7 @@ internal sealed record UserPermissionsView(
             user.RoleCode,
             effective.ToResponse(),
             PermissionCatalog.Modules.Where(effective.OverriddenModules.Contains).ToList(),
-            RowVersions.Format(user.RowVersion));
+            RowVersions.Format(user.RowVersion),
+            effective.Explain());
     }
 }

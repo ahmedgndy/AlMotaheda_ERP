@@ -118,6 +118,24 @@ internal sealed class ProjectMemberConfiguration : IEntityTypeConfiguration<Proj
         // "Which projects is this user on?" runs on every request from a user who doesn't see every project.
         builder.HasIndex(member => member.UserId, "IX_ProjectMember_UserId_Active")
             .HasFilter("[EndDate] IS NULL")
-            .IncludeProperties(member => new { member.ProjectId, member.Responsibility });
+            .IncludeProperties(member => new { member.ProjectId, member.Responsibility, member.ModulesLimited });
+
+        builder.HasMany(member => member.Scopes).WithOne().HasForeignKey(scope => scope.MemberId).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
+internal sealed class ProjectMemberScopeConfiguration : IEntityTypeConfiguration<ProjectMemberScope>
+{
+    public const int PermissionMaxLength = 40;
+
+    public void Configure(EntityTypeBuilder<ProjectMemberScope> builder)
+    {
+        builder.ToTable(nameof(ProjectMemberScope), table =>
+            table.HasCheckConstraint("CK_ProjectMemberScope_Permission", "[Permission] LIKE '%_:[VCEAF]'"));
+
+        builder.Property(scope => scope.Permission).HasMaxLength(PermissionMaxLength).IsUnicode(false);
+
+        // A membership's scope is read with the membership on every request of a limited member.
+        builder.HasIndex(scope => new { scope.MemberId, scope.Permission }, "UX_ProjectMemberScope_Member_Permission").IsUnique();
     }
 }

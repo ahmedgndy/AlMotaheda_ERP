@@ -101,6 +101,12 @@
 - **Q11 Single Executive.** An Executive's own extension, contract change, certificate or budget now waits for
   another Executive. If the company has only one, who decides those?
 
+### Raised by the permissions round (2026-10-27, `19-permissions.md` §6)
+
+P-Q1 engineers and daily site reports · P-Q2 who disputes an engineer's custody adjustment · P-Q3 separate Delete,
+Pay and Export actions · P-Q4 project scope for Accountant and Purchasing · P-Q5 the company-wide workers register ·
+P-Q6 notify on access change · P-Q7 the engineer's `reports` permission. Decisions P1–P6 are in `19-permissions.md` §4.
+
 ## 2a. Known technical limits found in the final review (accepted for now)
 
 - Inline PDF preview is served with `Content-Security-Policy: sandbox`. Some browser PDF viewers refuse that.

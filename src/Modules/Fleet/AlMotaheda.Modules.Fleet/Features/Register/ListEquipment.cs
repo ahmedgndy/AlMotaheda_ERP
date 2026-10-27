@@ -31,6 +31,7 @@ internal static class ListEquipment
         HttpContext httpContext,
         FleetDbContext db,
         ISupplierDirectory suppliers,
+        IVisibleProjects visibleProjects,
         CancellationToken cancellationToken,
         string? search = null,
         string? category = null,
@@ -61,7 +62,15 @@ internal static class ListEquipment
         var rows = await query.Skip((page - 1) * pageSize).Take(pageSize).ToListAsync(cancellationToken);
         var lessors = await Lookups.SuppliersAsync(suppliers, rows.Select(row => row.CurrentRental?.SupplierId), cancellationToken);
 
-        var items = rows.Select(row => EquipmentListItem.From(row, lessors, caller.SeesMoney)).ToList();
+        // The register is company-wide, but where a machine works is project data: shown only for projects the caller
+        // may open (one query for the whole page).
+        var visible = await visibleProjects.IdsAsync(httpContext.User, cancellationToken);
+        var items = rows
+            .Select(row => EquipmentListItem.From(row, lessors, caller.SeesMoney))
+            .Select(item => visible is null || item.CurrentProjectId is not { } projectId || visible.Contains(projectId)
+                ? item
+                : item with { CurrentProjectId = null, OnProjectSince = null })
+            .ToList();
         return TypedResults.Ok(new Response(items, page, pageSize, totalCount));
     }
 }

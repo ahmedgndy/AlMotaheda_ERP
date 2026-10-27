@@ -477,9 +477,14 @@ internal static class CustodyProblems
     public static ProblemHttpResult OnlyOwnCustody() =>
         ApiProblem.ForbiddenResult("You can ask for funding of your own custody only.");
 
-    public static ProblemHttpResult NotEnough(decimal balance, decimal amount) =>
-        ApiProblem.Create(StatusCodes.Status409Conflict, Insufficient,
-            $"The custody holds {Math.Max(balance, 0):0.00}, less than {amount:0.00}. Ask for a funding first.");
+    /// <param name="showBalance">
+    /// False for a holder without custody View (a site engineer, decision P5): the refusal says the funds are not
+    /// enough, with the same code, but not what the custody holds.
+    /// </param>
+    public static ProblemHttpResult NotEnough(decimal balance, decimal amount, bool showBalance = true) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, Insufficient, showBalance
+            ? $"The custody holds {Math.Max(balance, 0):0.00}, less than {amount:0.00}. Ask for a funding first."
+            : "Not enough funds in your custody for this amount. Ask for a funding first.");
 
     public static ProblemHttpResult ReturnAboveBalance(decimal balance) =>
         ApiProblem.Create(StatusCodes.Status409Conflict, ReturnTooLarge, $"The custody holds {Math.Max(balance, 0):0.00}: a return can't be more.");

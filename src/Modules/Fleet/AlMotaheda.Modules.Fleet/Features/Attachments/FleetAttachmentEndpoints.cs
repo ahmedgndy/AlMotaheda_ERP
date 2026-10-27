@@ -5,8 +5,10 @@ using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Fleet.Common;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Data.Configurations;
+using AlMotaheda.Modules.Fleet.Features.Claims;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Fleet.Storage;
+using AlMotaheda.Modules.HR.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
@@ -195,7 +197,7 @@ internal static class FleetAttachmentEndpoints
     }
 
     internal static async Task<Results<FileStreamHttpResult, ProblemHttpResult>> ContentAsync(
-        int attachmentId, HttpContext httpContext, FleetDbContext db, IFleetFileStore store, FleetLog log, CancellationToken cancellationToken)
+        int attachmentId, HttpContext httpContext, FleetDbContext db, IFleetFileStore store, IEmployeeDirectory employees, FleetLog log, CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -203,7 +205,7 @@ internal static class FleetAttachmentEndpoints
         }
 
         var attachment = await db.Attachments.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Id == attachmentId, cancellationToken);
-        if (attachment is null || !MaySee(caller, attachment))
+        if (attachment is null || !await MaySeeAsync(db, employees, caller, attachment, cancellationToken))
         {
             return FleetProblems.AttachmentNotFound();
         }
@@ -229,12 +231,34 @@ internal static class FleetAttachmentEndpoints
         return TypedResults.File(stream, attachment.ContentType, attachment.FileName);
     }
 
-    /// <summary>The uploader always; anyone who reviews claims or vehicles; a bound file for whoever may see vehicle records.</summary>
-    private static bool MaySee(FleetCaller caller, FleetAttachment attachment) =>
-        attachment.UploadedBy == caller.UserId
-        || caller.CanFuel(PermissionAction.Approve) || caller.CanFleet(PermissionAction.Approve)
-        || caller.SeesVehicleMoney
-        || (attachment.OwnerType is not null && (caller.CanFleet(PermissionAction.View) || caller.CanFuel(PermissionAction.View)));
+    /// <summary>
+    /// The uploader always; anyone who reviews claims or vehicles; otherwise a bound file only with its record: a
+    /// claim's evidence for whoever may open that claim (its submitter or driver, the same rule as the claims list,
+    /// so a receipt never shows another driver's amounts), a violation's for whoever may see vehicle records.
+    /// </summary>
+    private static async Task<bool> MaySeeAsync(FleetDbContext db, IEmployeeDirectory employees, FleetCaller caller, FleetAttachment attachment, CancellationToken cancellationToken)
+    {
+        if (attachment.UploadedBy == caller.UserId
+            || caller.CanFuel(PermissionAction.Approve) || caller.CanFleet(PermissionAction.Approve)
+            || caller.SeesVehicleMoney)
+        {
+            return true;
+        }
+
+        if (attachment.OwnerType is null || attachment.OwnerId is null || !(caller.CanFleet(PermissionAction.View) || caller.CanFuel(PermissionAction.View)))
+        {
+            return false;
+        }
+
+        if (attachment.OwnerType != FleetAttachmentOwners.VehicleExpense)
+        {
+            return true;
+        }
+
+        var me = await employees.FindByUserAsync(caller.UserId, cancellationToken);
+        var claimId = attachment.OwnerId.Value;
+        return await VehicleExpenseEndpoints.Query(db, caller, me?.Id, null, null, null, null).AnyAsync(claim => claim.Id == claimId, cancellationToken);
+    }
 
     private static string SafeName(string? fileName, PrivateFileTypes.Kind kind)
     {

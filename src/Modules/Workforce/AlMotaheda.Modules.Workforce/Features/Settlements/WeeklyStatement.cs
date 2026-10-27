@@ -113,7 +113,10 @@ internal static class WeeklyStatement
         var writable = !project.WritesBlocked;
         var canPay = writable && httpContext.User.HasPermission(WorkforcePermissions.Payments, PermissionAction.Create);
         var canSettle = writable && holds && httpContext.User.HasPermission(WorkforcePermissions.Workers, PermissionAction.Create);
-        decimal? balance = holds ? await custody.BalanceAsync(projectId, caller.UserId, cancellationToken) : null;
+        // Only with custody View (decision P5): a site engineer settles from custody without seeing its balance.
+        decimal? balance = holds && httpContext.User.HasPermission(SettlementEndpoints.CustodyModule, PermissionAction.View)
+            ? await custody.BalanceAsync(projectId, caller.UserId, cancellationToken)
+            : null;
 
         return TypedResults.Ok(new Response(
             from, to, startsOn.ToString(), items, items.Sum(item => item.Approved), items.Sum(item => item.Paid), items.Sum(item => item.Held),

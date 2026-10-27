@@ -148,7 +148,8 @@ internal static class UpdateExpense
 
         // Paid from the recorder's custody: the corrected amount is checked against the custody (its old amount left out).
         var custody = fields!.Channel == PaymentChannel.Custody
-            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, expense.Id, options.Value.BlocksCustodyOverdraft, cancellationToken)
+            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, expense.Id, options.Value.BlocksCustodyOverdraft,
+                caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View), cancellationToken)
             : CustodySpend.None;
         if (custody.Problem is not null)
         {

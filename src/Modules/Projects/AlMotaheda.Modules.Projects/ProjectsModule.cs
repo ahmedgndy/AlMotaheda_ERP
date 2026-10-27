@@ -98,6 +98,7 @@ public sealed class ProjectsModule : IModule
         SetProjectManager.Map(projects);
         AddProjectMember.Map(projects);
         EndProjectMember.Map(projects);
+        SetMemberScope.Map(projects);
         ListUserProjects.Map(projects);
         ListAssignableUsers.Map(projects);
 

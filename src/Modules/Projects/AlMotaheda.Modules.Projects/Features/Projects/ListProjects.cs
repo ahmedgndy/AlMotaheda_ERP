@@ -39,7 +39,8 @@ internal static class ListProjects
         DateOnly StartDate,
         DateOnly EndDate,
         PersonRef? Manager,
-        int MemberCount);
+        int MemberCount,
+        IReadOnlyDictionary<string, string[]>? MyScope = null);
 
     /// <param name="CountsByStatus">
     /// How many projects in the caller's scope have each status, with the same search and assignedTo filters
@@ -55,6 +56,7 @@ internal static class ListProjects
     public static void Map(IEndpointRouteBuilder projects) =>
         projects.MapGet("/", HandleAsync)
             .RequirePermission(ProjectPermissions.Module, PermissionAction.View)
+            .ShowsProjectIdentity()
             .WithName("ListProjects")
             .WithSummary("List the projects you may see (search: code, name or client; status: repeat for several; "
                          + "assignedTo=me: only projects you are on; sort: code, name, startDate, endDate or status)");
@@ -187,6 +189,12 @@ internal static class ListProjects
                     .Select(member => (int?)member.UserId)
                     .FirstOrDefault(),
                 MemberCount = project.Members.Count(member => member.EndDate == null),
+                // Only for a membership limited to some modules: what it allows here (null: the caller's own permissions).
+                MyLimited = project.Members.Any(member => member.EndDate == null && member.UserId == caller.UserId && member.ModulesLimited),
+                MyScope = project.Members
+                    .Where(member => member.EndDate == null && member.UserId == caller.UserId && member.ModulesLimited)
+                    .SelectMany(member => member.Scopes.Select(scope => scope.Permission))
+                    .ToList(),
             })
             .ToListAsync(cancellationToken);
 
@@ -207,7 +215,8 @@ internal static class ListProjects
                 row.StartDate,
                 row.EndDate,
                 row.ManagerUserId is { } managerId ? PersonRef.From(managerId, people) : null,
-                row.MemberCount))
+                row.MemberCount,
+                Members.MemberScopes.ToResponse(row.MyLimited, row.MyScope)))
             .ToList();
 
         var countsByStatus = Enum.GetValues<ProjectStatus>().ToDictionary(

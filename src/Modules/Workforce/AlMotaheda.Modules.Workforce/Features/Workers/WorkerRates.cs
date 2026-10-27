@@ -123,17 +123,13 @@ internal static class WorkerRateEndpoints
             .ToListAsync(cancellationToken);
 
         // A project rate shows only to callers who see that project, as on the worker page.
-        var visible = new Dictionary<int, bool>();
+        var visible = await access.VisibleAmongAsync(httpContext.User, rows.Where(row => row.ProjectId is not null).Select(row => row.ProjectId!.Value).ToList(), cancellationToken);
         var shown = new List<WorkerRateView>();
         foreach (var row in rows)
         {
             if (row.ProjectId is { } projectId)
             {
-                if (!visible.TryGetValue(projectId, out var sees))
-                {
-                    sees = await access.FindVisibleAsync(httpContext.User, projectId, cancellationToken) is not null;
-                    visible[projectId] = sees;
-                }
+                var sees = visible.Contains(projectId);
 
                 if (!sees)
                 {
