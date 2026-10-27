@@ -89,7 +89,12 @@ internal sealed class SupplierDirectoryContract(ProjectsDbContext db) : ISupplie
         var suppliers = await db.Suppliers
             .AsNoTracking()
             .Where(supplier => ids.Contains(supplier.Id))
-            .Select(supplier => new SupplierRef(supplier.Id, supplier.NameAr, supplier.NameEn, supplier.Status == SupplierStatus.Active))
+            .Select(supplier => new SupplierRef(
+                supplier.Id,
+                supplier.NameAr,
+                supplier.NameEn,
+                supplier.Status == SupplierStatus.Active,
+                supplier.Kind == SupplierKind.Fuel || supplier.Kind == SupplierKind.Equipment))
             .ToListAsync(cancellationToken);
 
         return suppliers.ToDictionary(supplier => supplier.Id);

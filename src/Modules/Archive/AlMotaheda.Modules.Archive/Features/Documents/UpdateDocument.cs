@@ -73,13 +73,24 @@ internal static class UpdateDocument
             return ArchiveProblems.DocumentNotFound();
         }
 
+        if (!await DocumentQueries.Live(db, projectId, caller.SeesIncome).AnyAsync(candidate => candidate.Id == documentId, cancellationToken))
+        {
+            return ArchiveProblems.DocumentNotFound();
+        }
+
         if (!caller.CanChange(document.UploadedBy))
         {
             log.ActionRefused(caller.UserId, nameof(UpdateDocument), "not the uploader and no projects Edit");
             return ApiProblem.ForbiddenResult("Only the person who uploaded this document, or someone with projects Edit, can change it.");
         }
 
-        fields!.ApplyTo(document);
+        if (!caller.MayHold(fields!.Category, []))
+        {
+            log.ActionRefused(caller.UserId, nameof(UpdateDocument), "certificate document without income See money");
+            return ApiProblem.ForbiddenResult("Only someone who may see income files payment certificates.");
+        }
+
+        fields.ApplyTo(document);
 
         // Always write the row, even when nothing changed, so a stale rowVersion is always refused.
         db.Entry(document).Property(candidate => candidate.Title).IsModified = true;

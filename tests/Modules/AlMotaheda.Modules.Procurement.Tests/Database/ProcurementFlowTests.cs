@@ -177,6 +177,13 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         // Without quotations Purchasing picks the supplier and prices; it may not order more than requested.
         var supplier = await api.CreateSupplierAsync(purchasing, "Ezz Steel");
         var prLine = approved.GetProperty("lines")[0].Id();
+
+        // Fuel and equipment are recorded in site equipment (Fleet); ordering them here would count the cost twice.
+        var fuelStation = await api.CreateSupplierAsync(purchasing, "Wataniya Fuel", kind: "Fuel");
+        var fuelOrder = await api.SendAsync(HttpMethod.Post, "/api/procurement/purchase-orders", purchasing,
+            new { requisitionId = requisition.Id(), supplierId = fuelStation, lines = new[] { new { requisitionLineId = prLine, quantity = 1m, unitPrice = 1_000m } } });
+        Assert.Equal(HttpStatusCode.Conflict, fuelOrder.StatusCode);
+        Assert.Equal("use_equipment_costs", await CodeOf(fuelOrder));
         var tooMuch = await api.SendAsync(HttpMethod.Post, "/api/procurement/purchase-orders", purchasing,
             new { requisitionId = requisition.Id(), supplierId = supplier, lines = new[] { new { requisitionLineId = prLine, quantity = 6m, unitPrice = 38_000m } } });
         Assert.Equal("exceeds_requisition", await CodeOf(tooMuch));

@@ -257,6 +257,227 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ClientCertificate", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<string>("ClientReference")
+                        .HasMaxLength(100)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int");
+
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Notes")
+                        .HasMaxLength(1000)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.Property<int>("Number")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("PeriodFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("PeriodTo")
+                        .HasColumnType("date");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<DateTime>("SubmittedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("SubmittedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId", "Number")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ClientCertificate_Number");
+
+                    b.HasIndex("SubmittedBy", "IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ClientCertificate_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
+                    b.HasIndex(new[] { "ProjectId", "Status" }, "IX_ClientCertificate_Project_Status");
+
+                    b.ToTable("ClientCertificate", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ClientCertificate_Amount", "[Amount] > 0");
+
+                            t.HasCheckConstraint("CK_ClientCertificate_Number", "[Number] >= 1");
+
+                            t.HasCheckConstraint("CK_ClientCertificate_Period", "[PeriodTo] >= [PeriodFrom]");
+
+                            t.HasCheckConstraint("CK_ClientCertificate_Status", "[Status] IN ('Submitted', 'Approved', 'Returned', 'Rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ClientCertificateEvent", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<decimal>("Amount")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("By")
+                        .HasColumnType("int");
+
+                    b.Property<int>("CertificateId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Note")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "CertificateId" }, "IX_ClientCertificateEvent_Certificate");
+
+                    b.ToTable("ClientCertificateEvent", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ClientCertificateEvent_Action", "[Action] IN ('Submitted', 'Resubmitted', 'Approved', 'Returned', 'Rejected')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ContractChangeRequest", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateOnly?>("AwardOrderDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("AwardOrderNo")
+                        .HasMaxLength(50)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal?>("AwardOrderValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly?>("ContractDate")
+                        .HasColumnType("date");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int?>("DurationDays")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FundingSource")
+                        .HasMaxLength(200)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("RequestedBy")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly?>("SiteHandoverDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.Property<string>("SupervisingAuthority")
+                        .HasMaxLength(200)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ContractChangeRequest_OneOpen")
+                        .HasFilter("[Status] = 'Requested'");
+
+                    b.HasIndex(new[] { "ProjectId", "Status" }, "IX_ContractChangeRequest_Project_Status");
+
+                    b.ToTable("ContractChangeRequest", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ContractChangeRequest_Duration", "[DurationDays] IS NULL OR [DurationDays] BETWEEN 1 AND 3650");
+
+                            t.HasCheckConstraint("CK_ContractChangeRequest_Status", "[Status] IN ('Requested', 'Approved', 'Rejected')");
+
+                            t.HasCheckConstraint("CK_ContractChangeRequest_Value", "[AwardOrderValue] IS NULL OR [AwardOrderValue] > 0");
+                        });
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.CostAlert", b =>
                 {
                     b.Property<int>("Id")
@@ -2121,6 +2342,64 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectContract", b =>
+                {
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly?>("AwardOrderDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("AwardOrderNo")
+                        .HasMaxLength(50)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(50)");
+
+                    b.Property<decimal?>("AwardOrderValue")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<DateOnly?>("ContractDate")
+                        .HasColumnType("date");
+
+                    b.Property<int?>("DurationDays")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FundingSource")
+                        .HasMaxLength(200)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateOnly?>("SiteHandoverDate")
+                        .HasColumnType("date");
+
+                    b.Property<string>("SupervisingAuthority")
+                        .HasMaxLength(200)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("UpdatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("UpdatedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("ProjectId");
+
+                    b.ToTable("ProjectContract", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectContract_Duration", "[DurationDays] IS NULL OR [DurationDays] BETWEEN 1 AND 3650");
+
+                            t.HasCheckConstraint("CK_ProjectContract_Value", "[AwardOrderValue] IS NULL OR [AwardOrderValue] > 0");
+                        });
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectExpense", b =>
                 {
                     b.Property<int>("Id")
@@ -2346,6 +2625,76 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_ProjectExpense_Status", "[Status] IN ('Recorded', 'Approved', 'Returned', 'Rejected')");
 
                             t.HasCheckConstraint("CK_ProjectExpense_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectExtension", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int>("Days")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("DecidedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("DecidedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DecisionNote")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<string>("Reference")
+                        .HasMaxLength(100)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("RequestedBy")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProjectExtension_OneOpen")
+                        .HasFilter("[Status] = 'Requested'");
+
+                    b.HasIndex(new[] { "ProjectId", "Status" }, "IX_ProjectExtension_Project_Status");
+
+                    b.ToTable("ProjectExtension", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectExtension_Days", "[Days] BETWEEN 1 AND 3650");
+
+                            t.HasCheckConstraint("CK_ProjectExtension_Status", "[Status] IN ('Requested', 'Approved', 'Rejected')");
                         });
                 });
 
@@ -3081,6 +3430,33 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ClientCertificate", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ClientCertificateEvent", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.ClientCertificate", null)
+                        .WithMany("Events")
+                        .HasForeignKey("CertificateId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ContractChangeRequest", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.CostAlert", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Projects.Data.ProjectExpense", "Expense")
@@ -3289,6 +3665,15 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.Navigation("Supplier");
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectContract", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.Project", null)
+                        .WithOne()
+                        .HasForeignKey("AlMotaheda.Modules.Projects.Data.ProjectContract", "ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectExpense", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Projects.Data.CatalogItem", "CatalogItem")
@@ -3340,6 +3725,15 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.Navigation("Supplier");
 
                     b.Navigation("SupplyAgreement");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectExtension", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectItem", b =>
@@ -3459,6 +3853,11 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.CatalogItem", b =>
                 {
                     b.Navigation("Prices");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ClientCertificate", b =>
+                {
+                    b.Navigation("Events");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.DailyReport", b =>

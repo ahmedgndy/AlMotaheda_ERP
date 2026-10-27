@@ -81,10 +81,21 @@ internal static class ReplaceDocumentLinks
             return ArchiveProblems.DocumentNotFound();
         }
 
+        if (!await DocumentQueries.Live(db, projectId, caller.SeesIncome).AnyAsync(candidate => candidate.Id == documentId, cancellationToken))
+        {
+            return ArchiveProblems.DocumentNotFound();
+        }
+
         if (!caller.CanChange(document.UploadedBy))
         {
             log.ActionRefused(caller.UserId, nameof(ReplaceDocumentLinks), "not the uploader and no projects Edit");
             return ApiProblem.ForbiddenResult("Only the person who uploaded this document, or someone with projects Edit, can change its links.");
+        }
+
+        if (!caller.MayHold(document.Category, links.Select(link => link.Type)))
+        {
+            log.ActionRefused(caller.UserId, nameof(ReplaceDocumentLinks), "certificate link without income See money");
+            return ApiProblem.ForbiddenResult("Only someone who may see income links documents to client certificates.");
         }
 
         // A new link must point to a record of this project; the owning module says which ids are here. Links the

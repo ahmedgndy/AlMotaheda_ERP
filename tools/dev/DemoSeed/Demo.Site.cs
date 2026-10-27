@@ -37,7 +37,8 @@ internal sealed partial class Demo
                 ("Subcontractors", "nt.waterproofing", "مقاول العزل / Waterproofing subcontract", "M2", 1800, 140),
                 ("Equipment", "nt.site", "حفار وونش / Excavator and crane", "Day", 60, 3500),
             ];
-            budget = await ceo.PostAsync(path, new
+            // Drafted by the Project Manager: the Executive never approves a budget they drafted.
+            budget = await As(Cast.Manager).PostAsync(path, new
             {
                 title = "ميزانية التنفيذ الأولى (DEMO) / First execution budget",
                 notes = Marker,

@@ -58,7 +58,7 @@ internal static class GetDocumentContent
             return ArchiveProblems.ProjectNotFound();
         }
 
-        var file = await DocumentQueries.FileOf(db, projectId, documentId).SingleOrDefaultAsync(cancellationToken);
+        var file = await DocumentQueries.FileOf(db, projectId, documentId, ArchiveCaller.From(httpContext.User)?.SeesIncome == true).SingleOrDefaultAsync(cancellationToken);
         if (file is null)
         {
             return ArchiveProblems.DocumentNotFound();

@@ -60,6 +60,11 @@ internal static class DeleteDocument
             return ArchiveProblems.DocumentNotFound();
         }
 
+        if (!await DocumentQueries.Live(db, projectId, caller.SeesIncome).AnyAsync(candidate => candidate.Id == documentId, cancellationToken))
+        {
+            return ArchiveProblems.DocumentNotFound();
+        }
+
         if (!caller.CanChange(document.UploadedBy))
         {
             log.ActionRefused(caller.UserId, nameof(DeleteDocument), "not the uploader and no projects Edit");

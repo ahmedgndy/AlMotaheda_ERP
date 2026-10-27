@@ -31,6 +31,9 @@ public static class ProjectRecordKinds
 
     /// <summary>A machine's rental agreement on the project (the contract, quotation, invoices, return photos).</summary>
     public const string EquipmentRental = "EquipmentRental";
+
+    /// <summary>A client payment certificate (the signed certificate, the supervisor's approval). Income See money only.</summary>
+    public const string ClientCertificate = "ClientCertificate";
 }
 
 /// <summary>

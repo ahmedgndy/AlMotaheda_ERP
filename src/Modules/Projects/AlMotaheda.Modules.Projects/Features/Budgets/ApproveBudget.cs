@@ -27,7 +27,7 @@ internal static class ApproveBudget
         projects.MapPost("/{projectId:int}/budgets/{budgetId:int}/approve", HandleAsync)
             .RequirePermission(ProjectPermissions.Module, PermissionAction.Approve)
             .WithName("ApproveBudget")
-            .WithSummary("Approve a draft budget; the previous approved version becomes Superseded (Executive only)");
+            .WithSummary("Approve a draft budget; the previous approved version becomes Superseded (Executive only, never its author)");
 
     internal static async Task<Results<Ok<BudgetView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
@@ -82,6 +82,14 @@ internal static class ApproveBudget
         if (budget.Status != BudgetStatus.Draft)
         {
             return PlanningProblems.NotADraft();
+        }
+
+        // No one approves their own record (open question 11, answered by the owner's master task): an Executive who
+        // drafted a budget has another Executive approve it.
+        if (budget.CreatedBy == caller.UserId)
+        {
+            log.ActionRefused(caller.UserId, nameof(ApproveBudget), "approving own budget");
+            return WorkspaceProblems.ReviewerIsRecorder();
         }
 
         if (!await db.BudgetLines.AnyAsync(line => line.BudgetId == budget.Id, cancellationToken))

@@ -104,6 +104,8 @@ public sealed class ProjectsModule : IModule
         // The project workspace. Company-wide routes (such as /suppliers) hang off the shared /api group.
         var api = endpoints.MapGroup("").WithTags(Name).RequireAuthorization();
         CoreFeatures.Map(api, projects);
+        Features.Contract.ContractEndpoints.Map(projects);
+        Features.Contract.ClientCertificateEndpoints.Map(projects);
         PlanningFeatures.Map(api, projects);
         Features.Prices.PriceFeatures.Map(api);
         ReportingFeatures.Map(projects);

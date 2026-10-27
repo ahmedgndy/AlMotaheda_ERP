@@ -43,6 +43,7 @@
 | T16 | A new price item's first range is approved only when a database-checked Executive creates it; otherwise it is a pending proposal like any later change. Permission removals are audited through the change tracker; the audit table refuses updates and deletes by trigger | Section 14 and 17: no one's own number becomes the reference without the Executive; the trail is complete and immutable |
 | T17 | The Office custody joins Finance's registry as kind `Office` through `OfficeCustodyLedgerSource` (supersedes T6's reservation): the Office ledger stays the one ledger; Finance writes transfers and adjustments into it in its transaction | The user chose option (a): merge the Office branch, then register its custody; one hierarchy, one central page |
 | E1–E7 | Engineer workspace: contract review (`Subcontractors:ContractReview`), engineer subcontractors View + Create only, a worker's tasks are allocation portions, Executive-only amendments, payment requests capped at what is owed, no "earnings" shown, custody cash confirmed by a custody reviewer. Details and the open owner questions in `17-engineer-workspace.md` §2 | Least privilege where the brief left the policy open |
+| M1–M6 | Module audit (2026-10-26): equipment stays in Fleet; the client contract and certificates live in Projects under the `income` permission (View + See money for certificates, Edit or Executive for the terms); contract terms in `ProjectContract`; change control stays per record type plus a contract change request; extensions are records; certificate evidence is archive documents, hidden without income See money. Budgets: no approval by their author (answers §2 question 11). Details in `18-module-audit.md` §2 | The owner's master task: server-enforced visibility, no self-approval, overruns flagged never clamped |
 
 ## 2. Open business questions (need an answer from the company)
 
@@ -76,6 +77,29 @@
 10. **Opening balances** ("before the system") are not built.
 11. **Budget approval by its author.** An Executive may approve a budget they drafted (B1 has no "own record"
     rule, unlike every other approval). Fine with one Executive; should a second person be required?
+
+### Raised by the module audit (2026-10-26, `18-module-audit.md`)
+
+- **Q1 Project form edits.** The project manager edits the project form directly today. Should every edit by a
+  non-Executive go through a change request (the master task's phase 3), or only the contract terms (built)?
+- **Q2 Certificate deductions.** A certificate is stored as its gross certified value. Are retention, advance
+  recovery and taxes deducted on it (net payable), and is "received from the client" recorded against it?
+- **Q3 Committed per BOQ item.** Should unsigned (draft) subcontracts count as committed, should variations count,
+  and should "remaining" subtract commitments (budget − actual − committed) instead of budget − actual?
+- **Q4 Signed subcontract link.** May the BOQ item of a signed contract line be moved without an amendment
+  (allowed today because it moves no money)?
+- **Q5 Wage ranges.** What is the daily wage range per trade (per project or company-wide), who approves a
+  one-off rate outside it, and who approves a change of the range?
+- **Q6 Weekly digest.** Which day, to whom (Executive, Accountant, project managers), and what does it list?
+- **Q7 Quotations.** A priced quotation is deleted outright while the set is with Purchasing. Keep, or mark it
+  withdrawn with its history?
+- **Q8 Audit view.** Executive only (today), or anyone with `monitoring` View (Manager by default)?
+- **Q9 Contract dates.** Is the site handover day day 1 of the duration (built that way)? Should the project's
+  expected end follow the contract's planned completion?
+- **Q10 Contract value.** Is the assignment-order value the contract value, or do client variation orders change
+  it (no client variation record exists)?
+- **Q11 Single Executive.** An Executive's own extension, contract change, certificate or budget now waits for
+  another Executive. If the company has only one, who decides those?
 
 ## 2a. Known technical limits found in the final review (accepted for now)
 

@@ -89,7 +89,7 @@ internal sealed record DocumentView(
     public static async Task<DocumentView?> LoadAsync(
         ArchiveDbContext db, IUserDirectory users, ArchiveCaller caller, bool writesBlocked, int projectId, int documentId, CancellationToken cancellationToken)
     {
-        var row = await DocumentQueries.One(db, projectId, documentId).SingleOrDefaultAsync(cancellationToken);
+        var row = await DocumentQueries.One(db, projectId, documentId, caller.SeesIncome).SingleOrDefaultAsync(cancellationToken);
         return row is null ? null : (await FromAsync([row], users, caller, writesBlocked, cancellationToken))[0];
     }
 }

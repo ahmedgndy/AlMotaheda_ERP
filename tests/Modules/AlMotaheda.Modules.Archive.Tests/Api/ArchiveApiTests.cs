@@ -389,6 +389,20 @@ public sealed class ArchiveApiTests : IDisposable
         Assert.Empty(_storage.Files());
     }
 
+    [Fact]
+    public async Task A_payment_certificate_is_filed_only_by_someone_who_may_see_income()
+    {
+        await using var app = await StartAsync(new VisibleProject());
+
+        // The engineer may upload (projects Create) but has no income See money: client certificates are income.
+        var response = await UploadAsync(app, ("certificate-7.pdf", SampleFiles.Pdf()),
+            new Dictionary<string, string> { ["title"] = "Payment certificate 7", ["category"] = "PaymentCertificate" });
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+        Assert.DoesNotContain(app.Database.Commands, sql => sql.Contains("INSERT INTO [docs].[Document]", StringComparison.Ordinal));
+        Assert.Empty(_storage.Files());
+    }
+
     [Theory]
     [InlineData("IMG_0001.HEIC", "heic")]
     [InlineData("IMG_0002.JPG", "cameraJpeg")]
@@ -522,7 +536,7 @@ public sealed class ArchiveApiTests : IDisposable
     private Task<HttpResponseMessage> UploadAsync(TestHost app, (string Name, byte[] Bytes)? file, Dictionary<string, string>? fields = null)
     {
         var form = new MultipartFormDataContent();
-        foreach (var (name, value) in fields ?? new Dictionary<string, string> { ["title"] = "Payment certificate 7", ["category"] = "PaymentCertificate" })
+        foreach (var (name, value) in fields ?? new Dictionary<string, string> { ["title"] = "Payment certificate 7", ["category"] = "ProgressReport" })
         {
             form.Add(new StringContent(value), name);
         }
@@ -560,7 +574,7 @@ public sealed class ArchiveApiTests : IDisposable
     private static MultipartFormDataContent ValidUpload() => new()
     {
         { new StringContent("Payment certificate 7"), "title" },
-        { new StringContent("PaymentCertificate"), "category" },
+        { new StringContent("ProgressReport"), "category" },
         { new ByteArrayContent(SampleFiles.Pdf()), "file", "certificate-7.pdf" },
     };
 

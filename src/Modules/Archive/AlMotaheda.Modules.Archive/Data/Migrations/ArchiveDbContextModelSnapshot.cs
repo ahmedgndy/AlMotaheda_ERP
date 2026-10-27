@@ -174,7 +174,7 @@ namespace AlMotaheda.Modules.Archive.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_DocumentLink_EntityId", "[EntityId] > 0");
 
-                            t.HasCheckConstraint("CK_DocumentLink_EntityType", "[EntityType] IN ('Expense', 'SupplierPayment', 'DailyReport', 'ReportRequest', 'LaborSheet', 'SubContract', 'SubPayment', 'Equipment', 'EquipmentCost', 'Budget', 'CustodyEntry', 'SupplyAgreement', 'PayrollSettlement', 'ContractVariation', 'EquipmentRental')");
+                            t.HasCheckConstraint("CK_DocumentLink_EntityType", "[EntityType] IN ('Expense', 'SupplierPayment', 'DailyReport', 'ReportRequest', 'LaborSheet', 'SubContract', 'SubPayment', 'Equipment', 'EquipmentCost', 'Budget', 'CustodyEntry', 'SupplyAgreement', 'PayrollSettlement', 'ContractVariation', 'EquipmentRental', 'ClientCertificate')");
                         });
                 });
 

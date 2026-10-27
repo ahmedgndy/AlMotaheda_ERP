@@ -126,4 +126,7 @@ internal enum LinkedEntityType
 
     /// <summary>A rental agreement of a machine on the project (Fleet): the contract, quotation, invoices, return photos.</summary>
     EquipmentRental,
+
+    /// <summary>A client payment certificate (Projects): only callers with income See money see these documents.</summary>
+    ClientCertificate,
 }

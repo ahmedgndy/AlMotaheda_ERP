@@ -24,6 +24,7 @@ internal static class ProcurementProblems
     public const string InvoiceExists = "invoice_exists";
     public const string SupplierInactive = "supplier_inactive";
     public const string NotPostable = "not_postable";
+    public const string UseEquipmentCosts = "use_equipment_costs";
     public const string NotOnProject = "not_project_member";
     public const string HasReceipts = "has_receipts";
     public const string Busy = "busy";
@@ -92,6 +93,10 @@ internal static class ProcurementProblems
         Conflict(SupplierInactive, "The supplier is inactive or unknown.");
 
     public static ProblemHttpResult CannotPost(string reason) => Conflict(NotPostable, reason);
+
+    /// <summary>Fuel and equipment are bought through site equipment (Fleet), never as a purchase (decision F3).</summary>
+    public static ProblemHttpResult EquipmentSupplier() =>
+        Conflict(UseEquipmentCosts, "Fuel and equipment suppliers are recorded in site equipment, so the cost is counted once. Record it there.");
 
     /// <summary>The company policy refuses a price above its Price Control range outright.</summary>
     public static ProblemHttpResult PriceBlocked(string line, decimal unitPrice, decimal maxPrice) =>

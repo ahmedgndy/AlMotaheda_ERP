@@ -53,18 +53,27 @@ internal sealed record DocumentFilter(
 /// </summary>
 internal static class DocumentQueries
 {
-    /// <summary>The documents of a project that are not deleted. The start of every read.</summary>
-    public static IQueryable<Document> Live(ArchiveDbContext db, int projectId) =>
-        db.Documents.AsNoTracking().Where(document => document.ProjectId == projectId && document.DeletedAt == null);
+    /// <summary>
+    /// The documents of a project that are not deleted, without the client-certificate evidence unless
+    /// <paramref name="seesIncome"/> (income See money). The start of every read.
+    /// </summary>
+    public static IQueryable<Document> Live(ArchiveDbContext db, int projectId, bool seesIncome)
+    {
+        var query = db.Documents.AsNoTracking().Where(document => document.ProjectId == projectId && document.DeletedAt == null);
+        return seesIncome
+            ? query
+            : query.Where(document => document.Category != DocumentCategory.PaymentCertificate
+                                      && !document.Links.Any(link => link.EntityType == LinkedEntityType.ClientCertificate));
+    }
 
     /// <summary>The list screen, newest first. Every filter, the order and the paging run in SQL.</summary>
-    public static IQueryable<DocumentRow> Filtered(ArchiveDbContext db, int projectId, DocumentFilter filter) =>
-        Project(Matching(db, projectId, filter).OrderByDescending(document => document.UploadedAt).ThenByDescending(document => document.Id));
+    public static IQueryable<DocumentRow> Filtered(ArchiveDbContext db, int projectId, DocumentFilter filter, bool seesIncome) =>
+        Project(Matching(db, projectId, filter, seesIncome).OrderByDescending(document => document.UploadedAt).ThenByDescending(document => document.Id));
 
     /// <summary>The documents that pass the filters, unordered: what the list counts.</summary>
-    public static IQueryable<Document> Matching(ArchiveDbContext db, int projectId, DocumentFilter filter)
+    public static IQueryable<Document> Matching(ArchiveDbContext db, int projectId, DocumentFilter filter, bool seesIncome)
     {
-        var query = Live(db, projectId);
+        var query = Live(db, projectId, seesIncome);
 
         if (filter.Category is { } category)
         {
@@ -108,12 +117,12 @@ internal static class DocumentQueries
     }
 
     /// <summary>One document of the project, or none when it belongs to another project or was deleted.</summary>
-    public static IQueryable<DocumentRow> One(ArchiveDbContext db, int projectId, int documentId) =>
-        Project(Live(db, projectId).Where(document => document.Id == documentId));
+    public static IQueryable<DocumentRow> One(ArchiveDbContext db, int projectId, int documentId, bool seesIncome) =>
+        Project(Live(db, projectId, seesIncome).Where(document => document.Id == documentId));
 
     /// <summary>The stored file of one document of the project.</summary>
-    public static IQueryable<DocumentFileRow> FileOf(ArchiveDbContext db, int projectId, int documentId) =>
-        Live(db, projectId)
+    public static IQueryable<DocumentFileRow> FileOf(ArchiveDbContext db, int projectId, int documentId, bool seesIncome) =>
+        Live(db, projectId, seesIncome)
             .Where(document => document.Id == documentId)
             .Select(document => new DocumentFileRow(
                 document.Id,
@@ -126,8 +135,8 @@ internal static class DocumentQueries
                 document.UploadedAt));
 
     /// <summary>The count of each category that has documents, for the whole project whatever the filters.</summary>
-    public static IQueryable<DocumentCategoryCount> CategoryCounts(ArchiveDbContext db, int projectId) =>
-        Live(db, projectId)
+    public static IQueryable<DocumentCategoryCount> CategoryCounts(ArchiveDbContext db, int projectId, bool seesIncome) =>
+        Live(db, projectId, seesIncome)
             .GroupBy(document => document.Category)
             .Select(group => new DocumentCategoryCount(group.Key, group.Count()));
 
