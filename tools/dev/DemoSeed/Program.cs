@@ -18,7 +18,7 @@ if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || !(baseUri.IsLo
     return 1;
 }
 
-// --personas: the six-persona development data set (two projects, one account per persona role). Its accounts file must
+// --personas: the persona development data set (two projects, ten accounts). Its accounts file must
 // be outside the repository (--accounts-file), so the passwords never sit in a working tree.
 var personas = args.Contains("--personas");
 var accountsFile = Path.Combine(root, ".local", "demo-accounts.env");

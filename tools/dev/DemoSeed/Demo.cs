@@ -31,7 +31,7 @@ internal sealed partial class Demo(
 
     private string DemoPassword => accounts["DEMO_PASSWORD"];
 
-    /// <summary>The accounts this run makes: everyone, or only the six personas (<c>--personas</c>).</summary>
+    /// <summary>The accounts this run makes: everyone, or only the personas (<c>--personas</c>).</summary>
     private IReadOnlyList<Person> People => personas ? Cast.Personas : Cast.Everyone;
 
     /// <summary>Who does the HR set-up: the HR user, or the Executive when the persona set has no HR account.</summary>

@@ -4,9 +4,9 @@ using System.Text.Json.Nodes;
 namespace AlMotaheda.DemoSeed;
 
 /// <summary>
-/// The six-persona development data set (<c>seed-demo.sh --personas --accounts-file &lt;outside the repo&gt;</c>): an
+/// The persona development data set (<c>seed-demo.sh --personas --accounts-file &lt;outside the repo&gt;</c>): an
 /// Executive, a Project Manager, Project Engineer 1 on project A (Nile Tower), Project Engineer 2 on project B (Shorouk
-/// Schools), an Accountant and an Office Manager. Everything goes through the API as the person who would really do it,
+/// Schools), an Accountant and an Office Manager (plus Deputy Executive, HR, Purchasing and Driver accounts). Everything goes through the API as the person who would really do it,
 /// so every permission, four-eyes and money rule applies; every step finds what an earlier run made (idempotent).
 /// The run ends by reading the totals back and checking that they reconcile with their source records.
 /// </summary>
@@ -98,6 +98,10 @@ internal sealed partial class Demo
         "engineer2" => "Project Engineer 2",
         "accountant" => "Accountant",
         "office" => "Office Manager",
+        "deputy" => "Deputy Executive",
+        "hr" => "HR",
+        "purchasing" => "Purchasing",
+        "driver" => "Driver",
         _ => person.NameEn,
     };
 
@@ -109,6 +113,10 @@ internal sealed partial class Demo
         "engineer2" => "project B (SH-2026-02) only",
         "accountant" => "custody transfers, expense and claim reviews, settlements, worker payments",
         "office" => "head office petty cash only",
+        "deputy" => "second executive: decides what the Executive requested (four-eyes); no data of its own",
+        "hr" => "employees, HR requests, payroll input; no data of its own",
+        "purchasing" => "suppliers, quotations, purchase orders; no data of its own",
+        "driver" => "staff role: fuel and vehicle claims, HR requests; no vehicle assigned",
         _ => "",
     };
 

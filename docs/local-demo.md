@@ -113,10 +113,11 @@ Known gap: the vehicle-claim step (`Demo.Claims.cs`) still sends the fuel form t
 fuel claims (`CameraFuelClaims`); the full seed stops there until it is moved to the three-photo form. The persona set
 below already uses it.
 
-### The six-persona set (`--personas`)
+### The persona set (`--personas`)
 
-A smaller, separate data set for role testing: six accounts (Executive, Project Manager, Project Engineer 1 on project
-A, Project Engineer 2 on project B, Accountant, Office Manager) and two projects. Use its own `*_Demo` database (for
+A smaller, separate data set for role testing: ten accounts. Six carry the data (Executive, Project Manager, Project Engineer 1 on project
+A, Project Engineer 2 on project B, Accountant, Office Manager) and two projects; Deputy Executive, HR, Purchasing and a
+Driver can sign in but have no data of their own. Use its own `*_Demo` database (for
 example `AlMotahedaErp_Dev_Demo` in `.local/demo.env`), then:
 
 ```bash
