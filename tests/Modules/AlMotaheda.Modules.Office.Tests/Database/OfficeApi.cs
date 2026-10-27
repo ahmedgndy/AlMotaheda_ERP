@@ -9,7 +9,10 @@ using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
 
 namespace AlMotaheda.Modules.Office.Tests.Database;
 
-/// <summary>The people of an office test: the reviewers, two custodians (one holds the custody), and an engineer.</summary>
+/// <summary>
+/// The people of an office test: the reviewers, two custodians (one holds the custody), and an engineer; and a central
+/// price item for ordinary office supplies (per Piece, 0.01 – 5,000), so a routine test expense has a price rule.
+/// </summary>
 internal sealed record OfficeCast(
     Session Executive,
     Session Accountant,
@@ -17,7 +20,8 @@ internal sealed record OfficeCast(
     Session Custodian,
     Session OtherCustodian,
     Session Engineer,
-    int CustodyId);
+    int CustodyId,
+    int SuppliesItemId);
 
 /// <summary>The office calls, the way the app makes them.</summary>
 internal static class OfficeApi
@@ -25,10 +29,13 @@ internal static class OfficeApi
     public static string Today => DateTime.UtcNow.ToString("yyyy-MM-dd");
 
     /// <summary>A fresh database with the gating price policy and a private folder for the photos.</summary>
-    public static Task<AccessApi> StartAsync(SqlServerFixture database) =>
+    public static Task<AccessApi> StartAsync(SqlServerFixture database) => StartWithPolicyAsync(database, "ExecutiveApproval");
+
+    /// <summary>As <see cref="StartAsync"/>, under another company price policy (<c>Projects:PriceCheckPolicy</c>).</summary>
+    public static Task<AccessApi> StartWithPolicyAsync(SqlServerFixture database, string priceCheckPolicy) =>
         AccessApi.StartAsync(database, new Dictionary<string, string?>
         {
-            ["Projects:PriceCheckPolicy"] = "ExecutiveApproval",
+            ["Projects:PriceCheckPolicy"] = priceCheckPolicy,
             ["Office:Storage:RootPath"] = Path.Combine(Path.GetTempPath(), "almotaheda-office-tests", Guid.NewGuid().ToString("N")),
             ["Office:RoutineApprovalLimit"] = "5000",
         });
@@ -50,7 +57,13 @@ internal static class OfficeApi
             lowBalanceThreshold,
         });
 
-        return new OfficeCast(executive, accountant, secondAccountant, custodian, otherCustodian, engineer, custody.Id());
+        var supplies = await api.CreatedAsync(executive, "/api/price-items", new
+        {
+            nameAr = $"مستلزمات مكتبية {Guid.NewGuid():N}"[..24], nameEn = $"Office supplies {Guid.NewGuid():N}"[..24], classification = "OfficeExpenses",
+            unit = "Piece", minPrice = 0.01m, maxPrice = 5_000m, effectiveFrom = DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd"),
+        });
+
+        return new OfficeCast(executive, accountant, secondAccountant, custodian, otherCustodian, engineer, custody.Id(), supplies.GetProperty("item").Id());
     }
 
     public static async Task<JsonElement> CreatedAsync(this AccessApi api, Session session, string path, object body)
@@ -143,11 +156,33 @@ internal static class OfficeApi
         ["idempotencyKey"] = key ?? Guid.NewGuid(),
     };
 
+    /// <summary>
+    /// The form for the cast's custody. A Piece-priced line names the cast's supplies item unless another item is given
+    /// or <paramref name="withoutPriceItem"/> is set (no central rule: the Executive must review it).
+    /// </summary>
+    public static Dictionary<string, object?> ExpenseBody(
+        OfficeCast cast,
+        decimal quantity,
+        decimal unitPrice,
+        IReadOnlyList<int> attachmentIds,
+        string category = "Stationery",
+        string unit = "Piece",
+        string? vendor = null,
+        string? invoiceNo = null,
+        int? priceItemId = null,
+        string? priceJustification = null,
+        int? spendRequestId = null,
+        decimal? tax = null,
+        Guid? key = null,
+        bool withoutPriceItem = false) =>
+        ExpenseBody(cast.CustodyId, quantity, unitPrice, attachmentIds, category, unit, vendor, invoiceNo,
+            withoutPriceItem ? null : priceItemId ?? (unit == "Piece" ? cast.SuppliesItemId : null), priceJustification, spendRequestId, tax, key);
+
     /// <summary>Records a routine expense with one new receipt photo.</summary>
     public static async Task<JsonElement> ExpenseAsync(this AccessApi api, OfficeCast cast, decimal quantity, decimal unitPrice, string? vendor = null, string? invoiceNo = null)
     {
         var receipt = await api.PhotoAsync(cast.Custodian);
-        return await api.CreatedAsync(cast.Custodian, "/api/office/expenses", ExpenseBody(cast.CustodyId, quantity, unitPrice, [receipt], vendor: vendor, invoiceNo: invoiceNo));
+        return await api.CreatedAsync(cast.Custodian, "/api/office/expenses", ExpenseBody(cast, quantity, unitPrice, [receipt], vendor: vendor, invoiceNo: invoiceNo));
     }
 
     public static async Task<HttpResponseMessage> DecideExpenseAsync(this AccessApi api, Session session, int expenseId, string action, string? note = "Checked")
