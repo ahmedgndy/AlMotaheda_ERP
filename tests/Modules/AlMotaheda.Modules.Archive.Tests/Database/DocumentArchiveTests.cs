@@ -59,7 +59,7 @@ public sealed class DocumentArchiveTests(SqlServerFixture database)
             [sitePhoto.GetProperty("id").GetInt32(), certificate.GetProperty("id").GetInt32()],
             list.GetProperty("items").EnumerateArray().Select(item => item.GetProperty("id").GetInt32()));
         Assert.Equal(
-            ["PaymentCertificate:1", "SitePhoto:1"],
+            ["SitePhoto:1", "ProgressReport:1"],
             list.GetProperty("categoryCounts").EnumerateArray().Select(count => $"{count.GetProperty("category").GetString()}:{count.GetProperty("count").GetInt32()}"));
         Assert.True(list.GetProperty("items")[0].GetProperty("abilities").GetProperty("edit").GetBoolean());
 

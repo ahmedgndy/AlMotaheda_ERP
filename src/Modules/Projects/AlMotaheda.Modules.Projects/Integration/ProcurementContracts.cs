@@ -68,9 +68,19 @@ internal sealed class InvoicePostingContract(
             throw new InvoiceNotPostableException("The project is busy. Try again in a moment.");
         }
 
-        if (!await joined.Suppliers.AnyAsync(supplier => supplier.Id == invoice.SupplierId, cancellationToken))
+        var supplierKind = await joined.Suppliers
+            .Where(supplier => supplier.Id == invoice.SupplierId)
+            .Select(supplier => (SupplierKind?)supplier.Kind)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (supplierKind is null)
         {
             throw new InvoiceNotPostableException("The supplier was not found.");
+        }
+
+        // Decision F3: fuel and equipment costs live in site equipment (Fleet); posting them here too counts them twice.
+        if (Features.Expenses.ExpenseRules.IsEquipmentSupplier(supplierKind.Value))
+        {
+            throw new InvoiceNotPostableException("Fuel and equipment suppliers are recorded in site equipment, so the cost is counted once.");
         }
 
         var catalogIds = invoice.Lines.Where(line => line.CatalogItemId is not null).Select(line => line.CatalogItemId!.Value).Distinct().ToList();

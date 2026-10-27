@@ -26,7 +26,7 @@ public sealed class DocumentQueryTests
             LinkedEntityType.Expense,
             EntityId: 12);
 
-        var sql = DocumentQueries.Filtered(db, 1, filter).ToQueryString();
+        var sql = DocumentQueries.Filtered(db, 1, filter, seesIncome: true).ToQueryString();
 
         Assert.Contains("FROM [docs].[Document]", sql);
         Assert.Contains("[ProjectId] = @", sql);
@@ -48,7 +48,7 @@ public sealed class DocumentQueryTests
         using var db = CreateContext();
         var filter = new DocumentFilter(null, null, "x' OR 1=1--", null, null, null, null, null);
 
-        var sql = DocumentQueries.Filtered(db, 1, filter).ToQueryString();
+        var sql = DocumentQueries.Filtered(db, 1, filter, seesIncome: true).ToQueryString();
 
         Assert.Contains("[Title] LIKE @", sql);
         Assert.Contains("[Description] LIKE @", sql);
@@ -62,7 +62,7 @@ public sealed class DocumentQueryTests
         using var db = CreateContext();
         var filter = new DocumentFilter(DocumentCategory.SitePhoto, null, null, null, null, null, null, null);
 
-        var sql = DocumentQueries.Matching(db, 1, filter).Select(document => document.Id).ToQueryString();
+        var sql = DocumentQueries.Matching(db, 1, filter, seesIncome: true).Select(document => document.Id).ToQueryString();
 
         Assert.Contains("[ProjectId] = @", sql);
         Assert.Contains("[DeletedAt] IS NULL", sql);
@@ -74,8 +74,8 @@ public sealed class DocumentQueryTests
     {
         using var db = CreateContext();
 
-        var one = DocumentQueries.One(db, 1, 2).ToQueryString();
-        var file = DocumentQueries.FileOf(db, 1, 2).ToQueryString();
+        var one = DocumentQueries.One(db, 1, 2, seesIncome: true).ToQueryString();
+        var file = DocumentQueries.FileOf(db, 1, 2, seesIncome: true).ToQueryString();
 
         foreach (var sql in new[] { one, file })
         {
@@ -89,11 +89,35 @@ public sealed class DocumentQueryTests
     }
 
     [Fact]
+    public void Without_income_see_money_certificate_documents_are_left_out_in_sql_on_every_read()
+    {
+        using var db = CreateContext();
+        var filter = new DocumentFilter(null, null, null, null, null, null, null, null);
+
+        var reads = new[]
+        {
+            DocumentQueries.Filtered(db, 1, filter, seesIncome: false).ToQueryString(),
+            DocumentQueries.Matching(db, 1, filter, seesIncome: false).Select(document => document.Id).ToQueryString(),
+            DocumentQueries.One(db, 1, 2, seesIncome: false).ToQueryString(),
+            DocumentQueries.FileOf(db, 1, 2, seesIncome: false).ToQueryString(),
+            DocumentQueries.CategoryCounts(db, 1, seesIncome: false).ToQueryString(),
+        };
+
+        foreach (var sql in reads)
+        {
+            Assert.Contains("PaymentCertificate", sql);
+            Assert.Contains("ClientCertificate", sql);
+        }
+
+        Assert.DoesNotContain("PaymentCertificate", DocumentQueries.FileOf(db, 1, 2, seesIncome: true).ToQueryString());
+    }
+
+    [Fact]
     public void Category_counts_are_grouped_in_sql_for_the_whole_project()
     {
         using var db = CreateContext();
 
-        var sql = DocumentQueries.CategoryCounts(db, 1).ToQueryString();
+        var sql = DocumentQueries.CategoryCounts(db, 1, seesIncome: true).ToQueryString();
 
         Assert.Contains("GROUP BY [d].[Category]", sql);
         Assert.Contains("COUNT(*)", sql);

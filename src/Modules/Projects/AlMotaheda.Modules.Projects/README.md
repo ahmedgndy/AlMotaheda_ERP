@@ -59,6 +59,17 @@ gets nothing on project B.
 | `GET /api/projects/memberships?userId=` | projects View; yourself, or accounts View |
 | `GET /api/projects/assignable-users?responsibility=` | Executive |
 
+The client contract (`Features/Contract`, `docs/project-workspace/18-module-audit.md`):
+
+| Endpoint | Who may call |
+|---|---|
+| `GET /api/projects/{id}/contract`, `…/contract/change-requests`, `…/extensions` | projects View (in scope); the value only with income See money |
+| `PUT /api/projects/{id}/contract` | Executive (checked in the database) or income Edit |
+| `POST …/contract/change-requests`, `POST …/extensions` | projects Edit, income Create or the above |
+| `POST …/contract-change-requests/{rid}/approve\|reject`, `POST …/extensions/{eid}/approve\|reject` | Executive, never the requester |
+| `GET/POST …/client-certificates`, `GET/PUT …/client-certificates/{cid}` | income View + See money; writing needs income Create |
+| `POST …/client-certificates/{cid}/approve\|return\|reject` | income Approve + See money, never the recorder |
+
 `GET /api/projects` parameters: `search` (code, names, client), `status` (repeat for several), `assignedTo=me`,
 `sort` (`code`, `name`, `startDate` newest first, `endDate`, `status`), `page`, `pageSize` (at most 100).
 The response includes `countsByStatus` for the counters.

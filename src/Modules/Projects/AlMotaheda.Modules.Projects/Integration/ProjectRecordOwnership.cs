@@ -16,6 +16,7 @@ internal sealed class ProjectRecordOwnership(ProjectsDbContext db) : IProjectRec
         ProjectRecordKinds.Budget,
         ProjectRecordKinds.CustodyEntry,
         ProjectRecordKinds.SupplyAgreement,
+        ProjectRecordKinds.ClientCertificate,
     ];
 
     public async Task<IReadOnlySet<int>> FindOnProjectAsync(
@@ -45,6 +46,8 @@ internal sealed class ProjectRecordOwnership(ProjectsDbContext db) : IProjectRec
         ProjectRecordKinds.CustodyEntry => db.CustodyEntries.AsNoTracking()
             .Where(record => record.ProjectId == projectId && ids.Contains(record.Id)).Select(record => record.Id),
         ProjectRecordKinds.SupplyAgreement => db.SupplyAgreements.AsNoTracking()
+            .Where(record => record.ProjectId == projectId && ids.Contains(record.Id)).Select(record => record.Id),
+        ProjectRecordKinds.ClientCertificate => db.ClientCertificates.AsNoTracking()
             .Where(record => record.ProjectId == projectId && ids.Contains(record.Id)).Select(record => record.Id),
         _ => null,
     };

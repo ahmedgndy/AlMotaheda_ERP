@@ -241,6 +241,11 @@ internal static class QuotationEndpoints
             return ProcurementProblems.InactiveSupplier();
         }
 
+        if (supplier.CostsInSiteEquipment)
+        {
+            return ProcurementProblems.EquipmentSupplier();
+        }
+
         var prLines = await db.RequisitionLines.AsNoTracking().Where(line => line.RequisitionId == set.RequisitionId).ToDictionaryAsync(line => line.Id, cancellationToken);
         if (lines.Any(line => !prLines.ContainsKey(line.RequisitionLineId!.Value)))
         {

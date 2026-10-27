@@ -178,6 +178,12 @@ internal static class UploadDocument
                 return ArchiveProblems.Validation(errors);
             }
 
+            if (!caller.MayHold(fields!.Category, link is { } certificateLink ? [certificateLink.Type] : []))
+            {
+                log.ActionRefused(caller.UserId, nameof(UploadDocument), "certificate document without income See money");
+                return ApiProblem.ForbiddenResult("Only someone who may see income files payment certificates.");
+            }
+
             // The linked record must be on this project: the owning module says so, not the client.
             if (link is { } wanted
                 && !(await RecordOwnership.FindAsync(owners, projectId, wanted.Type.ToString(), [wanted.Id], cancellationToken)).Contains(wanted.Id))

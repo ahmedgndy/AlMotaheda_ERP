@@ -113,6 +113,24 @@ public sealed class BudgetWorkflowTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task An_executive_never_approves_a_budget_they_drafted()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-BUD-OWN");
+        var budgets = $"/api/projects/{cast.ProjectId}/budgets";
+
+        var own = await ExpectAsync(await api.PostAsync(cast.Executive, budgets, new
+        {
+            title = "Drafted by the Executive",
+            lines = new object[] { new { costGroup = "Labor", description = "Crew", amount = 10_000m } },
+        }), HttpStatusCode.Created);
+        var approve = await api.PostAsync(cast.Executive, $"{budgets}/{own.Id()}/approve", new { rowVersion = own.RowVersion() });
+
+        Assert.Equal(HttpStatusCode.Conflict, approve.StatusCode);
+        Assert.Equal("own_record", await CodeOf(approve));
+    }
+
+    [DatabaseFact]
     public async Task A_budget_with_no_lines_cannot_be_approved()
     {
         await using var api = await ProjectsApi.StartAsync(database);

@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -64,6 +64,14 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_PriceRange_Kind] CHECK ([Kind] IN ('Range', 'Fixed', 'LumpSum'))")]
     [InlineData("CONSTRAINT [CK_PriceRange_Reference] CHECK ([ReferencePrice] IS NULL OR ([ReferencePrice] >= [MinPrice] AND [ReferencePrice] <= [MaxPrice]))")]
     [InlineData("CONSTRAINT [FK_PriceItem_PriceCategory_CategoryId] FOREIGN KEY ([CategoryId]) REFERENCES [projects].[PriceCategory] ([Id])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_ClientCertificate_Number] ON [projects].[ClientCertificate] ([ProjectId], [Number])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_ClientCertificate_IdempotencyKey] ON [projects].[ClientCertificate] ([SubmittedBy], [IdempotencyKey]) WHERE [IdempotencyKey] IS NOT NULL")]
+    [InlineData("CONSTRAINT [CK_ClientCertificate_Amount] CHECK ([Amount] > 0)")]
+    [InlineData("CONSTRAINT [CK_ClientCertificate_Status] CHECK ([Status] IN ('Submitted', 'Approved', 'Returned', 'Rejected'))")]
+    [InlineData("CREATE UNIQUE INDEX [UX_ProjectExtension_OneOpen] ON [projects].[ProjectExtension] ([ProjectId]) WHERE [Status] = 'Requested'")]
+    [InlineData("CREATE UNIQUE INDEX [UX_ContractChangeRequest_OneOpen] ON [projects].[ContractChangeRequest] ([ProjectId]) WHERE [Status] = 'Requested'")]
+    [InlineData("CONSTRAINT [CK_ProjectContract_Value] CHECK ([AwardOrderValue] IS NULL OR [AwardOrderValue] > 0)")]
+    [InlineData("CONSTRAINT [FK_ProjectContract_Project_ProjectId] FOREIGN KEY ([ProjectId]) REFERENCES [projects].[Project] ([Id])")]
     public void Script_contains_the_approved_constraints_and_indexes(string expected)
     {
         using var db = CreateContext();

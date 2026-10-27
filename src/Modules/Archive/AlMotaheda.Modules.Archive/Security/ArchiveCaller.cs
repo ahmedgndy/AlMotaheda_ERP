@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.Modules.Archive.Data;
 
 namespace AlMotaheda.Modules.Archive.Security;
 
@@ -33,6 +34,20 @@ internal sealed class ArchiveCaller
     /// may upload. Someone whose upload permission was taken away can no longer change what they uploaded.
     /// </summary>
     public bool CanChange(int uploadedBy) => Can(PermissionAction.Edit) || (uploadedBy == UserId && CanUpload);
+
+    /// <summary>
+    /// Client payment certificates are income: their documents (category <see cref="DocumentCategory.PaymentCertificate"/>
+    /// or linked to a <see cref="LinkedEntityType.ClientCertificate"/>) are seen only with income See money, like the
+    /// certificates themselves. Everyone else gets 404 for them, exactly as for a document that doesn't exist.
+    /// </summary>
+    public bool SeesIncome => _principal.HasPermission(IncomeModule, PermissionAction.SeeMoney);
+
+    /// <summary>The permission module that guards client income.</summary>
+    public const string IncomeModule = "income";
+
+    /// <summary>False when the caller would create or keep a certificate document they may not see.</summary>
+    public bool MayHold(DocumentCategory category, IEnumerable<LinkedEntityType> links) =>
+        SeesIncome || (category != DocumentCategory.PaymentCertificate && !links.Contains(LinkedEntityType.ClientCertificate));
 
     /// <summary>The caller, or <c>null</c> for a token without a user id (never issued by Access).</summary>
     public static ArchiveCaller? From(ClaimsPrincipal principal) =>

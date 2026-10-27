@@ -27,4 +27,8 @@ public interface ISupplierDirectory
     Task<IReadOnlyDictionary<int, SupplierRef>> FindAsync(IReadOnlyCollection<int> supplierIds, CancellationToken cancellationToken);
 }
 
-public sealed record SupplierRef(int Id, string NameAr, string NameEn, bool IsActive);
+/// <param name="CostsInSiteEquipment">
+/// A Fuel or Equipment supplier: its costs are recorded only in site equipment (Fleet), so no other module may turn
+/// a purchase from it into project cost (decision F3: the same cost in two modules would be counted twice).
+/// </param>
+public sealed record SupplierRef(int Id, string NameAr, string NameEn, bool IsActive, bool CostsInSiteEquipment = false);

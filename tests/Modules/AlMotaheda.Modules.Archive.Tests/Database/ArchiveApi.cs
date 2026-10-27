@@ -79,7 +79,7 @@ internal sealed class ArchiveApi : IAsyncDisposable
         Session session, int projectId, string fileName, byte[] bytes, Dictionary<string, string>? fields = null, string? idempotencyKey = null)
     {
         var form = new MultipartFormDataContent();
-        foreach (var (name, value) in fields ?? new Dictionary<string, string> { ["title"] = "Payment certificate 7", ["category"] = "PaymentCertificate" })
+        foreach (var (name, value) in fields ?? new Dictionary<string, string> { ["title"] = "Payment certificate 7", ["category"] = "ProgressReport" })
         {
             form.Add(new StringContent(value), name);
         }

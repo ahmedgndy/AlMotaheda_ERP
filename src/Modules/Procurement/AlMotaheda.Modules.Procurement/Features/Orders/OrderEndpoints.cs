@@ -209,6 +209,11 @@ internal static class CreateOrder
             return ProcurementProblems.InactiveSupplier();
         }
 
+        if (supplier.CostsInSiteEquipment)
+        {
+            return ProcurementProblems.EquipmentSupplier();
+        }
+
         var prLines = requisition.Lines.ToDictionary(line => line.Id);
         var ordered = await ChainQuantities.OrderedAsync(db, prLines.Keys.ToList(), cancellationToken);
         var order = new PurchaseOrder

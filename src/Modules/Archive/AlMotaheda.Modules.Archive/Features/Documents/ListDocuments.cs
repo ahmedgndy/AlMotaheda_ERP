@@ -114,14 +114,14 @@ internal static class ListDocuments
             entityTypeFilter,
             entityId);
 
-        var totalCount = await DocumentQueries.Matching(db, projectId, filter).CountAsync(cancellationToken);
-        var rows = await DocumentQueries.Filtered(db, projectId, filter)
+        var totalCount = await DocumentQueries.Matching(db, projectId, filter, caller.SeesIncome).CountAsync(cancellationToken);
+        var rows = await DocumentQueries.Filtered(db, projectId, filter, caller.SeesIncome)
             .Skip((page - 1) * pageSize)
             .Take(pageSize)
             .ToListAsync(cancellationToken);
         var items = await DocumentView.FromAsync(rows, users, caller, project.WritesBlocked, cancellationToken);
 
-        var counts = await DocumentQueries.CategoryCounts(db, projectId).ToListAsync(cancellationToken);
+        var counts = await DocumentQueries.CategoryCounts(db, projectId, caller.SeesIncome).ToListAsync(cancellationToken);
         var categoryCounts = counts
             .OrderBy(count => count.Category)
             .Select(count => new DocumentCategoryCountView(count.Category.ToString(), count.Count))
