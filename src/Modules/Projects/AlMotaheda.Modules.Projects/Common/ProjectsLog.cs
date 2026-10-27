@@ -29,6 +29,9 @@ internal sealed partial class ProjectsLog(ILogger<ProjectsLog> logger)
     [LoggerMessage(EventId = 2103, Level = LogLevel.Information, Message = "User {ActorId} ended membership {MemberId} of user {UserId} on project {ProjectId} ({Responsibility})")]
     public partial void MemberEnded(int actorId, int projectId, int memberId, int userId, string responsibility);
 
+    [LoggerMessage(EventId = 2104, Level = LogLevel.Information, Message = "User {ActorId} set the module scope of membership {MemberId} of user {UserId} on project {ProjectId}: limited {Limited}, {Before} -> {After}")]
+    public partial void MemberScopeChanged(int actorId, int projectId, int memberId, int userId, bool limited, string before, string after);
+
     [LoggerMessage(EventId = 2301, Level = LogLevel.Warning, Message = "User {ActorId} was refused {Action}: {Reason}")]
     public partial void ActionRefused(int? actorId, string action, string reason);
 }

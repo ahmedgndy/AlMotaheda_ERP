@@ -20,8 +20,9 @@ internal static class CustodySpendCheck
     /// Under Warn: only says whether the record overdraws the custody. On resubmit, the record's own earlier amount
     /// is left out of the balance (<paramref name="existingExpenseId"/>).
     /// </summary>
+    /// <param name="showBalance">Whether a refusal may say what the custody holds (the holder has custody View).</param>
     public static async Task<CustodySpend> CheckAsync(
-        ProjectsDbContext db, int projectId, int holderUserId, decimal amount, int? existingExpenseId, bool block, CancellationToken cancellationToken)
+        ProjectsDbContext db, int projectId, int holderUserId, decimal amount, int? existingExpenseId, bool block, bool showBalance, CancellationToken cancellationToken)
     {
         IDbContextTransaction? transaction = null;
         if (block)
@@ -47,7 +48,7 @@ internal static class CustodySpendCheck
         if (transaction is not null)
         {
             await transaction.DisposeAsync();
-            return new CustodySpend(null, CustodyProblems.NotEnough(balance, amount), true);
+            return new CustodySpend(null, CustodyProblems.NotEnough(balance, amount, showBalance), true);
         }
 
         return new CustodySpend(null, null, true);

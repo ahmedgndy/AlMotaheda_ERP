@@ -158,7 +158,8 @@ internal static class CreateExpense
 
         // Paid from the recorder's custody: checked against what the custody holds (policy Block refuses, Warn saves).
         var custody = fields!.Channel == PaymentChannel.Custody
-            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, null, options.Value.BlocksCustodyOverdraft, cancellationToken)
+            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, null, options.Value.BlocksCustodyOverdraft,
+                caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View), cancellationToken)
             : CustodySpend.None;
         if (custody.Problem is not null)
         {

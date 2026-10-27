@@ -9,22 +9,8 @@ namespace AlMotaheda.Modules.Workforce.Security;
 /// </summary>
 internal static class ProjectVisibility
 {
-    /// <summary>
-    /// The ids among <paramref name="projectIds"/> that the caller may see. The Projects contract answers one project
-    /// at a time, so this asks once per distinct id. A worker works on few projects, so this is a handful of calls.
-    /// </summary>
-    public static async Task<IReadOnlySet<int>> AmongAsync(
-        IProjectAccess access, ClaimsPrincipal caller, IEnumerable<int> projectIds, CancellationToken cancellationToken)
-    {
-        var visible = new HashSet<int>();
-        foreach (var projectId in projectIds.Distinct())
-        {
-            if (await access.FindVisibleAsync(caller, projectId, cancellationToken) is not null)
-            {
-                visible.Add(projectId);
-            }
-        }
-
-        return visible;
-    }
+    /// <summary>The ids among <paramref name="projectIds"/> that the caller may see: one query for all of them.</summary>
+    public static Task<IReadOnlySet<int>> AmongAsync(
+        IProjectAccess access, ClaimsPrincipal caller, IEnumerable<int> projectIds, CancellationToken cancellationToken) =>
+        access.VisibleAmongAsync(caller, projectIds.Distinct().ToList(), cancellationToken);
 }

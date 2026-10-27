@@ -1,5 +1,6 @@
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.Modules.Projects.Data;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Projects.Security;
@@ -8,16 +9,57 @@ namespace AlMotaheda.Modules.Projects.Security;
 /// The one place that decides which projects a caller may see and what they may do on one. Every slice uses it,
 /// so the rules can't drift apart. Other modules will reach it through a contract when they need it.
 /// </summary>
-internal sealed class ProjectAccess(ProjectsDbContext db)
+internal sealed class ProjectAccess(ProjectsDbContext db, IHttpContextAccessor httpContextAccessor)
 {
     /// <summary>
     /// The projects the caller may see, as a query, so the filter runs in SQL: every project for company-wide
-    /// roles, otherwise projects with an active membership of the caller.
+    /// roles, otherwise projects with an active membership of the caller. A membership limited to some modules
+    /// (<see cref="ProjectMember.ModulesLimited"/>) counts only when it allows what the endpoint being called asks for
+    /// (its <c>RequirePermission</c> metadata), so every module's project check narrows the same way.
     /// </summary>
     public IQueryable<Project> VisibleProjects(ProjectCaller caller) =>
-        caller.SeesAllProjects
-            ? db.Projects
-            : db.Projects.Where(project => project.Members.Any(member => member.UserId == caller.UserId && member.EndDate == null));
+        VisibleProjects(caller, EndpointPermissions.Of(httpContextAccessor.HttpContext));
+
+    /// <summary>
+    /// <see cref="VisibleProjects(ProjectCaller)"/> for the given endpoint permissions. Deny by default: with no
+    /// permission to compare (a role-only endpoint, a report with its own check), a limited membership doesn't count.
+    /// </summary>
+    public IQueryable<Project> VisibleProjects(ProjectCaller caller, EndpointPermissions needs)
+    {
+        if (caller.SeesAllProjects)
+        {
+            return db.Projects;
+        }
+
+        var memberships = db.ProjectMembers.Where(member => member.UserId == caller.UserId && member.EndDate == null);
+
+        // The project list and header (ShowsProjectIdentity): a limited member still sees which projects they are on.
+        if (needs.ShowsProjectIdentity)
+        {
+            return db.Projects.Where(project => memberships.Any(member => member.ProjectId == project.Id));
+        }
+
+        if (needs.IsEmpty)
+        {
+            memberships = memberships.Where(member => !member.ModulesLimited);
+        }
+        else
+        {
+            foreach (var requirement in needs.All)
+            {
+                var key = EndpointPermissions.Key(requirement.Module, requirement.Action);
+                memberships = memberships.Where(member => !member.ModulesLimited || member.Scopes.Any(scope => scope.Permission == key));
+            }
+
+            foreach (var alternatives in needs.AnyOf)
+            {
+                var keys = alternatives.Select(requirement => EndpointPermissions.Key(requirement.Module, requirement.Action)).ToArray();
+                memberships = memberships.Where(member => !member.ModulesLimited || member.Scopes.Any(scope => keys.Contains(scope.Permission)));
+            }
+        }
+
+        return db.Projects.Where(project => memberships.Any(member => member.ProjectId == project.Id));
+    }
 
     /// <summary>The caller's active responsibility on the project, or <c>null</c> when they aren't on it.</summary>
     public Task<MemberResponsibility?> ResponsibilityAsync(int userId, int projectId, CancellationToken cancellationToken) =>

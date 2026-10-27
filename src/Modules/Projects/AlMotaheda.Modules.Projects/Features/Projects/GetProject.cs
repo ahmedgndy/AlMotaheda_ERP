@@ -20,6 +20,7 @@ internal static class GetProject
     public static void Map(IEndpointRouteBuilder projects) =>
         projects.MapGet("/{projectId:int}", HandleAsync)
             .RequirePermission(ProjectPermissions.Module, PermissionAction.View)
+            .ShowsProjectIdentity()
             .WithName("GetProject")
             .WithSummary("Get one project you may see");
 

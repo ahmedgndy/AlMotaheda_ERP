@@ -39,9 +39,12 @@ public static class PermissionAuthorization
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(module);
 
+        // The requirement is also kept as endpoint metadata, so project scope can narrow by the same module and action
+        // (EndpointPermissions): a membership limited to some modules opens a project only for those modules.
         return builder.RequireAuthorization(SignedInPolicy()
             .AddRequirements(new PermissionRequirement(module, action))
-            .Build());
+            .Build())
+            .WithMetadata(new PermissionRequirement(module, action));
     }
 
     /// <summary>
@@ -58,8 +61,17 @@ public static class PermissionAuthorization
 
         return builder.RequireAuthorization(SignedInPolicy()
             .RequireAssertion(context => alternatives.Any(alternative => context.User.HasPermission(alternative.Module, alternative.Action)))
-            .Build());
+            .Build())
+            .WithMetadata(new AnyPermissionRequirement(alternatives.Select(alternative => new PermissionRequirement(alternative.Module, alternative.Action)).ToArray()));
     }
+
+    /// <summary>
+    /// Marks an endpoint that only names projects (the project list, a project's header, a user's memberships): a
+    /// member whose membership is limited to some modules still sees the project itself there, and nothing more.
+    /// </summary>
+    public static TBuilder ShowsProjectIdentity<TBuilder>(this TBuilder builder)
+        where TBuilder : IEndpointConventionBuilder =>
+        builder.WithMetadata(ProjectIdentityMetadata.Instance);
 
     /// <summary>
     /// Only users whose token carries the role <paramref name="roleCode"/> may call the endpoint. This is the fast
@@ -104,6 +116,48 @@ public static class PermissionAuthorization
 
 /// <summary>The caller's token must grant one action on one module.</summary>
 public sealed record PermissionRequirement(string Module, PermissionAction Action) : IAuthorizationRequirement;
+
+/// <summary>Endpoint metadata of <see cref="PermissionAuthorization.RequireAnyPermission{TBuilder}"/>: one of these suffices.</summary>
+public sealed record AnyPermissionRequirement(IReadOnlyList<PermissionRequirement> Alternatives);
+
+/// <summary>Endpoint metadata of <see cref="PermissionAuthorization.ShowsProjectIdentity{TBuilder}"/>.</summary>
+public sealed class ProjectIdentityMetadata
+{
+    public static readonly ProjectIdentityMetadata Instance = new();
+}
+
+/// <summary>
+/// What the endpoint being called asks for, read from its metadata: every <see cref="PermissionRequirement"/> must
+/// hold, and one of each <see cref="AnyPermissionRequirement"/>. The project scope uses it to decide which modules a
+/// limited membership must allow (see the Projects module's <c>ProjectAccess</c>).
+/// </summary>
+public sealed record EndpointPermissions(
+    IReadOnlyList<PermissionRequirement> All,
+    IReadOnlyList<IReadOnlyList<PermissionRequirement>> AnyOf,
+    bool ShowsProjectIdentity)
+{
+    /// <summary>No endpoint, or an endpoint without a permission (a background job, a role-only endpoint).</summary>
+    public static EndpointPermissions None { get; } = new([], [], false);
+
+    public bool IsEmpty => All.Count == 0 && AnyOf.Count == 0;
+
+    public static EndpointPermissions Of(HttpContext? httpContext)
+    {
+        var metadata = httpContext?.GetEndpoint()?.Metadata;
+        if (metadata is null)
+        {
+            return None;
+        }
+
+        return new EndpointPermissions(
+            metadata.GetOrderedMetadata<PermissionRequirement>().Distinct().ToList(),
+            metadata.GetOrderedMetadata<AnyPermissionRequirement>().Select(any => any.Alternatives).ToList(),
+            metadata.GetMetadata<ProjectIdentityMetadata>() is not null);
+    }
+
+    /// <summary>The key a limited membership stores for one module and action, for example <c>workers:V</c>.</summary>
+    public static string Key(string module, PermissionAction action) => module + ":" + PermissionActions.ToLetter(action);
+}
 
 /// <summary>The caller must not have a pending forced password change, unless the endpoint allows it.</summary>
 public sealed class CompletedPasswordChangeRequirement : IAuthorizationRequirement;

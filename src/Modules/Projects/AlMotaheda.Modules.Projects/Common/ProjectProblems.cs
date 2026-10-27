@@ -46,6 +46,13 @@ internal static class ProjectProblems
     public static ProblemHttpResult AlreadyOnProject() =>
         ApiProblem.Create(StatusCodes.Status409Conflict, AlreadyMember, "This person is already on the project.");
 
+    /// <summary>The project manager's rules assume the whole project, so their membership can't be limited.</summary>
+    public static ProblemHttpResult ManagerScopeFixed() =>
+        ApiProblem.Create(
+            StatusCodes.Status409Conflict,
+            ManagerRequired,
+            "The project manager's membership covers the whole project and can't be limited to some modules.");
+
     public static ProblemHttpResult ManagerCannotBeEnded() =>
         ApiProblem.Create(
             StatusCodes.Status409Conflict,

@@ -104,4 +104,38 @@ public sealed class EffectivePermissionsTests
         Assert.False(user.HasPermission("project", PermissionAction.View));
         Assert.False(new ClaimsPrincipal(new ClaimsIdentity(identity.Claims)).HasPermission("projects", PermissionAction.View));
     }
+
+    [Fact]
+    public void Every_action_is_explained_with_the_rule_that_decided_it()
+    {
+        (string, PermissionAction, bool)[] overrides =
+        [
+            ("projects", PermissionAction.View, true), ("projects", PermissionAction.Create, false),
+            ("projects", PermissionAction.Approve, true),
+        ];
+
+        var explained = EffectivePermissions.Combine(ManagerLikeRole, overrides, ignoreOverrides: false).Explain();
+        string Reason(string module, PermissionAction action) => explained.Single(row => row.Module == module && row.Action == action.ToString()).Reason;
+
+        Assert.Equal(19 * 5, explained.Count);
+        Assert.Equal(PermissionReasons.UserGrant, Reason("projects", PermissionAction.View));
+        Assert.Equal(PermissionReasons.UserDenyOfRole, Reason("projects", PermissionAction.Create));
+        // An override row missing for an action the role grants still denies it: the override decides the whole module.
+        Assert.Equal(PermissionReasons.UserDenyOfRole, Reason("projects", PermissionAction.Edit));
+        Assert.Equal(PermissionReasons.UserGrantAboveRole, Reason("projects", PermissionAction.Approve));
+        Assert.Equal(PermissionReasons.Role, Reason("reports", PermissionAction.View));
+        Assert.Equal(PermissionReasons.NotGranted, Reason("finance", PermissionAction.View));
+        Assert.All(explained, row => Assert.Equal(row.Granted, row.Reason is PermissionReasons.Role or PermissionReasons.UserGrant
+            or PermissionReasons.UserGrantAboveRole or PermissionReasons.Executive));
+    }
+
+    [Fact]
+    public void An_executive_is_explained_by_the_role_and_overrides_are_ignored()
+    {
+        var explained = EffectivePermissions.Combine(ManagerLikeRole, [("projects", PermissionAction.View, false)], ignoreOverrides: true).Explain();
+
+        var view = explained.Single(row => row.Module == "projects" && row.Action == "View");
+        Assert.True(view.Granted);
+        Assert.Equal(PermissionReasons.Executive, view.Reason);
+    }
 }

@@ -2482,6 +2482,9 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.Property<int?>("EndedBy")
                         .HasColumnType("int");
 
+                    b.Property<bool>("ModulesLimited")
+                        .HasColumnType("bit");
+
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
 
@@ -2497,6 +2500,12 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .ValueGeneratedOnAddOrUpdate()
                         .HasColumnType("rowversion");
 
+                    b.Property<DateTime?>("ScopeChangedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ScopeChangedBy")
+                        .HasColumnType("int");
+
                     b.Property<DateOnly>("StartDate")
                         .HasColumnType("date");
 
@@ -2510,7 +2519,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.HasIndex(new[] { "UserId" }, "IX_ProjectMember_UserId_Active")
                         .HasFilter("[EndDate] IS NULL");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "UserId" }, "IX_ProjectMember_UserId_Active"), new[] { "ProjectId", "Responsibility" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "UserId" }, "IX_ProjectMember_UserId_Active"), new[] { "ProjectId", "Responsibility", "ModulesLimited" });
 
                     b.HasIndex(new[] { "ProjectId" }, "UX_ProjectMember_ActiveManager")
                         .IsUnique()
@@ -2527,6 +2536,40 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_ProjectMember_Ending", "([EndDate] IS NULL AND [EndedAt] IS NULL AND [EndedBy] IS NULL AND [EndReason] IS NULL) OR ([EndDate] IS NOT NULL AND [EndedAt] IS NOT NULL AND [EndedBy] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ProjectMember_Responsibility", "[Responsibility] IN ('ProjectManager', 'SiteEngineer', 'TeamMember')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectMemberScope", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("CreatedBy")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MemberId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Permission")
+                        .IsRequired()
+                        .HasMaxLength(40)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(40)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "MemberId", "Permission" }, "UX_ProjectMemberScope_Member_Permission")
+                        .IsUnique();
+
+                    b.ToTable("ProjectMemberScope", "projects", t =>
+                        {
+                            t.HasCheckConstraint("CK_ProjectMemberScope_Permission", "[Permission] LIKE '%_:[VCEAF]'");
                         });
                 });
 
@@ -3373,6 +3416,15 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectMemberScope", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.ProjectMember", null)
+                        .WithMany("Scopes")
+                        .HasForeignKey("MemberId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ReportRequest", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Projects.Data.Project", "Project")
@@ -3483,6 +3535,11 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectExpense", b =>
                 {
                     b.Navigation("Adjustments");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.ProjectMember", b =>
+                {
+                    b.Navigation("Scopes");
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.SupplierPayment", b =>

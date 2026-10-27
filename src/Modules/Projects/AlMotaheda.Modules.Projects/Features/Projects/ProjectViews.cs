@@ -47,7 +47,8 @@ internal sealed record ProjectDetails(
     int? UpdatedBy,
     string RowVersion,
     string? MyResponsibility,
-    ProjectAbilities Can)
+    ProjectAbilities Can,
+    IReadOnlyDictionary<string, string[]>? MyScope = null)
 {
     /// <summary>
     /// Loads a project the caller may see, or <c>null</c> when it doesn't exist or is outside the caller's scope.
@@ -75,6 +76,11 @@ internal sealed record ProjectDetails(
                     .Where(member => member.EndDate == null && member.UserId == caller.UserId)
                     .Select(member => (MemberResponsibility?)member.Responsibility)
                     .FirstOrDefault(),
+                MyLimited = project.Members.Any(member => member.EndDate == null && member.UserId == caller.UserId && member.ModulesLimited),
+                MyScope = project.Members
+                    .Where(member => member.EndDate == null && member.UserId == caller.UserId && member.ModulesLimited)
+                    .SelectMany(member => member.Scopes.Select(scope => scope.Permission))
+                    .ToList(),
             })
             .SingleOrDefaultAsync(cancellationToken);
 
@@ -120,6 +126,7 @@ internal sealed record ProjectDetails(
             new ProjectAbilities(
                 canEdit,
                 canEdit && ProjectRules.CanChangeCode(caller),
-                ProjectRules.CanManageMembers(caller)));
+                ProjectRules.CanManageMembers(caller)),
+            Members.MemberScopes.ToResponse(row.MyLimited, row.MyScope));
     }
 }

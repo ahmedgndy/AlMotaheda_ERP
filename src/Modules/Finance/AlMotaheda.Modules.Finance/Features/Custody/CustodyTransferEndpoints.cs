@@ -51,15 +51,20 @@ internal static class CustodyTransferEndpoints
 
     internal sealed record ListResponse(IReadOnlyList<CustodyTransferView> Items, int Page, int PageSize, int TotalCount, IReadOnlyDictionary<string, int> CountsByStatus);
 
+    /// <remarks>
+    /// The caller's own transfers (list, one, receive, cancel) need custody View or Create: a site engineer holds no
+    /// custody View (no balances or statements, decision P5) but still asks for cash and confirms receiving it. The
+    /// handlers show a non-reviewer only the transfers they requested or hold an end of.
+    /// </remarks>
     public static void Map(IEndpointRouteBuilder api)
     {
         api.MapGet("/custody-transfers", ListAsync)
-            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .RequireAnyPermission((FinancePermissions.Custody, PermissionAction.View), (FinancePermissions.Custody, PermissionAction.Create))
             .WithName("ListCustodyTransfers")
             .WithSummary("Custody transfers (status, accountId, payrollBatchId; page, pageSize): yours, or every one for a reviewer, with counts per status");
 
         api.MapGet("/custody-transfers/{transferId:int}", GetAsync)
-            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .RequireAnyPermission((FinancePermissions.Custody, PermissionAction.View), (FinancePermissions.Custody, PermissionAction.Create))
             .WithName("GetCustodyTransfer")
             .WithSummary("One custody transfer with its history");
 
@@ -91,12 +96,12 @@ internal static class CustodyTransferEndpoints
             .WithSummary("The cash leaves the source: finance Edit for the treasury, the holder or a custody reviewer for a custody. Posts the source side");
 
         transfers.MapPost("/receive", ReceiveAsync)
-            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .RequireAnyPermission((FinancePermissions.Custody, PermissionAction.View), (FinancePermissions.Custody, PermissionAction.Create))
             .WithName("ReceiveCustodyTransfer")
             .WithSummary("The destination confirms the cash is in hand (its holder, a custody reviewer, finance Edit for the treasury). Posts the destination side");
 
         transfers.MapPost("/cancel", CancelAsync)
-            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .RequireAnyPermission((FinancePermissions.Custody, PermissionAction.View), (FinancePermissions.Custody, PermissionAction.Create))
             .WithName("CancelCustodyTransfer")
             .WithSummary("Cancel a requested or approved transfer with a reason (the requester, a custody reviewer or an Executive). Frees the reservation");
 

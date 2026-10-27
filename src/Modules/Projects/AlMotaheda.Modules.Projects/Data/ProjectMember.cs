@@ -36,7 +36,35 @@ internal sealed class ProjectMember
     public int? EndedBy { get; set; }
     public string? EndReason { get; set; }
 
+    /// <summary>
+    /// False (the default): the member's own permissions apply on this project. True: only the module actions in
+    /// <see cref="Scopes"/> apply here, so an Executive can give someone one section of one project (for example its
+    /// subcontractors, view only) and nothing else of it. It only ever narrows: the user's own permission is still
+    /// required for every action (decision P2, 19-permissions.md).
+    /// </summary>
+    public bool ModulesLimited { get; set; }
+
+    /// <summary>When and by whom the module scope was last set. Empty until it is first set.</summary>
+    public DateTime? ScopeChangedAt { get; set; }
+    public int? ScopeChangedBy { get; set; }
+
+    public List<ProjectMemberScope> Scopes { get; set; } = [];
+
     public byte[] RowVersion { get; set; } = [];
+}
+
+/// <summary>
+/// One module action a limited membership allows on its project, stored as <c>module:letter</c> (for example
+/// <c>subcontractors:V</c>, the same letters as the access token). Replaced as a set when the scope changes; the
+/// audit trail keeps every removed row.
+/// </summary>
+internal sealed class ProjectMemberScope
+{
+    public int Id { get; set; }
+    public int MemberId { get; set; }
+    public required string Permission { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public int CreatedBy { get; set; }
 }
 
 /// <summary>What a member does on the project. Stored by name.</summary>

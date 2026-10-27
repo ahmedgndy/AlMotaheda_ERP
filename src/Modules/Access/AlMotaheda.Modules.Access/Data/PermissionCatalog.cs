@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.Modules.Access.Contracts;
 
 namespace AlMotaheda.Modules.Access.Data;
 
@@ -15,12 +16,7 @@ namespace AlMotaheda.Modules.Access.Data;
 internal static class PermissionCatalog
 {
     /// <summary>The 19 permission modules: the prototype's 17 in its order, then <c>hr</c> and <c>procurement</c>.</summary>
-    public static IReadOnlyList<string> Modules { get; } =
-    [
-        "projects", "subcontractors", "workers", "site", "fuel", "fleet", "equipment", "office", "custody",
-        "income", "catalog", "reports", "monitoring", "payments", "finance", "accounts", "settings",
-        HrModule, ProcurementModule,
-    ];
+    public static IReadOnlyList<string> Modules => PermissionModules.All;
 
     /// <summary>Employees, salary structures, payroll inputs and salary sheets.</summary>
     public const string HrModule = "hr";
@@ -56,8 +52,11 @@ internal static class PermissionCatalog
             },
             [RoleCodes.Engineer] = new Dictionary<string, string>
             {
-                ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
-                ["equipment"] = "V", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
+                // No custody View (19-permissions.md, decision P5): the engineer asks for funding, records expenses and
+                // confirms cash they receive (custody Create), but the balance, the statement and the funding screens
+                // are Finance's and the Executive's. No site (daily site reports): a manager's and the Executive's.
+                ["projects"] = "VC", ["workers"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
+                ["equipment"] = "V", ["custody"] = "C", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
                 // Writes subcontracts and asks to pay them (engineer workspace, decision E2): never edits a signed
                 // contract, approves, or sees subcontract money.

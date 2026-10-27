@@ -31,13 +31,17 @@ internal static class ListUserProjects
         string ProjectStatus,
         string Responsibility,
         DateOnly StartDate,
-        DateOnly? EndDate);
+        DateOnly? EndDate,
+        bool Limited = false,
+        IReadOnlyDictionary<string, string[]>? Permissions = null,
+        string? RowVersion = null);
 
     internal sealed record Response(IReadOnlyList<Item> Items);
 
     public static void Map(IEndpointRouteBuilder projects) =>
         projects.MapGet("/memberships", HandleAsync)
             .RequirePermission(ProjectPermissions.Module, PermissionAction.View)
+            .ShowsProjectIdentity()
             .WithName("ListUserProjects")
             .WithSummary("List the projects a user is on, among those you may see (yourself, or anyone with accounts View)");
 
@@ -86,6 +90,9 @@ internal static class ListUserProjects
                 row.member.Responsibility,
                 row.member.StartDate,
                 row.member.EndDate,
+                row.member.ModulesLimited,
+                Scope = row.member.Scopes.Select(scope => scope.Permission).ToList(),
+                row.member.RowVersion,
             })
             .ToListAsync(cancellationToken);
 
@@ -99,7 +106,10 @@ internal static class ListUserProjects
                 row.Status.ToString(),
                 row.Responsibility.ToString(),
                 row.StartDate,
-                row.EndDate))
+                row.EndDate,
+                row.ModulesLimited,
+                MemberScopes.ToResponse(row.ModulesLimited, row.Scope),
+                RowVersions.Format(row.RowVersion)))
             .ToList();
 
         return TypedResults.Ok(new Response(items));

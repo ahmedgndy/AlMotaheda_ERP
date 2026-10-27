@@ -7,8 +7,19 @@ using Microsoft.EntityFrameworkCore;
 namespace AlMotaheda.Modules.Projects.Integration;
 
 /// <summary>The Projects module's answer to <see cref="IProjectAccess"/>, for the other modules.</summary>
-internal sealed class ProjectAccessContract(WorkspaceAccess workspace) : IProjectAccess
+internal sealed class ProjectAccessContract(WorkspaceAccess workspace, ProjectAccess access) : IProjectAccess
 {
+    public async Task<IReadOnlySet<int>> VisibleAmongAsync(ClaimsPrincipal caller, IReadOnlyCollection<int> projectIds, CancellationToken cancellationToken)
+    {
+        if (ProjectCaller.From(caller) is not { } projectCaller || projectIds.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var ids = projectIds.Distinct().ToArray();
+        return (await access.VisibleProjects(projectCaller).Where(project => ids.Contains(project.Id)).Select(project => project.Id).ToListAsync(cancellationToken)).ToHashSet();
+    }
+
     public async Task<ProjectAccessInfo?> FindVisibleAsync(ClaimsPrincipal caller, int projectId, CancellationToken cancellationToken)
     {
         if (ProjectCaller.From(caller) is not { } projectCaller)

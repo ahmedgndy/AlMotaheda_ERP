@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "MemberModuleScope"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -39,7 +39,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE INDEX [IX_Project_Status] ON [projects].[Project] ([Status])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveUser] ON [projects].[ProjectMember] ([ProjectId], [UserId]) WHERE [EndDate] IS NULL")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveManager] ON [projects].[ProjectMember] ([ProjectId]) WHERE [Responsibility] = 'ProjectManager' AND [EndDate] IS NULL")]
-    [InlineData("CREATE INDEX [IX_ProjectMember_UserId_Active] ON [projects].[ProjectMember] ([UserId]) INCLUDE ([ProjectId], [Responsibility]) WHERE [EndDate] IS NULL")]
+    [InlineData("CREATE INDEX [IX_ProjectMember_UserId_Active] ON [projects].[ProjectMember] ([UserId]) INCLUDE ([ProjectId], [Responsibility], [ModulesLimited]) WHERE [EndDate] IS NULL")]
     [InlineData("CREATE INDEX [IX_ProjectMember_ProjectId] ON [projects].[ProjectMember] ([ProjectId])")]
     [InlineData("CONSTRAINT [CK_Project_Status] CHECK ([Status] IN ('Planning', 'Active', 'Delayed', 'OnHold', 'Completed'))")]
     [InlineData("CONSTRAINT [CK_Project_Dates] CHECK ([EndDate] > [StartDate])")]

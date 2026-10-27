@@ -15,6 +15,7 @@ internal sealed partial class ProjectsDbContext(DbContextOptions<ProjectsDbConte
 
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectMember> ProjectMembers => Set<ProjectMember>();
+    public DbSet<ProjectMemberScope> ProjectMemberScopes => Set<ProjectMemberScope>();
 
     // Shared by the workspace features. Each feature area adds its own tables in a partial file next to this one
     // (ProjectsDbContext.<Area>.cs), so areas don't edit the same lines.

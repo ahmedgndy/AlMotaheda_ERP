@@ -23,6 +23,7 @@ public sealed class ProjectsApiSecurityTests
         { "PUT", "/api/projects/1/manager" },
         { "POST", "/api/projects/1/members" },
         { "POST", "/api/projects/1/members/2/end" },
+        { "PUT", "/api/projects/1/members/2/scope" },
         { "GET", "/api/projects/memberships?userId=1" },
         { "GET", "/api/projects/assignable-users?responsibility=TeamMember" },
     };
@@ -71,6 +72,7 @@ public sealed class ProjectsApiSecurityTests
     [InlineData("PUT", "/api/projects/1/manager")]
     [InlineData("POST", "/api/projects/1/members")]
     [InlineData("POST", "/api/projects/1/members/2/end")]
+    [InlineData("PUT", "/api/projects/1/members/2/scope")]
     [InlineData("GET", "/api/projects/assignable-users?responsibility=TeamMember")]
     public async Task Creating_projects_and_changing_membership_is_executive_only_whatever_the_permissions(string method, string path)
     {

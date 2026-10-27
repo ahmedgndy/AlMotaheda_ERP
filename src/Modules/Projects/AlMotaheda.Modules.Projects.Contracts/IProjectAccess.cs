@@ -13,6 +13,25 @@ public interface IProjectAccess
     /// Both cases must be answered with the same 404, so a guessed id reveals nothing.
     /// </summary>
     Task<ProjectAccessInfo?> FindVisibleAsync(ClaimsPrincipal caller, int projectId, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// The ids among <paramref name="projectIds"/> the caller may see, in one query (the same rule as
+    /// <see cref="FindVisibleAsync"/>), for screens that show records of several projects (a worker, a machine).
+    /// The Projects module answers in one query; this default (for test doubles) asks once per project.
+    /// </summary>
+    async Task<IReadOnlySet<int>> VisibleAmongAsync(ClaimsPrincipal caller, IReadOnlyCollection<int> projectIds, CancellationToken cancellationToken)
+    {
+        var visible = new HashSet<int>();
+        foreach (var projectId in projectIds.Distinct())
+        {
+            if (await FindVisibleAsync(caller, projectId, cancellationToken) is not null)
+            {
+                visible.Add(projectId);
+            }
+        }
+
+        return visible;
+    }
 }
 
 /// <summary>A project the caller may see, and what the caller is on it.</summary>
