@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -50,6 +51,7 @@ internal static class RecordMeasurement
         CompanyClock clock,
         SubcontractorsLog log,
         ContractGate gate,
+        IProjectDirectory directory,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
@@ -197,6 +199,10 @@ internal static class RecordMeasurement
             CreatedBy = caller.UserId,
         };
         db.ProgressMeasurements.Add(measurement);
+
+        // Recorded is waiting for the project manager's review.
+        db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.MeasurementRecorded, measurement, projectId,
+            "مقايسة أعمال مقاول باطن جديدة بانتظار المراجعة", "A new subcontractor progress measurement is waiting for review");
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 

@@ -52,9 +52,10 @@ public sealed class DeviceAndPushTests(SqlServerFixture database)
         var recorded = await api.RecordAsync(cast.Engineer, cast.ProjectId, SupplyBody(cemex, 10m, 100m, "Credit"));
         await EnsureStatus(await api.ReviewAsync(cast.Accountant, cast.ProjectId, recorded, "return", "Attach the delivery note"), HttpStatusCode.OK);
 
-        await WaitUntilAsync(() => sender.Sent.Count >= 2);
-        var pushed = sender.Sent.ToList();
-        // The recorder's two phones; the accountant did the action and is told nothing.
+        await WaitUntilAsync(() => sender.Sent.Count(push => push.Message.Type == "RecordReturned") >= 2);
+        var pushed = sender.Sent.Where(push => push.Message.Type == "RecordReturned").ToList();
+        // The recorder's two phones; the accountant did the action and is told nothing about it. (The accountant's
+        // phone does hear of the new supplier the Executive added: another event.)
         Assert.Equal(["engineer-phone", DeadToken], pushed.Select(push => push.Token).Order(StringComparer.Ordinal));
         var message = pushed[0].Message;
         Assert.Equal("RecordReturned", message.Type);
@@ -66,10 +67,11 @@ public sealed class DeviceAndPushTests(SqlServerFixture database)
         var fixedRecord = await Json(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/expenses/{recorded.Id()}", cast.Engineer,
             EditBody(await api.GetExpenseAsync(cast.Engineer, cast.ProjectId, recorded.Id()), new() { ["quantity"] = 11m })));
         await EnsureStatus(await api.ReviewAsync(cast.Accountant, cast.ProjectId, fixedRecord, "approve"), HttpStatusCode.OK);
-        await WaitUntilAsync(() => sender.Sent.Count >= 3);
+        await WaitUntilAsync(() => sender.Sent.Any(push => push.Message.Type == "RecordApproved"));
         await Task.Delay(TimeSpan.FromSeconds(1));
-        Assert.Equal(["engineer-phone"], sender.Sent.Skip(2).Select(push => push.Token));
-        Assert.Equal("RecordApproved", sender.Sent.Last().Message.Type);
+        Assert.Equal(["engineer-phone"], sender.Sent.Where(push => push.Message.Type == "RecordApproved").Select(push => push.Token));
+        // The record sent back after correction reaches the accountant who returned it (issue 3).
+        Assert.Equal(["accountant-phone"], sender.Sent.Where(push => push.Message.Type == "ExpenseResubmitted").Select(push => push.Token));
     }
 
     [DatabaseFact]

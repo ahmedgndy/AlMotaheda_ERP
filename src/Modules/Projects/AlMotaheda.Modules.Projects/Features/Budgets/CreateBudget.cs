@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -133,6 +134,11 @@ internal static class CreateBudget
         };
         budget.Lines.AddRange(lines.Select((line, index) => line.ToLine(index + 1)));
         db.Budgets.Add(budget);
+
+        // Waiting for an Executive's decision.
+        var executives = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+        db.Notify(executives.Select(user => user.Id), caller.UserId, NoticeTypes.BudgetToApprove, budget, projectId,
+            "موازنة مشروع جديدة بانتظار اعتمادك", "A new project budget is waiting for your approval");
 
         try
         {

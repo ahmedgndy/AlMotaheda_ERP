@@ -17,4 +17,7 @@ public static class PlatformTables
 
     /// <summary>The one outbox message type written for every save: the list of records that changed.</summary>
     public const string EntitiesChangedMessage = "EntitiesChanged";
+
+    /// <summary>The notifications a module asked for in a save (<see cref="BusinessNotices"/>).</summary>
+    public const string NoticesRequestedMessage = "NoticesRequested";
 }

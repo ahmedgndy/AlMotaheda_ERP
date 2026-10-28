@@ -1,4 +1,6 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Finance.Common;
 using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
@@ -15,7 +17,8 @@ internal sealed class PaymentRequestsContract(
     FinanceDbContext db,
     DbContextOptions<FinanceDbContext> options,
     CompanyClock clock,
-    FinanceLog log) : IPaymentRequests
+    FinanceLog log,
+    IUserDirectory users) : IPaymentRequests
 {
     public async Task<PaymentRequestRef?> FindByKeyAsync(Guid idempotencyKey, CancellationToken cancellationToken)
     {
@@ -109,6 +112,12 @@ internal sealed class PaymentRequestsContract(
             }),
             draft.SourceCustodyAccountId);
         joined.PaymentRequests.Add(request);
+
+        // Every module's payment (workers, salaries, subcontractors, suppliers, equipment, office funding) waits for an
+        // Executive's approval: they hear of it with the request, never the requester.
+        var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+        joined.Notify(approvers.Select(user => user.Id), draft.CreatedBy, NoticeTypes.PaymentRequestSubmitted, request, draft.ProjectId,
+            "طلب صرف جديد بانتظار اعتمادك", "A payment request is waiting for your approval");
         await joined.SaveChangesAsync(cancellationToken);
 
         log.Submitted(draft.CreatedBy, request.Id, draft.SourceType);

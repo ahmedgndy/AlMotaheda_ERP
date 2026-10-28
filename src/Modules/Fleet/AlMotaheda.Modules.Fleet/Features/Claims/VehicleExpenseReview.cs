@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -85,8 +86,8 @@ internal static class VehicleExpenseReview
 
     internal static Task<Results<Ok<VehicleExpenseView>, ValidationProblem, ProblemHttpResult>> EscalateAsync(
         int claimId, ReviewRequest body, HttpContext httpContext, FleetDbContext db, VehicleExpenseViews views, IEmployeeDirectory employees, IExecutiveCheck executives,
-        IPriceControl priceControl, IOptions<FleetOptions> settings, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-        ReviewAsync(VehicleExpenseStatus.Escalated, claimId, body, httpContext, db, views, employees, executives, priceControl, settings, clock, log, cancellationToken);
+        IPriceControl priceControl, IOptions<FleetOptions> settings, CompanyClock clock, FleetLog log, IUserDirectory users, CancellationToken cancellationToken) =>
+        ReviewAsync(VehicleExpenseStatus.Escalated, claimId, body, httpContext, db, views, employees, executives, priceControl, settings, clock, log, cancellationToken, users);
 
     private static async Task<Results<Ok<VehicleExpenseView>, ValidationProblem, ProblemHttpResult>> ReviewAsync(
         VehicleExpenseStatus outcome,
@@ -101,7 +102,8 @@ internal static class VehicleExpenseReview
         IOptions<FleetOptions> settings,
         CompanyClock clock,
         FleetLog log,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        IUserDirectory? users = null)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -194,6 +196,14 @@ internal static class VehicleExpenseReview
         else
         {
             tracked.Review(outcome, caller.UserId, now, note);
+            if (outcome == VehicleExpenseStatus.Escalated && users is not null)
+            {
+                // Escalated is the Executives' decision now; the submitter hears through the status rule.
+                var deciders = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+                db.Notify(deciders.Select(user => user.Id), caller.UserId, NoticeTypes.ClaimEscalatedToExecutive, tracked, tracked.ProjectId,
+                    "مطالبة مصروف مركبة صُعّدت إليك للقرار", "A vehicle expense claim was escalated to you for a decision");
+            }
+
             if (outcome == VehicleExpenseStatus.Rejected)
             {
                 var entry = await db.VehicleCustodyEntries.SingleOrDefaultAsync(candidate => candidate.SourceType == VehicleCustodySources.Expense && candidate.SourceId == tracked.Id, cancellationToken);

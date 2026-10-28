@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -117,6 +118,11 @@ internal static class RequestExpenseAdjustment
             RequestedBy = caller.UserId,
         };
         db.ExpenseAdjustments.Add(adjustment);
+
+        // Waiting for an Executive's decision.
+        var executives = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+        db.Notify(executives.Select(user => user.Id), caller.UserId, NoticeTypes.ExpenseAdjustmentRequested, adjustment, projectId,
+            "طلب تعديل مصروف معتمد بانتظار قرارك", "An adjustment to an approved expense is waiting for your decision");
 
         try
         {

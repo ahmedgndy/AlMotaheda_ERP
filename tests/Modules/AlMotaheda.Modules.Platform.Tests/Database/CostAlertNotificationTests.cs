@@ -45,12 +45,14 @@ public sealed class CostAlertNotificationTests(SqlServerFixture database)
         Assert.Equal(0, await UnreadCountAsync(api, cast.Engineer));
         Assert.Equal(0, await UnreadCountAsync(api, outsider));
 
-        // Resubmitting the same record above its range doesn't notify the same people again.
+        // Resubmitting the same record above its range doesn't repeat the cost or price alerts; the manager is told once
+        // that it came back for review (issue 3), the Executive nothing new.
         var returned = await Json(await api.ReviewAsync(cast.Accountant, cast.ProjectId, recorded, "return", "Attach the invoice"));
         var fixedBody = EditBody(returned, new() { ["priceItemId"] = priceItem, ["priceJustification"] = "Only supplier with stock" });
         await EnsureStatus(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/expenses/{recorded.Id()}", cast.Engineer, fixedBody), HttpStatusCode.OK);
         await Task.Delay(TimeSpan.FromSeconds(3));
-        Assert.Equal(2, await UnreadCountAsync(api, cast.Manager));
+        var forManagerAfter = await WaitForAsync(api, cast.Manager, count: 3);
+        Assert.Equal(["CostRecorded", "ExpenseResubmitted", "PriceAboveRange"], forManagerAfter.Select(item => item.GetProperty("type").GetString()).Order());
         Assert.Equal(1, await UnreadCountAsync(api, cast.Executive));
     }
 

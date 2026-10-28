@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -220,6 +221,11 @@ internal static class PrepareSalarySheet
         if (submit)
         {
             sheet.Submit(caller.UserId, now);
+
+            // Submitted is the Accountants' (and the Executives') turn to approve or return it.
+            var approvers = await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken);
+            db.Notify(approvers.Select(user => user.Id), caller.UserId, NoticeTypes.SalarySheetSubmitted, sheet, null,
+                $"كشف رواتب شهر {sheet.Month:yyyy-MM} بانتظار الاعتماد", $"The salary sheet for {sheet.Month:yyyy-MM} is waiting for approval");
         }
 
         db.Entry(sheet).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;

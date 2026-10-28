@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -161,6 +162,7 @@ internal static class UpdateExpense
 
         var now = clock.UtcNow;
         var oldStatus = expense.Status;
+        var returnedBy = expense.ReviewedBy;
 
         fields!.ApplyTo(expense);
         fields.ApplyPriceCheckTo(expense, references.Price);
@@ -172,6 +174,17 @@ internal static class UpdateExpense
             expense.ProjectItemId = fields.ProjectItemId;
             expense.ItemLinkedAt = fields.ProjectItemId is null ? null : now;
             expense.ItemLinkedBy = fields.ProjectItemId is null ? null : caller.UserId;
+        }
+
+        // A returned record sent again goes back to whoever returned it and to its usual reviewers (the first alert
+        // reached them once only).
+        if (oldStatus == ExpenseStatus.Returned)
+        {
+            var reviewers = expense.Channel == PaymentChannel.Custody
+                ? await alerts.CustodyWatchersAsync(projectId, caller.UserId, cancellationToken)
+                : await alerts.ManagersAsync(projectId, caller.UserId, cancellationToken);
+            db.Notify(reviewers.Concat(returnedBy is { } reviewer ? [reviewer] : []), caller.UserId, NoticeTypes.ExpenseResubmitted, expense, projectId,
+                $"أُعيد إرسال المصروف «{ExpenseLabel.Of(expense)}» بعد التصحيح وهو بانتظار المراجعة", $"The expense \"{ExpenseLabel.Of(expense)}\" was sent again after correction and is waiting for review");
         }
 
         db.Entry(expense).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;

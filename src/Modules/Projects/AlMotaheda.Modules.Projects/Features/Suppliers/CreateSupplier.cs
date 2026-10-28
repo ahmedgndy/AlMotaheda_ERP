@@ -1,6 +1,8 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Projects.Common;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Data.Configurations;
@@ -38,6 +40,7 @@ internal static class CreateSupplier
         ProjectsDbContext db,
         CompanyClock clock,
         ProjectsLog log,
+        IUserDirectory users,
         CancellationToken cancellationToken)
     {
         if (ProjectCaller.From(httpContext.User) is not { } caller)
@@ -66,6 +69,11 @@ internal static class CreateSupplier
         };
         fields.ApplyTo(supplier);
         db.Suppliers.Add(supplier);
+
+        // A new supplier is reviewed by the Executives and the Accountants (prices, payments); told with this save only.
+        var reviewers = await users.ListActiveAsync([AccessRoles.Executive, AccessRoles.Accountant], cancellationToken);
+        db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.SupplierRegistered, supplier, null,
+            $"مورد جديد بانتظار المراجعة: {supplier.NameAr}", $"New supplier to review: {supplier.NameEn}");
 
         try
         {

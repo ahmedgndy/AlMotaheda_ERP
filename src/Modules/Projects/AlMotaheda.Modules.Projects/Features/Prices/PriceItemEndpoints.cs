@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -353,6 +354,13 @@ internal static class RequestPriceRange
         var row = range.ToRange(PriceRangeStatus.Pending, userId, clock.UtcNow, reason);
         row.PriceItemId = priceItemId;
         db.PriceRanges.Add(row);
+
+        // A proposed range waits for an Executive.
+        var executives = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+        var itemName = await db.PriceItems.AsNoTracking().Where(candidate => candidate.Id == priceItemId)
+            .Select(candidate => new { candidate.NameAr, candidate.NameEn }).SingleAsync(cancellationToken);
+        db.Notify(executives.Select(user => user.Id), userId, NoticeTypes.PriceProposalSubmitted, row, null,
+            $"اقتراح سعر مرجعي جديد لـ {itemName.NameAr} بانتظار اعتمادك", $"A new reference price for {itemName.NameEn} is waiting for your approval");
 
         try
         {

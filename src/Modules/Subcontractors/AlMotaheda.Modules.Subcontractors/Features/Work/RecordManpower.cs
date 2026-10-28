@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -58,6 +59,7 @@ internal static class RecordManpower
         CompanyClock clock,
         SubcontractorsLog log,
         ContractGate gate,
+        IProjectDirectory directory,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -194,6 +196,10 @@ internal static class RecordManpower
             CreatedBy = caller.UserId,
         };
         db.ManpowerSheets.Add(sheet);
+
+        // Recorded is waiting for the project manager's review.
+        db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.ManpowerRecorded, sheet, projectId,
+            "كشف عمالة مقاول باطن جديد بانتظار المراجعة", "A new subcontractor manpower sheet is waiting for review");
 
         try
         {

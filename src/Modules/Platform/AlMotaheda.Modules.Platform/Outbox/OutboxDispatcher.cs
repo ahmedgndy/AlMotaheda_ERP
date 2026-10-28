@@ -2,6 +2,7 @@ using AlMotaheda.BuildingBlocks.Data;
 using System.Text.Json;
 using AlMotaheda.Modules.Platform.Common;
 using AlMotaheda.Modules.Platform.Data;
+using AlMotaheda.Modules.Platform.Data.Configurations;
 using AlMotaheda.Modules.Platform.Live;
 using AlMotaheda.Modules.Platform.Notifications;
 using AlMotaheda.Modules.Platform.Push;
@@ -199,6 +200,11 @@ internal sealed class OutboxDispatcher(
     /// <summary>The notifications one message causes. Unknown message types cause none.</summary>
     internal static IEnumerable<Notification> Handle(OutboxMessage message, DateTime now)
     {
+        if (message.Type == PlatformTables.NoticesRequestedMessage)
+        {
+            return Requested(message, now);
+        }
+
         if (message.Type != PlatformTables.EntitiesChangedMessage)
         {
             return [];
@@ -224,4 +230,34 @@ internal sealed class OutboxDispatcher(
             .DistinctBy(notification => (notification.RecipientUserId, notification.EntityType, notification.EntityKey, notification.Type))
             .ToList();
     }
+
+    /// <summary>
+    /// The notices a module asked for in its save (<see cref="BusinessNotices"/>): stored as they came, never to the
+    /// actor; the source index makes handling the message twice harmless.
+    /// </summary>
+    private static IEnumerable<Notification> Requested(OutboxMessage message, DateTime now)
+    {
+        var payload = JsonSerializer.Deserialize<NoticesRequestedPayload>(message.Payload, Json)
+                      ?? throw new JsonException("The outbox payload is empty.");
+
+        return payload.Notices
+            .Where(notice => notice.RecipientUserId != message.UserId)
+            .Select(notice => new Notification
+            {
+                RecipientUserId = notice.RecipientUserId,
+                Type = notice.Type,
+                TitleAr = Clip(notice.TitleAr),
+                TitleEn = Clip(notice.TitleEn),
+                EntityType = notice.EntityType,
+                EntityKey = notice.EntityKey,
+                ProjectId = notice.ProjectId,
+                SourceMessageId = message.MessageId,
+                CreatedAt = now,
+            })
+            .DistinctBy(notification => (notification.RecipientUserId, notification.EntityType, notification.EntityKey, notification.Type))
+            .ToList();
+    }
+
+    private static string Clip(string title) =>
+        title.Length <= NotificationConfiguration.TitleMaxLength ? title : title[..(NotificationConfiguration.TitleMaxLength - 1)] + "…";
 }

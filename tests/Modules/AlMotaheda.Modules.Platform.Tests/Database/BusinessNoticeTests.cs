@@ -1,0 +1,132 @@
+using System.Diagnostics;
+using System.Net;
+using System.Text.Json;
+using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Core;
+using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
+using static AlMotaheda.Modules.Projects.Tests.Database.Core.CoreApi;
+
+namespace AlMotaheda.Modules.Platform.Tests.Database;
+
+/// <summary>
+/// Events whose recipients the record doesn't name, which modules announce themselves (BusinessNotices): stored through
+/// the outbox after the commit for the people who must act, never for the actor or anyone else, and never for an
+/// operation that was refused (issue 3).
+/// </summary>
+[Collection(SqlServerCollection.Name)]
+public sealed class BusinessNoticeTests(SqlServerFixture database)
+{
+    private static readonly string Yesterday = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")))
+        .AddDays(-1).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+    [DatabaseFact]
+    public async Task A_new_supplier_or_subcontractor_is_announced_to_the_executives_and_accountants_only_and_a_refused_one_to_nobody()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-001");
+
+        var supplier = await api.CreateSupplierAsync(cast.Manager, "Delta Steel");
+        var company = await api.SendAsync(HttpMethod.Post, "/api/subcontractors", cast.Manager, new { nameAr = "شركة النور", nameEn = "Al-Nour Contracting", specialty = "Civil" });
+        await EnsureStatus(company, HttpStatusCode.Created);
+        var companyId = (await Json(company)).Id();
+
+        foreach (var reviewer in new[] { cast.Executive, cast.Accountant })
+        {
+            var told = await WaitForAsync(api, reviewer, "SubcontractorRegistered");
+            var forSupplier = Assert.Single(await WaitForAsync(api, reviewer, "SupplierRegistered"));
+            Assert.Equal(("Supplier", supplier.ToString()), (forSupplier.GetProperty("entityType").GetString(), forSupplier.GetProperty("entityKey").GetString()));
+            Assert.Contains("Delta Steel", forSupplier.GetProperty("titleEn").GetString());
+            Assert.Equal(("Subcontractor", companyId.ToString()), (Assert.Single(told).GetProperty("entityType").GetString(), told[0].GetProperty("entityKey").GetString()));
+        }
+
+        // Not the manager who added them, not the engineer.
+        Assert.Empty(await ListAsync(api, cast.Manager, "SupplierRegistered"));
+        Assert.Empty(await ListAsync(api, cast.Engineer, "SupplierRegistered"));
+        Assert.Empty(await ListAsync(api, cast.Engineer, "SubcontractorRegistered"));
+
+        // A refused duplicate announces nothing.
+        Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(HttpMethod.Post, "/api/suppliers", cast.Manager, new { nameAr = "مورد آخر", nameEn = "Delta Steel", kind = "Materials" })).StatusCode);
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Single(await ListAsync(api, cast.Executive, "SupplierRegistered"));
+    }
+
+    [DatabaseFact]
+    public async Task A_payment_request_goes_to_the_executive_to_approve_then_to_the_accountants_to_pay()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-002");
+        var supplier = await api.CreateSupplierAsync(cast.Executive, "Cemex");
+        var expense = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 2m, 1_000m, "Credit"));
+
+        var requested = await api.PayAsync(cast.Accountant, cast.ProjectId, PaymentBody(supplier, 2_000m, [(expense.Id(), 2_000m)]));
+        await EnsureStatus(requested, HttpStatusCode.Created);
+        var requestId = (await Json(requested)).Id();
+
+        var toApprove = Assert.Single(await WaitForAsync(api, cast.Executive, "PaymentRequestSubmitted"));
+        Assert.Equal(("PaymentRequest", requestId.ToString(), cast.ProjectId), (toApprove.GetProperty("entityType").GetString(), toApprove.GetProperty("entityKey").GetString(), toApprove.GetProperty("projectId").GetInt32()));
+        Assert.Empty(await ListAsync(api, cast.Accountant, "PaymentRequestSubmitted"));
+        Assert.Empty(await ListAsync(api, cast.Manager, "PaymentRequestSubmitted"));
+
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{requestId}/approve", cast.Executive,
+            new { rowVersion = await api.RequestRowVersionAsync(cast.Executive, requestId) }), HttpStatusCode.OK);
+
+        var toPay = Assert.Single(await WaitForAsync(api, cast.Accountant, "PaymentRequestToPay"));
+        Assert.Equal(requestId.ToString(), toPay.GetProperty("entityKey").GetString());
+        Assert.Empty(await ListAsync(api, cast.Executive, "PaymentRequestToPay"));
+        Assert.Empty(await ListAsync(api, cast.Engineer, "PaymentRequestToPay"));
+    }
+
+    [DatabaseFact]
+    public async Task A_daily_report_goes_to_the_project_manager_and_a_new_member_hears_of_their_project()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-003");
+
+        var report = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/daily-reports", cast.Engineer, new
+        {
+            reportDate = Yesterday,
+            workersPresent = 10,
+            weather = "Sunny",
+            lines = new[] { new { workType = "Concrete", description = "Ground floor slab", unit = "M3", quantity = 12m, performedBy = "Internal", workersCount = 6 } },
+        });
+        await EnsureStatus(report, HttpStatusCode.Created);
+        var reportId = (await Json(report)).Id();
+
+        var toReview = Assert.Single(await WaitForAsync(api, cast.Manager, "DailyReportSubmitted"));
+        Assert.Equal(("DailyReport", reportId.ToString(), cast.ProjectId), (toReview.GetProperty("entityType").GetString(), toReview.GetProperty("entityKey").GetString(), toReview.GetProperty("projectId").GetInt32()));
+        Assert.Empty(await ListAsync(api, cast.Engineer, "DailyReportSubmitted"));
+        Assert.Empty(await ListAsync(api, cast.Accountant, "DailyReportSubmitted"));
+
+        var (newcomerId, newcomer) = await api.CreateSignedInUserAsync(cast.Executive, "engineer");
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/members", cast.Executive,
+            new { userId = newcomerId, responsibility = "SiteEngineer" }), HttpStatusCode.Created);
+        var added = Assert.Single(await WaitForAsync(api, newcomer, "ProjectMemberAdded"));
+        Assert.Equal(cast.ProjectId, added.GetProperty("projectId").GetInt32());
+        Assert.Contains("BDR-NOTE-003", added.GetProperty("titleEn").GetString());
+        Assert.Empty(await ListAsync(api, cast.Engineer, "ProjectMemberAdded"));
+    }
+
+    private static async Task<List<JsonElement>> ListAsync(ProjectsApi api, Session session, string type)
+    {
+        var response = await api.SendAsync(HttpMethod.Get, "/api/notifications?pageSize=100", session);
+        await EnsureStatus(response, HttpStatusCode.OK);
+        return (await Json(response)).GetProperty("items").EnumerateArray().Where(item => item.GetProperty("type").GetString() == type).ToList();
+    }
+
+    /// <summary>The dispatcher runs in the background after the commit: wait until one of <paramref name="type"/> is stored.</summary>
+    private static async Task<List<JsonElement>> WaitForAsync(ProjectsApi api, Session session, string type)
+    {
+        var timer = Stopwatch.StartNew();
+        while (true)
+        {
+            var found = await ListAsync(api, session, type);
+            if (found.Count > 0 || timer.Elapsed > TimeSpan.FromSeconds(30))
+            {
+                return found;
+            }
+
+            await Task.Delay(250);
+        }
+    }
+}
