@@ -81,6 +81,7 @@ internal static class FleetFeatures
         FleetAttachmentEndpoints.Map(api);
         VehicleExpenseEndpoints.Map(api);
         VehicleExpenseReview.Map(api);
+        FuelEvidenceEndpoints.Map(api);
         VehicleViolationEndpoints.Map(api);
         VehicleLocationEndpoints.Map(api);
         DriverTrackingEndpoints.Map(api);

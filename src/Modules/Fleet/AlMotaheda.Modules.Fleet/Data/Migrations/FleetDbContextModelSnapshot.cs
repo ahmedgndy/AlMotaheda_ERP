@@ -887,6 +887,50 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.FuelEvidenceSettings", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("PumpDisplayRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("ReceiptRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("VehicleAtPumpRequired")
+                        .HasColumnType("bit");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("FuelEvidenceSettings", "fleet", t =>
+                        {
+                            t.HasCheckConstraint("CK_FuelEvidenceSettings_Single", "[Id] = 1");
+                        });
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            PumpDisplayRequired = true,
+                            ReceiptRequired = true,
+                            RowVersion = new byte[0],
+                            VehicleAtPumpRequired = true
+                        });
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.Vehicle", b =>
                 {
                     b.Property<int>("Id")
@@ -1307,6 +1351,12 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.Property<int?>("ProjectId")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("PumpDisplayRequired")
+                        .HasColumnType("bit");
+
+                    b.Property<bool?>("ReceiptRequired")
+                        .HasColumnType("bit");
+
                     b.Property<decimal?>("ReferenceMaxPrice")
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
@@ -1369,6 +1419,9 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                     b.Property<int?>("UpdatedBy")
                         .HasColumnType("int");
+
+                    b.Property<bool?>("VehicleAtPumpRequired")
+                        .HasColumnType("bit");
 
                     b.Property<int>("VehicleId")
                         .HasColumnType("int");

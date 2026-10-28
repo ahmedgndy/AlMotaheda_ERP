@@ -275,10 +275,11 @@ internal sealed record FuelClaimRef(int Id, string Number, string Status, DateTi
 /// <summary>
 /// Whether the caller may start a fuel claim for the vehicle now. <c>Outstanding</c> is the vehicle's fuel claim waiting for
 /// review or returned for correction (anyone's: the rule is per vehicle); <c>Latest</c> is the caller's newest fuel claim.
+/// <c>Evidence</c> is which photos a new fuel claim must carry now (the Executive's setting, issue 7).
 /// </summary>
 internal sealed record FuelClaimStateView(
     int VehicleId, string Plate, string FuelType, int? FuelItemId, string? FuelItemNameAr, string? FuelItemNameEn, bool IsDriver, bool CanClaim,
-    FuelClaimRef? Outstanding, FuelClaimRef? Latest);
+    FuelClaimRef? Outstanding, FuelClaimRef? Latest, FuelEvidenceRequirements Evidence);
 
 /// <summary><c>GET /api/vehicles/{id}/fuel-claim</c>: the vehicle's fuel and its outstanding fuel claim, for the driver's claim card.</summary>
 internal static class FuelClaimState
@@ -320,6 +321,7 @@ internal static class FuelClaimState
         var item = await FuelPrices.FuelItemAsync(priceControl, vehicle, clock.Today, cancellationToken);
         var mayClaim = isDriver || caller.CanFleet(PermissionAction.Edit);
         return TypedResults.Ok(new FuelClaimStateView(
-            vehicle.Id, vehicle.Plate, vehicle.FuelType.ToString(), item?.Id, item?.NameAr, item?.NameEn, isDriver, mayClaim && caller.CanFuel(PermissionAction.Create) && outstanding is null, outstanding, latest));
+            vehicle.Id, vehicle.Plate, vehicle.FuelType.ToString(), item?.Id, item?.NameAr, item?.NameEn, isDriver, mayClaim && caller.CanFuel(PermissionAction.Create) && outstanding is null, outstanding, latest,
+            await FuelEvidenceRequirements.CurrentAsync(db, cancellationToken)));
     }
 }

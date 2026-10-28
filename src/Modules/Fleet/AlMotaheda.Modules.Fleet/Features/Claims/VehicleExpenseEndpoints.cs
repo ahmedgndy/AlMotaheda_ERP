@@ -332,6 +332,12 @@ internal static class VehicleExpenseEndpoints
 
             reading = FuelClaimRules.Reading(request.Amount, request.Reading, errors);
             amount = reading?.Amount;
+
+            // Without the pump display photo (when the Executive doesn't require it) nothing was read: the total is typed.
+            if (reading is { Source: VehicleExpenseAmountSource.Ocr } && request.PumpDisplayAttachmentId is null)
+            {
+                errors.Add("reading.source", "An amount read from the pump display comes with the pump display photo; without it the total is typed (ManualCorrection).");
+            }
         }
         else if (type is not null)
         {
@@ -371,25 +377,46 @@ internal static class VehicleExpenseEndpoints
             errors.Add("odometerAttachmentId", "The odometer photo is required.");
         }
 
-        if (request.InvoiceAttachmentId is null or < 1)
+        // Any other claim carries its receipt; a fuel claim the photos the Executive requires (checked below, once the form is valid).
+        if (!fuel && request.InvoiceAttachmentId is null)
         {
             errors.Add("invoiceAttachmentId", "The invoice or receipt photo is required.");
         }
 
-        if (fuel && request.PumpDisplayAttachmentId is null or < 1)
+        foreach (var (id, field) in new[] { (request.InvoiceAttachmentId, "invoiceAttachmentId"), (request.PumpDisplayAttachmentId, "pumpDisplayAttachmentId"), (request.VehicleAtPumpAttachmentId, "vehicleAtPumpAttachmentId") })
         {
-            errors.Add("pumpDisplayAttachmentId", "The close-up photo of the pump display is required.");
-        }
-
-        if (fuel && request.VehicleAtPumpAttachmentId is null or < 1)
-        {
-            errors.Add("vehicleAtPumpAttachmentId", "The photo of the vehicle beside the pump is required.");
+            if (id is < 1)
+            {
+                errors.Add(field, $"{field} must be an uploaded photo's id.");
+            }
         }
 
         var gps = Gps(request.Gps, errors);
         if (!Guid.TryParse(Input.Clean(request.IdempotencyKey), out var key) || key == Guid.Empty)
         {
             errors.Add("idempotencyKey", "idempotencyKey must be a GUID made by the app for this claim.");
+        }
+
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        // A fuel claim carries the photos the Executive requires now (issue 7), and keeps that list with it.
+        var required = fuel ? await FuelEvidenceRequirements.CurrentAsync(db, cancellationToken) : null;
+        if (required is { Receipt: true } && request.InvoiceAttachmentId is null)
+        {
+            errors.Add("invoiceAttachmentId", "The receipt photo is required.");
+        }
+
+        if (required is { PumpDisplay: true } && request.PumpDisplayAttachmentId is null)
+        {
+            errors.Add("pumpDisplayAttachmentId", "The close-up photo of the pump display is required.");
+        }
+
+        if (required is { VehicleAtPump: true } && request.VehicleAtPumpAttachmentId is null)
+        {
+            errors.Add("vehicleAtPumpAttachmentId", "The photo of the vehicle beside the pump is required.");
         }
 
         if (errors.HasErrors)
@@ -460,17 +487,18 @@ internal static class VehicleExpenseEndpoints
             return FleetProblems.EvidenceMissing("an odometer photo (purpose Odometer)");
         }
 
-        if (attachments.SingleOrDefault(attachment => attachment.Id == request.InvoiceAttachmentId) is not { Purpose: FleetAttachmentPurpose.Invoice or FleetAttachmentPurpose.Receipt })
+        // Each photo named, required or not, is the caller's own upload of the right kind (never a phone's word that it exists).
+        if ((!fuel || request.InvoiceAttachmentId is not null) && attachments.SingleOrDefault(attachment => attachment.Id == request.InvoiceAttachmentId) is not { Purpose: FleetAttachmentPurpose.Invoice or FleetAttachmentPurpose.Receipt })
         {
             return FleetProblems.EvidenceMissing("an invoice or receipt photo (purpose Invoice or Receipt)");
         }
 
-        if (fuel && attachments.SingleOrDefault(attachment => attachment.Id == request.PumpDisplayAttachmentId) is not { Purpose: FleetAttachmentPurpose.PumpDisplay })
+        if (fuel && request.PumpDisplayAttachmentId is not null && attachments.SingleOrDefault(attachment => attachment.Id == request.PumpDisplayAttachmentId) is not { Purpose: FleetAttachmentPurpose.PumpDisplay })
         {
             return FleetProblems.EvidenceMissing("a close-up photo of the pump display (purpose PumpDisplay)");
         }
 
-        if (fuel && attachments.SingleOrDefault(attachment => attachment.Id == request.VehicleAtPumpAttachmentId) is not { Purpose: FleetAttachmentPurpose.VehicleAtPump })
+        if (fuel && request.VehicleAtPumpAttachmentId is not null && attachments.SingleOrDefault(attachment => attachment.Id == request.VehicleAtPumpAttachmentId) is not { Purpose: FleetAttachmentPurpose.VehicleAtPump })
         {
             return FleetProblems.EvidenceMissing("a photo of the vehicle beside the pump (purpose VehicleAtPump)");
         }
@@ -537,6 +565,9 @@ internal static class VehicleExpenseEndpoints
             OcrConfidence = reading?.Confidence,
             OcrEngine = reading?.Engine,
             OcrText = reading?.Text,
+            ReceiptRequired = required?.Receipt,
+            PumpDisplayRequired = required?.PumpDisplay,
+            VehicleAtPumpRequired = required?.VehicleAtPump,
             VendorName = vendor,
             SupplierId = request.SupplierId,
             InvoiceNo = invoiceNo,
