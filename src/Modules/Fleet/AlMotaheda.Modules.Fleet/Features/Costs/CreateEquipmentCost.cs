@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -65,6 +66,7 @@ internal static class CreateEquipmentCost
         IPriceControl priceControl,
         CompanyClock clock,
         FleetLog log,
+        IProjectDirectory directory,
         CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
@@ -146,6 +148,10 @@ internal static class CreateEquipmentCost
         EquipmentCostPriceControl.Apply(cost, priceCheck);
 
         db.EquipmentCosts.Add(cost);
+
+        // Recorded is waiting for the project manager's review.
+        db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.EquipmentCostRecorded, cost, projectId,
+            "تكلفة معدة جديدة بانتظار المراجعة", "A new equipment cost is waiting for review");
         try
         {
             await db.SaveChangesAsync(cancellationToken);

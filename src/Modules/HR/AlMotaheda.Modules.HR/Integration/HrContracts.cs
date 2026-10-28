@@ -1,4 +1,6 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.HR.Common;
 using AlMotaheda.Modules.HR.Contracts;
@@ -36,7 +38,7 @@ internal sealed class EmployeeDirectoryContract(HrDbContext db) : IEmployeeDirec
 /// The HR module's answer to <see cref="IHrReferrals"/>: a referral opened in the referring module's transaction,
 /// once per source record. It changes nothing in payroll.
 /// </summary>
-internal sealed class HrReferralsContract(DbContextOptions<HrDbContext> options, HrDbContext db, CompanyClock clock, HrLog log) : IHrReferrals
+internal sealed class HrReferralsContract(DbContextOptions<HrDbContext> options, HrDbContext db, CompanyClock clock, HrLog log, IUserDirectory users) : IHrReferrals
 {
     public async Task<int> ReferAsync(HrReferralDraft draft, SharedTransaction transaction, CancellationToken cancellationToken)
     {
@@ -65,6 +67,11 @@ internal sealed class HrReferralsContract(DbContextOptions<HrDbContext> options,
             ReferredBy = draft.ReferredBy,
         };
         joined.Referrals.Add(referral);
+
+        // HR decides what happens next: they hear of the case with the referral, never the one who referred it.
+        var hr = await users.ListActiveAsync([AccessRoles.Hr], cancellationToken);
+        joined.Notify(hr.Select(user => user.Id), draft.ReferredBy, NoticeTypes.HrReferralReceived, referral, null,
+            $"حالة محالة إلى الموارد البشرية للتحقيق: {referral.Subject}", $"A case was referred to HR for investigation: {referral.Subject}");
         await joined.SaveChangesAsync(cancellationToken);
 
         log.Referred(draft.ReferredBy, draft.EmployeeId, referral.Id, draft.SourceType, draft.SourceId);

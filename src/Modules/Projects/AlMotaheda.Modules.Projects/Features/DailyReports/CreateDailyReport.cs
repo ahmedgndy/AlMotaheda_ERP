@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -161,6 +162,14 @@ internal static class CreateDailyReport
         };
         fields.ApplyTo(report);
         db.DailyReports.Add(report);
+
+        // The project's managers review the day's report.
+        var reviewers = await db.ProjectMembers.AsNoTracking()
+            .Where(member => member.ProjectId == projectId && member.EndDate == null && member.Responsibility == MemberResponsibility.ProjectManager)
+            .Select(member => member.UserId)
+            .ToListAsync(cancellationToken);
+        db.Notify(reviewers, caller.UserId, NoticeTypes.DailyReportSubmitted, report, projectId,
+            $"تقرير يومي جديد بتاريخ {report.ReportDate:yyyy-MM-dd} بانتظار المراجعة", $"A daily report for {report.ReportDate:yyyy-MM-dd} is waiting for review");
 
         try
         {

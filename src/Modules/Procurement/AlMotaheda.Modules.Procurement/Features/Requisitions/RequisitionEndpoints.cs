@@ -1,6 +1,8 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Procurement.Common;
 using AlMotaheda.Modules.Procurement.Contracts;
 using AlMotaheda.Modules.Procurement.Data;
@@ -115,22 +117,22 @@ internal static class DecideRequisition
     public static void Map(IEndpointRouteBuilder api)
     {
         api.MapPost("/procurement/requisitions/{requisitionId:int}/approve", (int requisitionId, Request request, HttpContext httpContext, ProcurementDbContext db,
-                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken) =>
-                HandleAsync(requisitionId, request, Decision.Approve, httpContext, db, access, views, clock, log, cancellationToken))
+                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, IUserDirectory users, CancellationToken cancellationToken) =>
+                HandleAsync(requisitionId, request, Decision.Approve, httpContext, db, access, views, clock, log, users, cancellationToken))
             .RequirePermission(ProcurementPermissions.Module, PermissionAction.Approve)
             .WithName("ApproveRequisition")
             .WithSummary("Approve a requisition: the project manager first, then an Accountant. 409 own_record, not_project_manager, accountant_step");
 
         api.MapPost("/procurement/requisitions/{requisitionId:int}/reject", (int requisitionId, Request request, HttpContext httpContext, ProcurementDbContext db,
-                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken) =>
-                HandleAsync(requisitionId, request, Decision.Reject, httpContext, db, access, views, clock, log, cancellationToken))
+                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, IUserDirectory users, CancellationToken cancellationToken) =>
+                HandleAsync(requisitionId, request, Decision.Reject, httpContext, db, access, views, clock, log, users, cancellationToken))
             .RequirePermission(ProcurementPermissions.Module, PermissionAction.Approve)
             .WithName("RejectRequisition")
             .WithSummary("Reject a requisition with a reason, at either approval step");
 
         api.MapPost("/procurement/requisitions/{requisitionId:int}/cancel", (int requisitionId, Request request, HttpContext httpContext, ProcurementDbContext db,
-                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken) =>
-                HandleAsync(requisitionId, request, Decision.Cancel, httpContext, db, access, views, clock, log, cancellationToken))
+                IProjectAccess access, ProcurementViews views, CompanyClock clock, ProcurementLog log, IUserDirectory users, CancellationToken cancellationToken) =>
+                HandleAsync(requisitionId, request, Decision.Cancel, httpContext, db, access, views, clock, log, users, cancellationToken))
             .RequirePermission(ProcurementPermissions.Module, PermissionAction.View)
             .WithName("CancelRequisition")
             .WithSummary("Cancel a requisition before anything is ordered (requester, Purchasing or Executive)");
@@ -138,7 +140,7 @@ internal static class DecideRequisition
 
     private static async Task<Results<Ok<RequisitionView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int requisitionId, Request request, Decision decision, HttpContext httpContext, ProcurementDbContext db, IProjectAccess access,
-        ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken)
+        ProcurementViews views, CompanyClock clock, ProcurementLog log, IUserDirectory users, CancellationToken cancellationToken)
     {
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
         {
@@ -223,6 +225,13 @@ internal static class DecideRequisition
             if (decision == Decision.Approve)
             {
                 requisition.Approve(caller.UserId, now, note);
+                if (requisition.Status == RequisitionStatus.ManagerApproved)
+                {
+                    // The manager's step is done: the second approval is an Accountant's.
+                    var accountants = await users.ListActiveAsync([AccessRoles.Accountant], cancellationToken);
+                    db.Notify(accountants.Select(user => user.Id), caller.UserId, NoticeTypes.RequisitionToReview, requisition, requisition.ProjectId,
+                        "طلب شراء اعتمده مدير المشروع بانتظار اعتمادك", "A purchase requisition approved by the project manager is waiting for you");
+                }
             }
             else
             {

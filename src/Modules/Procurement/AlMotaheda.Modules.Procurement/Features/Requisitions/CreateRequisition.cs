@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Procurement.Common;
@@ -45,6 +46,7 @@ internal static class CreateRequisition
         ProcurementViews views,
         CompanyClock clock,
         ProcurementLog log,
+        IProjectDirectory directory,
         CancellationToken cancellationToken)
     {
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
@@ -156,6 +158,13 @@ internal static class CreateRequisition
         }
 
         db.Requisitions.Add(requisition);
+        if (requisition.Status == RequisitionStatus.Submitted)
+        {
+            // Step 1 of the approval is the project's manager.
+            db.Notify(await directory.ManagerIdsAsync(project.ProjectId, cancellationToken), caller.UserId, NoticeTypes.RequisitionSubmitted, requisition, project.ProjectId,
+                "طلب شراء جديد بانتظار اعتمادك", "A new purchase requisition is waiting for your approval");
+        }
+
         await db.SaveChangesAsync(cancellationToken);
         log.RequisitionCreated(caller.UserId, project.ProjectId, requisition.Id, policy.AutoApproveRequisitions);
 

@@ -47,7 +47,9 @@ public sealed class AuditAndNotificationTests(SqlServerFixture database)
         Assert.Equal(cast.ProjectId, notification.GetProperty("projectId").GetInt32());
         Assert.Equal("Your expense or supply was returned for changes", notification.GetProperty("titleEn").GetString());
         Assert.Equal("تمت إعادة المصروف أو التوريد للتعديل", notification.GetProperty("titleAr").GetString());
-        Assert.Equal(0, await UnreadCountAsync(api, cast.Accountant));
+        // (The Accountant is told of the new supplier the Executive added; nothing about the expense.)
+        var accountants = await Json(await api.SendAsync(HttpMethod.Get, "/api/notifications", cast.Accountant));
+        Assert.DoesNotContain(accountants.GetProperty("items").EnumerateArray(), item => item.GetProperty("entityType").GetString() == "ProjectExpense");
 
         // Read: once, by its recipient only. Someone else's notification is 404, like one that doesn't exist.
         var id = notification.GetProperty("id").GetInt64();

@@ -1,6 +1,8 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Finance.Common;
 using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
@@ -180,9 +182,21 @@ internal static class MovePaymentRequest
 
     internal static Task<Results<Ok<PaymentRequestDetails>, ValidationProblem, ProblemHttpResult>> ApproveAsync(
         int requestId, DecisionRequest body, HttpContext httpContext, PaymentRequestWorkflow workflow, CompanyClock clock,
-        CancellationToken cancellationToken) =>
+        FinanceDbContext db, IUserDirectory users, CancellationToken cancellationToken) =>
         DecideAsync(requestId, body, httpContext, workflow, noteRequired: false, "Approve",
-            (request, caller, note, _) => Task.FromResult(StepOutcome.From(request.Approve(caller.UserId, clock.UtcNow, note), request)),
+            async (request, caller, note, token) =>
+            {
+                var outcome = StepOutcome.From(request.Approve(caller.UserId, clock.UtcNow, note), request);
+                if (request.Status == PaymentRequestStatus.Approved)
+                {
+                    // Approved is the Accountants' turn: they pay it out (finance Edit). Told with the approval's save.
+                    var payers = await users.ListActiveAsync([AccessRoles.Accountant], token);
+                    db.Notify(payers.Select(user => user.Id), caller.UserId, NoticeTypes.PaymentRequestToPay, request, request.ProjectId,
+                        "طلب صرف معتمد بانتظار الصرف", "An approved payment request is waiting to be paid");
+                }
+
+                return outcome;
+            },
             cancellationToken);
 
     internal static Task<Results<Ok<PaymentRequestDetails>, ValidationProblem, ProblemHttpResult>> RejectAsync(

@@ -44,7 +44,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             var owned = db.Database.CurrentTransaction is null
                 ? await db.Database.BeginTransactionAsync(cancellationToken)
                 : null;
-            _pending.AddOrUpdate(db, new PendingSave(captured, owned));
+            _pending.AddOrUpdate(db, new PendingSave(captured.Changes, captured.Notices, owned));
         }
 
         return result;
@@ -55,7 +55,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
         if (eventData.Context is { } db && Capture(db) is { } captured)
         {
             var owned = db.Database.CurrentTransaction is null ? db.Database.BeginTransaction() : null;
-            _pending.AddOrUpdate(db, new PendingSave(captured, owned));
+            _pending.AddOrUpdate(db, new PendingSave(captured.Changes, captured.Notices, owned));
         }
 
         return result;
@@ -69,7 +69,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             _pending.Remove(db);
             await using var owned = pending.OwnedTransaction;
 
-            var (sql, parameters) = BuildInsert(pending.Captured);
+            var (sql, parameters) = BuildInsert(db, pending);
             await db.Database.ExecuteSqlRawAsync(sql, parameters, cancellationToken);
 
             if (owned is not null)
@@ -90,7 +90,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             _pending.Remove(db);
             using var owned = pending.OwnedTransaction;
 
-            var (sql, parameters) = BuildInsert(pending.Captured);
+            var (sql, parameters) = BuildInsert(db, pending);
             db.Database.ExecuteSqlRaw(sql, parameters);
             owned?.Commit();
             NotifyAsync(pending.Captured, CancellationToken.None).GetAwaiter().GetResult();
@@ -113,7 +113,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
     /// </summary>
     private async Task NotifyAsync(IReadOnlyList<CapturedChange> captured, CancellationToken cancellationToken)
     {
-        if (!observers.Any())
+        if (!observers.Any() || captured.Count == 0)
         {
             return;
         }
@@ -139,8 +139,11 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
         }
     }
 
-    /// <summary>The audited rows of this save, read before EF saves them (old values are still known), or null.</summary>
-    private static List<CapturedChange>? Capture(DbContext db)
+    /// <summary>
+    /// The audited rows of this save, read before EF saves them (old values are still known), and the notices queued for
+    /// it (<see cref="BusinessNotices"/>); null when there are neither.
+    /// </summary>
+    private static (List<CapturedChange> Changes, List<BusinessNotices.QueuedNotice> Notices)? Capture(DbContext db)
     {
         db.ChangeTracker.DetectChanges();
 
@@ -152,11 +155,13 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             .Select(change => change!)
             .ToList();
 
-        return captured.Count == 0 ? null : captured;
+        var notices = BusinessNotices.Take(db);
+        return captured.Count == 0 && notices.Count == 0 ? null : (captured, notices);
     }
 
-    private (string Sql, object[] Parameters) BuildInsert(IReadOnlyList<CapturedChange> captured)
+    private (string Sql, object[] Parameters) BuildInsert(DbContext db, PendingSave pending)
     {
+        var captured = pending.Captured;
         var occurredAt = time.GetUtcNow().UtcDateTime;
         var userId = httpContextAccessor.HttpContext?.User.GetUserId();
         var traceId = Activity.Current?.TraceId.ToHexString();
@@ -177,7 +182,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
 
         var payload = JsonSerializer.Serialize(new EntitiesChangedPayload(changes.Select(change => change.ToEntityChange()).ToList()), Json);
 
-        var sql = $"""
+        var sql = captured.Count == 0 ? "" : $"""
             INSERT INTO [{PlatformTables.Schema}].[{PlatformTables.AuditEntry}]
                 ([OccurredAt], [UserId], [Module], [EntityType], [EntityKey], [Action], [ProjectId], [Changes], [TraceId])
             SELECT @occurredAt, @userId, [Module], [Entity], [Key], [Action], [ProjectId], [Changes], @traceId
@@ -194,7 +199,7 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             VALUES (@messageId, @type, @payload, @occurredAt, @userId, 0);
             """;
 
-        object[] parameters =
+        List<object> parameters =
         [
             new SqlParameter("@occurredAt", System.Data.SqlDbType.DateTime2) { Value = occurredAt, Scale = 3 },
             new SqlParameter("@userId", System.Data.SqlDbType.Int) { Value = (object?)userId ?? DBNull.Value },
@@ -205,13 +210,32 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
             new SqlParameter("@payload", System.Data.SqlDbType.NVarChar, -1) { Value = payload },
         ];
 
-        return (sql, parameters);
+        // The notices the module queued for this save: one more outbox message, in the same transaction.
+        if (pending.Notices.Count > 0)
+        {
+            var notices = pending.Notices
+                .SelectMany(notice => notice.Recipients.Select(recipient => new NoticeRequest(
+                    recipient, notice.Type, notice.Record.GetType().Name, CapturedChange.KeyOf(db.Entry(notice.Record)), notice.ProjectId, notice.TitleAr, notice.TitleEn)))
+                .DistinctBy(notice => (notice.RecipientUserId, notice.Type, notice.EntityType, notice.EntityKey))
+                .ToList();
+            sql += $"""
+
+                INSERT INTO [{PlatformTables.Schema}].[{PlatformTables.OutboxMessage}]
+                    ([MessageId], [Type], [Payload], [OccurredAt], [UserId], [Attempts])
+                VALUES (@noticeMessageId, @noticeType, @noticePayload, @occurredAt, @userId, 0);
+                """;
+            parameters.Add(new SqlParameter("@noticeMessageId", System.Data.SqlDbType.UniqueIdentifier) { Value = Guid.NewGuid() });
+            parameters.Add(new SqlParameter("@noticeType", System.Data.SqlDbType.VarChar, 100) { Value = PlatformTables.NoticesRequestedMessage });
+            parameters.Add(new SqlParameter("@noticePayload", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(new NoticesRequestedPayload(notices), Json) });
+        }
+
+        return (sql, parameters.ToArray());
     }
 
     private static bool IsAudited(Type type) =>
         AuditedTypes.GetValue(type, candidate => new StrongBox<bool>(candidate.GetCustomAttribute<NotAuditedAttribute>() is null)).Value;
 
-    private sealed record PendingSave(List<CapturedChange> Captured, IDbContextTransaction? OwnedTransaction);
+    private sealed record PendingSave(List<CapturedChange> Captured, List<BusinessNotices.QueuedNotice> Notices, IDbContextTransaction? OwnedTransaction);
 
     /// <summary>One row of the save. Keys of added rows are generated by the database, so they are read after the save.</summary>
     private sealed class CapturedChange
@@ -228,6 +252,9 @@ public sealed class AuditTrailInterceptor(IHttpContextAccessor httpContextAccess
         public Dictionary<string, object?[]> Values { get; } = new(StringComparer.Ordinal);
 
         public string Key { get; private set; } = "";
+
+        /// <summary>The primary key of a tracked record, after its save.</summary>
+        public static string KeyOf(EntityEntry entry) => ReadKey(entry);
 
         private static string ReadKey(EntityEntry entry) =>
             entry.Metadata.FindPrimaryKey() is { } key

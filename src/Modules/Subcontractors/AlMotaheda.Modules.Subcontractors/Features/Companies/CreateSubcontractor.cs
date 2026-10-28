@@ -1,6 +1,8 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Subcontractors.Common;
 using AlMotaheda.Modules.Subcontractors.Data;
 using AlMotaheda.Modules.Subcontractors.Data.Configurations;
@@ -38,6 +40,7 @@ internal static class CreateSubcontractor
         SubcontractorsDbContext db,
         CompanyClock clock,
         SubcontractorsLog log,
+        IUserDirectory users,
         CancellationToken cancellationToken)
     {
         if (SubCaller.From(httpContext.User) is not { } caller)
@@ -60,6 +63,11 @@ internal static class CreateSubcontractor
         var company = new Subcontractor { CreatedAt = clock.UtcNow, CreatedBy = caller.UserId };
         fields!.ApplyTo(company);
         db.Subcontractors.Add(company);
+
+        // A new company is reviewed by the Executives and the Accountants before contracts and payments; told with this save only.
+        var reviewers = await users.ListActiveAsync([AccessRoles.Executive, AccessRoles.Accountant], cancellationToken);
+        db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.SubcontractorRegistered, company, null,
+            $"مقاول باطن جديد بانتظار المراجعة: {company.NameAr}", $"New subcontractor to review: {company.NameEn}");
 
         try
         {

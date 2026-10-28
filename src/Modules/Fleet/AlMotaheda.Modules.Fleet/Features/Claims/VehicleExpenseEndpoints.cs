@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -622,7 +623,7 @@ internal static class VehicleExpenseEndpoints
     /// </summary>
     internal static async Task<Results<Ok<VehicleExpenseView>, ValidationProblem, ProblemHttpResult>> ResubmitAsync(
         int claimId, ResubmitRequest request, HttpContext httpContext, FleetDbContext db, VehicleExpenseViews views, IEmployeeDirectory employees, IPriceControl priceControl,
-        CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
+        CompanyClock clock, FleetLog log, IUserDirectory users, CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -749,6 +750,11 @@ internal static class VehicleExpenseEndpoints
         {
             claim.Notes = notes;
         }
+
+        // Back in review with the evidence asked for: the reviewers hear of it again (the first alert can't repeat).
+        var reviewers = await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken);
+        db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.ClaimResubmitted, claim, claim.ProjectId,
+            "أُعيد إرسال مطالبة مصروف مركبة بالأدلة المطلوبة", "A vehicle expense claim was sent again with the evidence asked for");
 
         AttachmentBinding.Bind(attachments, FleetAttachmentOwners.VehicleExpense, claim.Id, now);
         db.Entry(claim).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
