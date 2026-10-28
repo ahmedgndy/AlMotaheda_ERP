@@ -192,7 +192,7 @@ internal static class MovePaymentRequest
                     // Approved is the Accountants' turn: they pay it out (finance Edit). Told with the approval's save.
                     var payers = await users.ListActiveAsync([AccessRoles.Accountant], token);
                     db.Notify(payers.Select(user => user.Id), caller.UserId, NoticeTypes.PaymentRequestToPay, request, request.ProjectId,
-                        "طلب صرف معتمد بانتظار الصرف", "An approved payment request is waiting to be paid");
+                        "اعتمد {actor} طلب صرف — في انتظار الصرف.", "{actor} approved a payment request — waiting to be paid.");
                 }
 
                 return outcome;

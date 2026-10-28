@@ -933,8 +933,9 @@ internal static class ExpenseSubmission
         }
 
         // Both reviewer roles (Accountant, Executive) are told of every expense waiting for review; one refused
-        // automatically waits for nobody (it stays in their lists).
-        if (!refusedByPrice)
+        // automatically waits for nobody (it stays in their lists), and one above its range is told once, by its price
+        // exception, which goes to the same people (issue 4).
+        if (!refusedByPrice && expense.PriceExceptionId is null)
         {
             alerts.Add<OfficeExpenseSubmittedAlert>(db, await alerts.ReviewersAsync(userId, cancellationToken), custody.Id, OfficeAttachmentOwners.Expense, expense.Id, now);
         }

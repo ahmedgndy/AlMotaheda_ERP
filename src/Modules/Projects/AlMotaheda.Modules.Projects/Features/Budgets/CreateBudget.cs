@@ -138,7 +138,7 @@ internal static class CreateBudget
         // Waiting for an Executive's decision.
         var executives = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
         db.Notify(executives.Select(user => user.Id), caller.UserId, NoticeTypes.BudgetToApprove, budget, projectId,
-            "موازنة مشروع جديدة بانتظار اعتمادك", "A new project budget is waiting for your approval");
+            "أعدّ {actor} موازنة مشروع جديدة — في انتظار اعتمادك.", "{actor} prepared a new project budget — waiting for your approval.");
 
         try
         {

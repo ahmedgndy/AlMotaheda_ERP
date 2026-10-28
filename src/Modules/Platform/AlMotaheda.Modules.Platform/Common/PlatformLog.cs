@@ -13,6 +13,9 @@ internal sealed partial class PlatformLog(ILogger<PlatformLog> logger)
     [LoggerMessage(EventId = 7002, Level = LogLevel.Information, Message = "Outbox dispatch works again after {FailureCount} failure(s)")]
     public partial void DispatchRecovered(int failureCount);
 
+    [LoggerMessage(EventId = 7004, Level = LogLevel.Warning, Message = "Notification details could not be read for {Count} notification(s); the generic texts are kept")]
+    public partial void NoticeDetailsFailed(Exception exception, int count);
+
     [LoggerMessage(EventId = 7003, Level = LogLevel.Error, Message = "Outbox message {MessageId} failed (attempt {Attempt})")]
     public partial void MessageFailed(Exception exception, long messageId, int attempt);
 

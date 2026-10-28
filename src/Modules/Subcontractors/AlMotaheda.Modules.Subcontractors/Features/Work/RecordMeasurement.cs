@@ -202,7 +202,7 @@ internal static class RecordMeasurement
 
         // Recorded is waiting for the project manager's review.
         db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.MeasurementRecorded, measurement, projectId,
-            "مقايسة أعمال مقاول باطن جديدة بانتظار المراجعة", "A new subcontractor progress measurement is waiting for review");
+            "سجّل {actor} مقايسة أعمال مقاول باطن جديدة — في انتظار المراجعة.", "{actor} recorded a new subcontractor progress measurement — waiting for review.");
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
 

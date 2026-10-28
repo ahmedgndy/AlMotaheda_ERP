@@ -107,6 +107,7 @@ internal sealed class OutboxDispatcher(
 
         var live = new List<LiveMessage>();
         var stored = new List<Notification>();
+        var actors = new List<(Notification, int?)>();
         var changed = new List<EntityChange>();
         foreach (var message in messages)
         {
@@ -117,6 +118,7 @@ internal sealed class OutboxDispatcher(
                 changed.AddRange(ChangedRecords(message));
                 db.Notifications.AddRange(notifications);
                 stored.AddRange(notifications);
+                actors.AddRange(notifications.Select(notification => (notification, message.UserId)));
                 live.AddRange(changes);
                 message.ProcessedAt = time.GetUtcNow().UtcDateTime;
                 message.LastError = null;
@@ -128,6 +130,9 @@ internal sealed class OutboxDispatcher(
                 log.MessageFailed(exception, message.Id, message.Attempts);
             }
         }
+
+        // Who did what to which record (issue 4), before the texts are stored.
+        await scope.ServiceProvider.GetRequiredService<NotificationTexts>().ApplyAsync(actors, cancellationToken);
 
         await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);

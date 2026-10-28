@@ -162,7 +162,7 @@ internal static class CreateRequisition
         {
             // Step 1 of the approval is the project's manager.
             db.Notify(await directory.ManagerIdsAsync(project.ProjectId, cancellationToken), caller.UserId, NoticeTypes.RequisitionSubmitted, requisition, project.ProjectId,
-                "طلب شراء جديد بانتظار اعتمادك", "A new purchase requisition is waiting for your approval");
+                "أرسل {actor} طلب شراء جديدًا — في انتظار اعتمادك.", "{actor} sent a new purchase requisition — waiting for your approval.");
         }
 
         await db.SaveChangesAsync(cancellationToken);

@@ -169,7 +169,7 @@ internal static class CreateDailyReport
             .Select(member => member.UserId)
             .ToListAsync(cancellationToken);
         db.Notify(reviewers, caller.UserId, NoticeTypes.DailyReportSubmitted, report, projectId,
-            $"تقرير يومي جديد بتاريخ {report.ReportDate:yyyy-MM-dd} بانتظار المراجعة", $"A daily report for {report.ReportDate:yyyy-MM-dd} is waiting for review");
+            $"أرسل {{actor}} التقرير اليومي ليوم {report.ReportDate:yyyy-MM-dd} — في انتظار المراجعة.", $"{{actor}} sent the daily report for {report.ReportDate:yyyy-MM-dd} — waiting for review.");
 
         try
         {

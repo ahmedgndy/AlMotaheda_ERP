@@ -107,6 +107,43 @@ public sealed class BusinessNoticeTests(SqlServerFixture database)
         Assert.Empty(await ListAsync(api, cast.Engineer, "ProjectMemberAdded"));
     }
 
+    [DatabaseFact]
+    public async Task One_event_is_one_detailed_notification_per_person_a_retry_adds_none_and_another_event_its_own()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-004");
+        var supplier = await api.CreateSupplierAsync(cast.Executive, "Delta Steel");
+        var key = Guid.NewGuid().ToString();
+        var body = SupplyBody(supplier, 4m, 950m, "Credit", new() { ["idempotencyKey"] = key, ["itemName"] = "Rebar 12mm" });
+
+        // Recorded once, then sent again with the same key (a retry after a timeout): one record, one notification.
+        var first = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/expenses", cast.Engineer, body);
+        await EnsureStatus(first, HttpStatusCode.Created);
+        var again = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/expenses", cast.Engineer, body);
+        await EnsureStatus(again, HttpStatusCode.OK);
+        var told = Assert.Single(await WaitForAsync(api, cast.Manager, "CostRecorded"));
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Single(await ListAsync(api, cast.Manager, "CostRecorded"));
+
+        // It says who sent what, for how much, on which project.
+        var titleAr = told.GetProperty("titleAr").GetString()!;
+        Assert.StartsWith("أرسل المهندس ", titleAr);
+        Assert.Contains("توريد «Rebar 12mm»", titleAr);
+        Assert.Contains("بقيمة 3,800 جنيه", titleAr);
+        Assert.Contains("لمشروع BDR-NOTE-004", titleAr);
+        Assert.Contains("في انتظار المراجعة", titleAr);
+
+        // A second, different expense is a second notification.
+        await api.RecordAsync(cast.Engineer, cast.ProjectId, SupplyBody(supplier, 1m, 950m, "Credit", new() { ["itemName"] = "Rebar 16mm" }));
+        var both = await WaitForAsync(api, cast.Manager, "CostRecorded", atLeast: 2);
+        Assert.Equal(2, both.Count);
+
+        // Read state is the reader's own: the manager reading one leaves one unread for them.
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/notifications/{told.GetProperty("id").GetInt64()}/read", cast.Manager), HttpStatusCode.NoContent);
+        var unread = await Json(await api.SendAsync(HttpMethod.Get, "/api/notifications?unreadOnly=true&pageSize=100", cast.Manager));
+        Assert.Single(unread.GetProperty("items").EnumerateArray(), item => item.GetProperty("type").GetString() == "CostRecorded");
+    }
+
     private static async Task<List<JsonElement>> ListAsync(ProjectsApi api, Session session, string type)
     {
         var response = await api.SendAsync(HttpMethod.Get, "/api/notifications?pageSize=100", session);
@@ -115,13 +152,13 @@ public sealed class BusinessNoticeTests(SqlServerFixture database)
     }
 
     /// <summary>The dispatcher runs in the background after the commit: wait until one of <paramref name="type"/> is stored.</summary>
-    private static async Task<List<JsonElement>> WaitForAsync(ProjectsApi api, Session session, string type)
+    private static async Task<List<JsonElement>> WaitForAsync(ProjectsApi api, Session session, string type, int atLeast = 1)
     {
         var timer = Stopwatch.StartNew();
         while (true)
         {
             var found = await ListAsync(api, session, type);
-            if (found.Count > 0 || timer.Elapsed > TimeSpan.FromSeconds(30))
+            if (found.Count >= atLeast || timer.Elapsed > TimeSpan.FromSeconds(30))
             {
                 return found;
             }

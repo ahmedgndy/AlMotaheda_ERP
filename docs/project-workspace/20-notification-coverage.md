@@ -101,3 +101,42 @@ These events still notify nobody. Each needs its owner to confirm who should hea
 - driver assigned to a vehicle;
 - vehicle violation recorded (the driver is an HR employee, and the module doesn't know their user account);
 - HR answering an employee's request. This one sends the wrong type and text; it is a correctness bug handled under issue 4.
+
+## Text and duplicates (issue 4)
+
+### What a notification says
+
+A notification names the actor, what happened, the record, its project, and, where the readers may see money, the amount. An example: "أرسل المهندس محمد أيمن توريد «حديد 12 مم» بقيمة 12,500 جنيه لمشروع NT-2026-01 – برج النيل — في انتظار المراجعة."
+
+- **How the text is built:** the dispatcher composes it (`Platform/Notifications/NotificationTexts.cs`) just before storing the notification.
+  - The actor's role and name come from the user directory.
+  - The record's details come from the module that owns it, through `BuildingBlocks.Data/NoticeDetails.cs` (`INoticeDetails`).
+- **Which modules describe their records:**
+
+  | Module | Records |
+  |---|---|
+  | Projects | expenses and supplies, cost and price alerts, location alerts with the engineer's name, daily reports |
+  | Fleet | fuel and vehicle claims, with the driver, the vehicle and the reviewer's reason |
+  | Finance | payment requests, custody transfers with both ends |
+  | Workforce | daily sheets, weekly settlements |
+  | Subcontractors | subcontract reviews |
+
+- **The actor in modules' own notices:** a module's own notice puts `{actor}` in its title, and the dispatcher fills it in.
+- **Fallback:** a record nobody describes keeps the generic text.
+- **Fixed once stored:** texts are stored when the notification is made. Notifications made before this change keep their old text.
+- **What a text never contains:** a treasury or custody balance, a salary, or an identity number.
+- **When an amount appears:** only on notices to people who approve, review or pay that amount. These are:
+  - costs and supplies waiting for review;
+  - price exceptions;
+  - claims waiting for review;
+  - payment requests;
+  - custody transfers;
+  - weekly settlements.
+
+### Duplicates: what was wrong and what changed
+
+- **One event, two notifications.** A record priced above its reference range told the same people twice, once as "new cost" and once as "price above range". This happened for project expenses, office expenses and vehicle claims. Now only the price-exception notice is sent, because its recipients include every reviewer of the generic one.
+- **Wrong notice for an HR answer.** HR answering an employee added an "HR request waiting for you" alert row to the employee. A second answer broke that row's unique index (a 500). Now the employee gets one `HrRequestAnswered` notice per answer. The dead `HrRequestMessage` rule was removed, and a rule whose record has no noun no longer stops the outbox batch.
+- **Retries.** A request repeated with its idempotency key returns the first record and saves nothing, so it never notifies again. The `UX_Notification_Source` index covers a re-handled outbox message.
+- **Distinct events.** Two different records are two notifications.
+- **Read state.** It is per recipient: one row per person.

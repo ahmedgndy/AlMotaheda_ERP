@@ -286,7 +286,6 @@ internal static class NotificationRules
         new("HrRequest", "Approved", "SubmittedBy", NotificationTypes.HrRequestDecided),
         new("HrRequest", "Rejected", "SubmittedBy", NotificationTypes.HrRequestDecided),
         new("HrRequest", "Closed", "SubmittedBy", NotificationTypes.HrRequestDecided),
-        new("HrRequestMessage", null, "RecipientUserId", NotificationTypes.HrRequestAnswered),
         // Office management (Office): the custodian hears every decision on what they submitted; reviewers hear of new
         // items through alert rows (one per reviewer, the submitter never told about their own record).
         new("OfficeExpense", "Approved", "CreatedBy", NotificationTypes.RecordApproved),
@@ -314,6 +313,9 @@ internal static class NotificationRules
         new("VehicleTrackingAlert", "Recovered", "RecipientUserId", NotificationTypes.VehicleTrackingBack),
     ];
 
+    /// <summary>The generic name of a record type in both languages, or null when it has none.</summary>
+    public static (string En, string Ar)? NounOf(string entity) => Nouns.TryGetValue(entity, out var noun) ? noun : null;
+
     /// <summary>The notifications one changed record causes. <paramref name="actorUserId"/> made the change.</summary>
     public static IReadOnlyList<NotificationDraft> For(EntityChange change, int? actorUserId)
     {
@@ -337,7 +339,8 @@ internal static class NotificationRules
                 continue;
             }
 
-            var (en, ar) = Titles(rule.Type, Nouns[rule.Entity]);
+            // A rule whose record has no noun must not stop the batch (an unknown key is no handled failure).
+            var (en, ar) = Titles(rule.Type, Nouns.TryGetValue(rule.Entity, out var noun) ? noun : ("record", "السجل"));
             drafts.Add(new NotificationDraft(recipient, rule.Type, ar, en));
         }
 

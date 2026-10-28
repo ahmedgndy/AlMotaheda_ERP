@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Modules;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Finance.Bank;
@@ -53,6 +54,7 @@ public sealed class FinanceModule : IModule
         services.AddScoped<PaymentRequestViews>();
         services.AddScoped<PaymentRequestWorkflow>();
         services.AddScoped<IPaymentRequests, PaymentRequestsContract>();
+        services.AddScoped<INoticeDetails, FinanceNoticeDetails>();
         services.AddScoped<IReportSource, FinanceReports>();
 
         // The treasury and the custody hierarchy.

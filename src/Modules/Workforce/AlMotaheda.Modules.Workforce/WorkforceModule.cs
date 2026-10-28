@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Modules;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Finance.Contracts;
@@ -39,6 +40,7 @@ public sealed class WorkforceModule : IModule
         services.AddCompanyClock();
         services.AddSingleton<WorkforceLog>();
         services.AddScoped<ILaborItemCosts, LaborItemCosts>();
+        services.AddScoped<INoticeDetails, WorkforceNoticeDetails>();
         services.AddScoped<IProjectCostSource, LaborCostSource>();
         services.AddScoped<IWorkInboxSource, WorkforceInboxSource>();
         services.AddScoped<IPersonalOverviewSource, Integration.WorkforcePersonalOverview>();

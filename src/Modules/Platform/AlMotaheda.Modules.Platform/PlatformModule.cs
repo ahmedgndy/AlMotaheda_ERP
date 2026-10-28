@@ -9,6 +9,7 @@ using AlMotaheda.Modules.Platform.Features.Audit;
 using AlMotaheda.Modules.Platform.Features.Devices;
 using AlMotaheda.Modules.Platform.Features.Notifications;
 using AlMotaheda.Modules.Platform.Live;
+using AlMotaheda.Modules.Platform.Notifications;
 using AlMotaheda.Modules.Platform.Outbox;
 using AlMotaheda.Modules.Platform.Push;
 using AlMotaheda.Modules.Platform.Startup;
@@ -56,6 +57,7 @@ public sealed class PlatformModule : IModule
         services.AddHttpClient(FcmPushSender.HttpClientName, client => client.Timeout = TimeSpan.FromSeconds(10));
         services.AddSingleton<IPushSender, FcmPushSender>();
         services.AddScoped<PushDelivery>();
+        services.AddScoped<NotificationTexts>();
 
         // Cache removal: the same dependency map as the live signals.
         services.AddSingleton<IChangeObserver, CacheInvalidation>();

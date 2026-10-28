@@ -106,11 +106,12 @@ public sealed class CostManagementTests(SqlServerFixture database)
         Assert.Equal(2_800m, recorded.Money("amount"));
 
         // A price exception case is opened in the record's own save (the Warn policy: for the inbox and the reports, no gate);
-        // the manager, the Executive and the accountant are alerted about it, the manager about the new cost.
+        // the manager, the Executive and the accountant are alerted about it, once: the price exception's alert replaces the
+        // generic "new cost" one, which would tell the manager a second time about the same record (issue 4).
         Assert.Equal("Pending", check.GetProperty("exception").GetProperty("status").GetString());
         var alerts = await api.QueryAsync(db => db.CostAlerts.Where(alert => alert.ExpenseId == recorded.Id())
             .Select(alert => new { Kind = EF.Property<string>(alert, "Kind"), alert.RecipientUserId }).ToListAsync());
-        Assert.Single(alerts, alert => alert.Kind == "CostRecorded");
+        Assert.DoesNotContain(alerts, alert => alert.Kind == "CostRecorded");
         var told = await api.QueryAsync(db => db.PriceExceptionAlerts.Where(alert => alert.Exception.SourceId == recorded.Id()).Select(alert => alert.RecipientUserId).ToListAsync());
         Assert.Equal(3, told.Count);
         Assert.DoesNotContain(cast.Engineer.UserId, told);

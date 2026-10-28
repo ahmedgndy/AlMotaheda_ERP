@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Modules;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Common;
@@ -54,6 +55,7 @@ public sealed class ProjectsModule : IModule
         services.AddCompanyClock();
         services.AddScoped<WorkspaceAccess>();
         services.AddScoped<IProjectAccess, ProjectAccessContract>();
+        services.AddScoped<INoticeDetails, ProjectNoticeDetails>();
         services.AddScoped<IVisibleProjects, VisibleProjectsContract>();
         services.AddScoped<IPaymentSource, SupplierPaymentSource>();
         services.AddScoped<IPaymentSource, CustodyFundingSource>();

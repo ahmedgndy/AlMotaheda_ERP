@@ -67,7 +67,7 @@ internal static class CreateSubcontractor
         // A new company is reviewed by the Executives and the Accountants before contracts and payments; told with this save only.
         var reviewers = await users.ListActiveAsync([AccessRoles.Executive, AccessRoles.Accountant], cancellationToken);
         db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.SubcontractorRegistered, company, null,
-            $"مقاول باطن جديد بانتظار المراجعة: {company.NameAr}", $"New subcontractor to review: {company.NameEn}");
+            $"أضاف {{actor}} مقاول باطن جديدًا: {company.NameAr} — برجاء المراجعة.", $"{{actor}} added a new subcontractor: {company.NameEn} — please review.");
 
         try
         {

@@ -73,7 +73,7 @@ internal static class CreateSupplier
         // A new supplier is reviewed by the Executives and the Accountants (prices, payments); told with this save only.
         var reviewers = await users.ListActiveAsync([AccessRoles.Executive, AccessRoles.Accountant], cancellationToken);
         db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.SupplierRegistered, supplier, null,
-            $"مورد جديد بانتظار المراجعة: {supplier.NameAr}", $"New supplier to review: {supplier.NameEn}");
+            $"أضاف {{actor}} موردًا جديدًا: {supplier.NameAr} — برجاء المراجعة.", $"{{actor}} added a new supplier: {supplier.NameEn} — please review.");
 
         try
         {

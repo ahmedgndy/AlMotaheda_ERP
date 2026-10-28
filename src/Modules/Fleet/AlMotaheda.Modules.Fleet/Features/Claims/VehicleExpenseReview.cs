@@ -201,7 +201,7 @@ internal static class VehicleExpenseReview
                 // Escalated is the Executives' decision now; the submitter hears through the status rule.
                 var deciders = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
                 db.Notify(deciders.Select(user => user.Id), caller.UserId, NoticeTypes.ClaimEscalatedToExecutive, tracked, tracked.ProjectId,
-                    "مطالبة مصروف مركبة صُعّدت إليك للقرار", "A vehicle expense claim was escalated to you for a decision");
+                    "صعّد {actor} مطالبة مصروف مركبة إليك للقرار.", "{actor} escalated a vehicle expense claim to you for a decision.");
             }
 
             if (outcome == VehicleExpenseStatus.Rejected)

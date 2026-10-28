@@ -45,8 +45,11 @@ public sealed class AuditAndNotificationTests(SqlServerFixture database)
         Assert.Equal("ProjectExpense", notification.GetProperty("entityType").GetString());
         Assert.Equal(recorded.Id().ToString(), notification.GetProperty("entityKey").GetString());
         Assert.Equal(cast.ProjectId, notification.GetProperty("projectId").GetInt32());
-        Assert.Equal("Your expense or supply was returned for changes", notification.GetProperty("titleEn").GetString());
-        Assert.Equal("تمت إعادة المصروف أو التوريد للتعديل", notification.GetProperty("titleAr").GetString());
+        // Who returned what, and why (issue 4).
+        Assert.StartsWith("Accountant ", notification.GetProperty("titleEn").GetString());
+        Assert.Contains("returned the supply", notification.GetProperty("titleEn").GetString());
+        Assert.StartsWith("أعاد المحاسب ", notification.GetProperty("titleAr").GetString());
+        Assert.EndsWith("للتعديل — السبب: Attach the delivery note.", notification.GetProperty("titleAr").GetString());
         // (The Accountant is told of the new supplier the Executive added; nothing about the expense.)
         var accountants = await Json(await api.SendAsync(HttpMethod.Get, "/api/notifications", cast.Accountant));
         Assert.DoesNotContain(accountants.GetProperty("items").EnumerateArray(), item => item.GetProperty("entityType").GetString() == "ProjectExpense");

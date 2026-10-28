@@ -230,7 +230,7 @@ internal static class DecideRequisition
                     // The manager's step is done: the second approval is an Accountant's.
                     var accountants = await users.ListActiveAsync([AccessRoles.Accountant], cancellationToken);
                     db.Notify(accountants.Select(user => user.Id), caller.UserId, NoticeTypes.RequisitionToReview, requisition, requisition.ProjectId,
-                        "طلب شراء اعتمده مدير المشروع بانتظار اعتمادك", "A purchase requisition approved by the project manager is waiting for you");
+                        "اعتمد {actor} طلب شراء بصفته مدير المشروع — في انتظار اعتمادك.", "{actor} approved a purchase requisition as project manager — waiting for you.");
                 }
             }
             else

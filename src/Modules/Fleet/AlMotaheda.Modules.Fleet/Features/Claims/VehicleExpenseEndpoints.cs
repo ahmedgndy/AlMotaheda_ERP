@@ -556,8 +556,11 @@ internal static class VehicleExpenseEndpoints
         claim.Flags.AddRange(flags.Select(flag => new VehicleExpenseFlag { Kind = flag.Kind, Detail = flag.Detail, RelatedExpenseId = flag.RelatedExpenseId, CreatedAt = now }));
         db.VehicleExpenses.Add(claim);
 
-        // The accountants and the Executives hear of it; never the submitter.
-        var watchers = (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken)).Select(user => user.Id).Where(id => id != caller.UserId).Distinct().ToList();
+        // The accountants and the Executives hear of it; never the submitter. Above the range on a project the price
+        // exception opened below tells them (and the project's managers) about this claim: one notice each (issue 4).
+        var watchers = escalateForPrice && projectId != 0 && verdict is not null
+            ? []
+            : (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken)).Select(user => user.Id).Where(id => id != caller.UserId).Distinct().ToList();
         db.VehicleExpenseAlerts.AddRange(watchers.Select(recipient => new VehicleExpenseAlert { Expense = claim, RecipientUserId = recipient, CreatedAt = now }));
 
         try
@@ -754,7 +757,7 @@ internal static class VehicleExpenseEndpoints
         // Back in review with the evidence asked for: the reviewers hear of it again (the first alert can't repeat).
         var reviewers = await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken);
         db.Notify(reviewers.Select(user => user.Id), caller.UserId, NoticeTypes.ClaimResubmitted, claim, claim.ProjectId,
-            "أُعيد إرسال مطالبة مصروف مركبة بالأدلة المطلوبة", "A vehicle expense claim was sent again with the evidence asked for");
+            "أعاد {actor} إرسال مطالبة مصروف مركبة بالمستندات المطلوبة — في انتظار المراجعة.", "{actor} sent a vehicle expense claim again with the evidence asked for — waiting for review.");
 
         AttachmentBinding.Bind(attachments, FleetAttachmentOwners.VehicleExpense, claim.Id, now);
         db.Entry(claim).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
