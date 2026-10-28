@@ -246,6 +246,35 @@ public sealed partial class VehicleCustodyTests
         Assert.Equal((petrol95, "WithinRange", 18.5m), (filled.GetProperty("priceItemId").GetInt32(), filled.GetProperty("priceCheck").GetString(), filled.GetProperty("effectiveUnitPrice").GetDecimal()));
     }
 
+    [DatabaseFact]
+    public async Task The_three_figures_read_from_the_pump_are_kept_with_the_claim_of_its_vehicle_and_a_retry_is_the_same_claim()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await VehicleCastAsync(api);
+        await FuelItemAsync(api, cast, "سولار", "Diesel", 12m, 20m);
+
+        // Total, litres and price per litre as the phone read them (issue 5): kept as read, on the claim of that vehicle.
+        var body = await FuelBody(api, cast.Driver, cast.VehicleId, 500m, Read(500m, liters: 36.36m, unitPrice: 13.75m));
+        var claim = await Submitted(api, cast.Driver, body);
+        var stored = await Json(await api.SendAsync(HttpMethod.Get, $"/api/vehicle-expenses/{claim.Id()}", cast.Accountant));
+        Assert.Equal((cast.VehicleId, 500m, 500m, 36.36m, 13.75m, "Ocr"), (stored.GetProperty("vehicleId").GetInt32(), stored.GetProperty("amount").GetDecimal(),
+            stored.GetProperty("ocrAmount").GetDecimal(), stored.GetProperty("ocrLiters").GetDecimal(), stored.GetProperty("ocrUnitPrice").GetDecimal(), stored.GetProperty("amountSource").GetString()));
+        Assert.Empty(stored.GetProperty("flags").EnumerateArray());
+
+        // The same submission again (a retry after a timeout) is the same claim, and the custody holds it once.
+        var again = await api.SendAsync(HttpMethod.Post, "/api/vehicle-expenses", cast.Driver, body);
+        Assert.True(again.IsSuccessStatusCode, $"{(int)again.StatusCode}");
+        Assert.Equal(claim.Id(), (await Json(again)).Id());
+        Assert.Equal(500m, Figure(await Custody(api, cast.Accountant, cast.VehicleId), "pending"));
+
+        // A reading whose litres × price don't give the total is kept as read and flagged for the reviewer, never corrected
+        // (one fuel claim at a time per vehicle: the first is decided first).
+        await Reviewed(api, cast.Accountant, claim, "reject", note: "Test: decided to allow the next claim");
+        var odd = await Submitted(api, cast.Driver, await FuelBody(api, cast.Driver, cast.VehicleId, 500m, Read(500m, liters: 30m, unitPrice: 13.75m)));
+        Assert.Equal(500m, odd.GetProperty("amount").GetDecimal());
+        Assert.Contains(odd.GetProperty("flags").EnumerateArray(), flag => flag.GetProperty("kind").GetString() == "PumpReadingInconsistent");
+    }
+
     private static object Read(decimal amount, decimal? liters = null, decimal? unitPrice = null, decimal confidence = 0.97m) =>
         new { source = "Ocr", ocrAmount = amount, ocrLiters = liters, ocrUnitPrice = unitPrice, confidence, engine = "mlkit-latin", text = $"TOTAL {amount:0.00}" };
 
