@@ -199,6 +199,13 @@ internal static class OfficeCashCountEndpoints
                 : OfficeProblems.KeyUsedElsewhere();
         }
 
+        // A difference is measured against the recorded balance, which only changes once a waiting difference is
+        // decided: a second count before that would post the same shortage or surplus twice.
+        if (await db.CashCounts.AsNoTracking().AnyAsync(count => count.CustodyId == custody.Id && count.Status == OfficeCashCountStatus.Submitted, cancellationToken))
+        {
+            return OfficeProblems.CountWaiting();
+        }
+
         var recorded = await CustodyLedger.RecordedAsync(db, custody.Id, cancellationToken);
         var difference = counted - recorded;
         if (difference != 0 && explanation is null)

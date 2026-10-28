@@ -174,6 +174,14 @@ internal sealed partial class Demo
             Log.New($"quotations submitted to the Executive ({rfq.Str("status")})");
         }
 
+        if (rfq.Str("status") == "Submitted" && five)
+        {
+            // Quotations need procurement Edit, which in the five-account set only the Executive holds; whoever
+            // submitted them never selects from them (four-eyes), so the set waits for a second Executive.
+            Log.Kept($"quotations {rfq.Str("number")}: Submitted, waiting for a second Executive to select (the submitter never selects)");
+            return;
+        }
+
         if (rfq.Str("status") == "Submitted")
         {
             rfq = await ceo.PostAsync($"{rfqPath}/select", new { quotationId = cheapest.Id(), note = $"{Marker} as recommended", rowVersion = rfq.RowVersion() });

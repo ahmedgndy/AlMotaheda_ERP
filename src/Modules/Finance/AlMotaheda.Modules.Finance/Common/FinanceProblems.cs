@@ -43,6 +43,10 @@ internal static class FinanceProblems
     public static ProblemHttpResult OwnRequest() =>
         ApiProblem.Create(StatusCodes.Status409Conflict, OwnRecord, "You created this request, so someone else must decide it.");
 
+    /// <summary>A reversal corrects money that moved: someone who did not pay it out or receive it decides that.</summary>
+    public static ProblemHttpResult OwnMovement() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, OwnRecord, "You paid out or received this cash, so someone else must reverse it.");
+
     public static ProblemHttpResult NotPayableAnymore(string reason) =>
         ApiProblem.Create(StatusCodes.Status409Conflict, NotPayable, reason);
 

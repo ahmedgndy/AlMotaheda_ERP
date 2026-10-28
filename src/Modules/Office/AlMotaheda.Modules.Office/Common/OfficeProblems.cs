@@ -9,6 +9,7 @@ internal static class OfficeProblems
 {
     public const string InvalidStatus = "invalid_status";
     public const string OwnRecord = "own_record";
+    public const string CountPending = "cash_count_pending";
     public const string NotHolder = "not_custodian";
     public const string CustodyInactive = "custody_inactive";
     public const string CustodyNotEmpty = "custody_not_empty";
@@ -82,6 +83,10 @@ internal static class OfficeProblems
 
     public static ProblemHttpResult PriceRefused(decimal unitPrice, decimal maxPrice) =>
         Conflict(PriceBlocked, $"The unit price {unitPrice:0.00} is above the highest allowed price {maxPrice:0.00}, and the company policy refuses it.");
+
+    /// <summary>A count with a difference waits for review: a second one would count the same difference again.</summary>
+    public static ProblemHttpResult CountWaiting() =>
+        Conflict(CountPending, "A cash count of this custody with a difference is waiting for review. Wait for its decision before counting again.");
 
     public static ProblemHttpResult ApprovedAlready() =>
         Conflict(AlreadyApproved, "You already approved this round. A second approver is needed.");

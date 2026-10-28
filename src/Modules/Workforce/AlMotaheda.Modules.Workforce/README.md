@@ -122,8 +122,9 @@ carry an `idempotencyKey` (a GUID): the same key again returns the first payment
 
 ## Known limits (accepted)
 
-- No correction of an approved sheet and no undo of an approval (open question 3). Only the item links of an approved
-  line can change.
+- An approved line changes only through a labor correction that another person approves (decision M4); the line's
+  amounts before and after are kept on the `LineCorrection`. Its item links can also change. There is no undo of an
+  approval (open question 3).
 - No worker advances, hourly or weekly wages, or weekly payroll runs (W2, W3, open question 4).
 - The labor figures are computed per request from flat rows of one project (decision G5). A very large project would
   move the fully paid and unpaid rows to SQL aggregation, never to a stored total.

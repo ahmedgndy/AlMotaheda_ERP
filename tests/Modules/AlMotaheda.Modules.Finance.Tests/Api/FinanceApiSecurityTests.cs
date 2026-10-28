@@ -43,7 +43,7 @@ public sealed class FinanceApiSecurityTests
         { "POST", "/api/custody-transfers", "custody:CA" },
         { "POST", "/api/custody-transfers/1/approve", "payments:A" },
         { "POST", "/api/custody-transfers/1/reject", "payments:A" },
-        { "POST", "/api/custody-transfers/1/disburse", "custody:V" },
+        { "POST", "/api/custody-transfers/1/disburse", "custody:VC" },
         // A holder without custody View (a site engineer, decision P5) still sees, receives and cancels their own.
         { "POST", "/api/custody-transfers/1/receive", "custody:VC" },
         { "POST", "/api/custody-transfers/1/cancel", "custody:VC" },

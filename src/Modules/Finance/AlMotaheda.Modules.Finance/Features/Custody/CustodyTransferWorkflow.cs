@@ -201,7 +201,9 @@ internal sealed class CustodyTransferWorkflow(
             return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
         }
 
-        if (await AvailableOnSourceAsync(transfer, source, cancellationToken) is { } available && transfer.Amount > available && policy.Blocks)
+        // The treasury never goes below zero (a bank or cash box can't); a custody follows the company's balance policy.
+        if (await AvailableOnSourceAsync(transfer, source, cancellationToken) is { } available && transfer.Amount > available
+            && (policy.Blocks || transfer.SourceKind == TransferEndpointKind.Treasury))
         {
             return new TransferOutcome(transfer.SourceKind == TransferEndpointKind.Treasury
                 ? FinanceProblems.NotEnoughTreasury(available, transfer.Amount)
@@ -249,7 +251,7 @@ internal sealed class CustodyTransferWorkflow(
 
             // What the treasury can give, with this transfer's own reservation counted as available to it.
             var available = await AvailableOnSourceAsync(transfer, null, cancellationToken) ?? 0;
-            if (policy.Blocks && transfer.Amount > available)
+            if (transfer.Amount > available)
             {
                 return new TransferOutcome(FinanceProblems.NotEnoughTreasury(available, transfer.Amount));
             }
@@ -362,6 +364,12 @@ internal sealed class CustodyTransferWorkflow(
         if (!transfer.CanMoveTo(CustodyTransferStatus.Reversed))
         {
             return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
+        }
+
+        // Four eyes on a correction: whoever paid the cash out or received it doesn't reverse it themselves.
+        if (transfer.DisbursedBy == caller.UserId || transfer.ReceivedBy == caller.UserId)
+        {
+            return new TransferOutcome(FinanceProblems.OwnMovement());
         }
 
         var received = transfer.Status == CustodyTransferStatus.Received;

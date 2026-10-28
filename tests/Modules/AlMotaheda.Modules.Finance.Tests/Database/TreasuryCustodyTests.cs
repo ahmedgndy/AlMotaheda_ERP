@@ -16,7 +16,8 @@ namespace AlMotaheda.Modules.Finance.Tests.Database;
 [Collection(SqlServerCollection.Name)]
 public sealed class TreasuryCustodyTests(SqlServerFixture database)
 {
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow);
+    // The company date (Africa/Cairo), as the server dates records; the UTC date differs between 00:00 and 03:00.
+    private static readonly DateOnly Today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")));
 
     [DatabaseFact]
     public async Task The_opening_balance_is_set_once_and_a_funding_moves_cash_from_the_treasury_to_the_accountants_custody()
@@ -111,6 +112,24 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task The_treasury_never_goes_below_zero_even_under_the_warn_policy()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
+        var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
+
+        // Warn lets a custody go negative; a bank account or cash box can't, so approving more than it holds is refused.
+        var tooMuch = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 2_000_000m, Guid.NewGuid())));
+        Assert.Equal("treasury_insufficient", await CodeOf(await Step(api, cast.Executive, tooMuch, "approve")));
+        await Stepped(api, cast.Executive, tooMuch, "reject", new { note = "More than the cash box holds" });
+
+        // Within what it holds, it goes through.
+        var fits = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 400_000m, Guid.NewGuid())));
+        Assert.Equal("Approved", (await Stepped(api, cast.Executive, fits, "approve")).GetProperty("status").GetString());
+    }
+
+    [DatabaseFact]
     public async Task Nobody_reads_funds_approves_adjusts_or_reverses_without_the_right_and_nobody_decides_their_own()
     {
         await using var api = await ProjectsApi.StartAsync(database);
@@ -118,10 +137,10 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
         var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
 
-        // R: the engineer (custody View, Create) opens no accounts and doesn't see the Accountant's.
+        // R: the engineer (custody Create only, decision P5) opens no accounts and reads none: no custody View at all.
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, "/api/custody-accounts", cast.Engineer, AccountBody(cast.Engineer.UserId))).StatusCode);
-        Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
-        Assert.Empty((await Json(await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer))).GetProperty("items").EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/treasury", cast.Engineer)).StatusCode);
 
         // Cash out of the treasury needs finance Create: the engineer can't ask for it, even into their own project custody.
@@ -156,6 +175,8 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         Assert.Equal("own_record", await CodeOf(await api.SendAsync(HttpMethod.Post, $"/api/custody-accounts/{account.Id()}/adjustments", cast.Accountant, Adjustment(-10m, Today))));
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Engineer, transfer, "reverse", new { reason = "No" })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Manager, transfer, "reverse", new { reason = "No" })).StatusCode);
+        // Four eyes on the correction: the Accountant paid this cash out and received it, so someone else reverses it.
+        Assert.Equal("own_record", await CodeOf(await Step(api, cast.Accountant, transfer, "reverse", new { reason = "Counted twice" })));
 
         // A reversal by a reviewer puts the cash back: opposite movements, the ledger nets to zero.
         var reversed = await Stepped(api, cast.Executive, transfer, "reverse", new { reason = "Counted twice" });

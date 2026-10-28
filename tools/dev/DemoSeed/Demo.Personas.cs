@@ -71,12 +71,16 @@ internal sealed partial class Demo
         text.AppendLine("# AlMotaheda ERP - development test accounts. LOCAL ONLY: never commit, share or use on the production server.");
         text.AppendLine($"# API: {http.BaseAddress} (development database only). Every account below signs in with DEMO_PASSWORD.");
         text.AppendLine("# Persona | role | e-mail | scope");
-        foreach (var person in Cast.Personas)
+        foreach (var person in People)
         {
-            text.AppendLine($"# {PersonaTitle(person)} | {person.Role} | {person.Email} | {PersonaScope(person)}");
+            text.AppendLine($"# {PersonaTitle(person)} | {person.Role} | {person.Email} | {(five ? FiveScope(person) : PersonaScope(person))}");
         }
 
-        text.AppendLine($"# (set-up only) Bootstrap Executive | executive | {env["Access__Bootstrap__Email"]} | its password is in the API's .local/demo.env");
+        if (!five)
+        {
+            text.AppendLine($"# (set-up only) Bootstrap Executive | executive | {env["Access__Bootstrap__Email"]} | its password is in the API's .local/demo.env");
+        }
+
         text.AppendLine("# Android emulator: flutter run --dart-define-from-file=config/development.json (https://10.0.2.2:<port>).");
         foreach (var (key, value) in accounts)
         {
@@ -90,7 +94,12 @@ internal sealed partial class Demo
         }
     }
 
-    private static string PersonaTitle(Person person) => person.Key switch
+    private string PersonaTitle(Person person) => five ? person.Key switch
+    {
+        "ceo" => "Executive Manager",
+        "pm" => "Manager",
+        _ => person.JobTitleEn,
+    } : person.Key switch
     {
         "ceo" => "Executive",
         "pm" => "Project Manager",
@@ -225,8 +234,8 @@ internal sealed partial class Demo
             {
                 kind = "Accountant",
                 holderUserId = UserId(Cast.Accountant),
-                nameAr = "عهدة المحاسبة - منى سمير",
-                nameEn = "Accounting custody - Mona Samir",
+                nameAr = $"عهدة المحاسبة - {Cast.Accountant.NameAr}",
+                nameEn = $"Accounting custody - {Cast.Accountant.NameEn}",
                 notes = Marker,
             });
             _accountantAccountId = opened["account"]?["id"] is { } nested ? (int)nested : opened.Id();
@@ -239,9 +248,14 @@ internal sealed partial class Demo
         }
 
         var accountant = As(Cast.Accountant);
-        var office = (await accountant.GetAsync("/api/office/custodies")).Items()
+        // The office custodian must be an Office Manager (office_admin): the five-account set has none, so no office cash.
+        var office = five ? null : (await accountant.GetAsync("/api/office/custodies")).Items()
             .FirstOrDefault(custody => (int?)custody["holder"]?["userId"] == UserId(Cast.OfficeManager) && custody.Str("status") != "Closed");
-        if (office is null)
+        if (five)
+        {
+            Log.Info("  skipped   office custody: its custodian must be an Office Manager (office_admin), not one of the five");
+        }
+        else if (office is null)
         {
             office = await accountant.PostAsync("/api/office/custodies", new
             {
@@ -258,7 +272,7 @@ internal sealed partial class Demo
             Log.Kept("office custody (Head office petty cash)");
         }
 
-        _officeCustodyId = office.Id();
+        _officeCustodyId = office?.Id() ?? 0;
 
         var bankSource = new { kind = "Treasury", treasuryAccount = "Bank" };
         var accountantSide = new { kind = "Custody", accountId = _accountantAccountId };
@@ -274,10 +288,13 @@ internal sealed partial class Demo
         await TransferAsync("p-accountant-to-eng2", accountant, accountantSide, EngineerSide(Cast.Engineer2, Sites.ShoroukSchools), 25_000m,
             "عهدة موقع الشروق", "Project B site custody",
             approver: ceo, disburser: accountant, receiver: As(Cast.Engineer2), until: "Received");
-        await TransferAsync("p-accountant-to-office", accountant, accountantSide,
-            new { kind = "Custody", accountKind = "Office", holderUserId = UserId(Cast.OfficeManager), referenceId = _officeCustodyId }, 10_000m,
-            "تغذية عهدة المكتب الرئيسي", "Head office petty cash funding",
-            approver: ceo, disburser: accountant, receiver: As(Cast.OfficeManager), until: "Received");
+        if (!five)
+        {
+            await TransferAsync("p-accountant-to-office", accountant, accountantSide,
+                new { kind = "Custody", accountKind = "Office", holderUserId = UserId(Cast.OfficeManager), referenceId = _officeCustodyId }, 10_000m,
+                "تغذية عهدة المكتب الرئيسي", "Head office petty cash funding",
+                approver: ceo, disburser: accountant, receiver: As(Cast.OfficeManager), until: "Received");
+        }
         await TransferAsync("p-accountant-to-pickup", accountant, accountantSide,
             new { kind = "Custody", accountKind = "Vehicle", referenceId = VehicleId(PersonaPickup) }, 3_000m,
             "عهدة تشغيل البيك أب VH-001", "Pickup VH-001 operating custody",
@@ -728,7 +745,9 @@ internal sealed partial class Demo
                 additionalQuantity = 10m,
                 reason = $"{Marker} the basement excavation needs ten more days",
             });
-            extension = extension["change"] ?? extension;
+            // The answer is the whole agreement: read the new change back from it.
+            extension = (extension["changes"] as JsonArray ?? []).Where(item => item is not null).Select(item => item!)
+                .Last(change => change.Str("kind") == "Extension");
             Log.New("rental extension +10 days requested by the Project Manager");
         }
 
@@ -868,7 +887,7 @@ internal sealed partial class Demo
     private async Task PersonaNotificationsAsync()
     {
         Log.Section("Notifications (made by the workflows)");
-        foreach (var person in Cast.Personas)
+        foreach (var person in People)
         {
             var list = await As(person).GetAsync("/api/notifications?pageSize=100");
             var items = list.Items().ToList();

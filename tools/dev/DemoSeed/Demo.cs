@@ -14,8 +14,14 @@ internal sealed partial class Demo(
     Dictionary<string, string> accounts,
     string accountsFile,
     DateOnly runDate,
-    bool personas = false)
+    bool personas = false,
+    bool five = false)
 {
+    // An explicit static constructor: the static demo specs are built on first use, after Program has chosen the cast.
+    static Demo()
+    {
+    }
+
     /// <summary>
     /// The day every demo date is counted from: the first run's date (kept as the treasury opening date + 100 days),
     /// so a later run finds the same dated records instead of making new ones.
@@ -31,11 +37,11 @@ internal sealed partial class Demo(
 
     private string DemoPassword => accounts["DEMO_PASSWORD"];
 
-    /// <summary>The accounts this run makes: everyone, or only the personas (<c>--personas</c>).</summary>
-    private IReadOnlyList<Person> People => personas ? Cast.Personas : Cast.Everyone;
+    /// <summary>The accounts this run makes: everyone, the personas (<c>--personas</c>) or the five (<c>--five</c>).</summary>
+    private IReadOnlyList<Person> People => five ? Cast.Five : personas ? Cast.Personas : Cast.Everyone;
 
-    /// <summary>Who does the HR set-up: the HR user, or the Executive when the persona set has no HR account.</summary>
-    private Session HrDesk => personas ? As(Cast.Ceo) : As(Cast.Hr);
+    /// <summary>Who does the HR set-up: the HR user, or the Executive when the set has no HR account.</summary>
+    private Session HrDesk => personas || five ? As(Cast.Ceo) : As(Cast.Hr);
 
     private Session As(Person person) => _sessions[person.Key];
 

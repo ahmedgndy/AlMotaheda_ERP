@@ -131,6 +131,30 @@ public sealed class BudgetWorkflowTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task An_executive_who_rewrote_someone_elses_draft_does_not_approve_it()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-BUD-EDIT");
+        var budgets = $"/api/projects/{cast.ProjectId}/budgets";
+
+        var draft = await ExpectAsync(await api.PostAsync(cast.Manager, budgets, new
+        {
+            title = "Drafted by the manager",
+            lines = new object[] { new { costGroup = "Labor", description = "Crew", amount = 10_000m } },
+        }), HttpStatusCode.Created);
+        var rewritten = await ExpectAsync(await api.PutAsync(cast.Executive, $"{budgets}/{draft.Id()}", new
+        {
+            title = "Rewritten by the Executive",
+            lines = new object[] { new { costGroup = "Labor", description = "Crew", amount = 90_000m } },
+            rowVersion = draft.RowVersion(),
+        }), HttpStatusCode.OK);
+
+        // Their own figures now: someone else approves them.
+        var approve = await api.PostAsync(cast.Executive, $"{budgets}/{draft.Id()}/approve", new { rowVersion = rewritten.RowVersion() });
+        Assert.Equal("own_record", await CodeOf(approve));
+    }
+
+    [DatabaseFact]
     public async Task A_budget_with_no_lines_cannot_be_approved()
     {
         await using var api = await ProjectsApi.StartAsync(database);

@@ -111,6 +111,10 @@ internal static class HrProblems
 
     public static ProblemHttpResult WrongStatus(string title) => Conflict(InvalidStatus, title);
 
+    /// <summary>Nobody sets or approves their own pay: salary, bonus, deduction or the sheet that carries it.</summary>
+    public static ProblemHttpResult OwnPay() =>
+        Conflict(OwnRecord, "This is your own pay, so someone else in HR must record or approve it.");
+
     public static ProblemHttpResult ReviewerIsSubmitter() =>
         Conflict(OwnRecord, "You submitted this salary sheet, so someone else must review it.");
 

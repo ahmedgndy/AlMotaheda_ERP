@@ -21,7 +21,7 @@ public sealed class OfficeRegistryTests(SqlServerFixture database)
     {
         await using var api = await StartAsync(database);
         var cast = await api.CastAsync();
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.Parse(OfficeApi.Today);
         var period = $"from={today.AddDays(-7):yyyy-MM-dd}&to={today:yyyy-MM-dd}";
 
         // The Office Manager receives EGP 5,000 (asked in Office, approved by the Accountant, paid through Finance, receipt confirmed).

@@ -30,6 +30,7 @@ internal static class SubcontractorsProblems
     public const string ContractItemNotMain = "contract_item_not_main";
     public const string VariationPending = "variation_pending";
     public const string VariationBelowExecuted = "variation_below_executed";
+    public const string ContractValueMismatch = "contract_value_mismatch";
     public const string ContractLockedCode = "contract_locked";
     public const string ContractNotApprovedCode = "contract_not_approved";
     public const string AmendmentPendingCode = "amendment_pending";
@@ -53,6 +54,10 @@ internal static class SubcontractorsProblems
 
     public static ProblemHttpResult VariationAlreadyPending() =>
         Conflict(VariationPending, "A change of this contract is already waiting for a decision.");
+
+    /// <summary>A unit-rate or lump-sum contract's lines can't be worth more than its value when it is submitted or approved.</summary>
+    public static ProblemHttpResult ValueMismatch(decimal value, decimal lines) =>
+        Conflict(ContractValueMismatch, $"The contract's lines add up to {lines:0.00}, more than its value of {value:0.00}. Correct the lines or the value first.");
 
     /// <summary>The contract value would fall below the work already approved or the money already paid.</summary>
     public static ProblemHttpResult BelowExecuted(decimal floor) =>

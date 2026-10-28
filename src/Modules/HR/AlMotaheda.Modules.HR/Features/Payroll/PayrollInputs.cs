@@ -129,6 +129,11 @@ internal static class PayrollInputs
             return HrProblems.EmployeeNotFound();
         }
 
+        if (employee.UserId == caller.UserId)
+        {
+            return HrProblems.OwnPay();
+        }
+
         if (!Employee.WorksIn(employee.HireDate, employee.EndDate, month!.Value, SalaryCalculator.LastDay(month.Value)))
         {
             return employee.Status == EmployeeStatus.Ended

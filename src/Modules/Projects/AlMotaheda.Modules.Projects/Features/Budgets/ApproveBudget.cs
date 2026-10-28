@@ -86,7 +86,9 @@ internal static class ApproveBudget
 
         // No one approves their own record (open question 11, answered by the owner's master task): an Executive who
         // drafted a budget has another Executive approve it.
-        if (budget.CreatedBy == caller.UserId)
+        // Whoever last rewrote the draft's figures counts as its author too: editing someone else's draft and then
+        // approving it would be approving your own numbers.
+        if (budget.CreatedBy == caller.UserId || budget.UpdatedBy == caller.UserId)
         {
             log.ActionRefused(caller.UserId, nameof(ApproveBudget), "approving own budget");
             return WorkspaceProblems.ReviewerIsRecorder();

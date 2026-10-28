@@ -104,6 +104,11 @@ internal static class ContractReviewEndpoints
             return SubcontractorsProblems.WrongStatus("Only a draft or returned contract can be submitted for review.");
         }
 
+        if (ContractGate.MaySubmit(contract.CreatedBy, caller.UserId, caller.Can(PermissionAction.Edit)) is { } notTheirs)
+        {
+            return notTheirs;
+        }
+
         // A contract is tied to the project's real work: a main item, and every line on an item of the project.
         var lines = await db.ContractItems.AsNoTracking().Where(item => item.ContractId == contractId)
             .Select(item => new { item.Id, item.ProjectItemId }).ToListAsync(cancellationToken);
@@ -124,6 +129,11 @@ internal static class ContractReviewEndpoints
         if (errors.HasErrors)
         {
             return SubcontractorsProblems.Validation(errors);
+        }
+
+        if (await gate.LinesMatchValueAsync(contract, cancellationToken) is { } mismatch)
+        {
+            return mismatch;
         }
 
         var now = clock.UtcNow;
@@ -224,6 +234,11 @@ internal static class ContractReviewEndpoints
         if (!gate.ReviewRequired || contract.Review != ContractReview.Submitted)
         {
             return SubcontractorsProblems.WrongStatus("Only a submitted contract can be approved or returned.");
+        }
+
+        if (outcome == ContractReview.Approved && await gate.LinesMatchValueAsync(contract, cancellationToken) is { } mismatch)
+        {
+            return mismatch;
         }
 
         var now = clock.UtcNow;

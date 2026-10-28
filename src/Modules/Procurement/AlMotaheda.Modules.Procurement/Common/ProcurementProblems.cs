@@ -50,6 +50,18 @@ internal static class ProcurementProblems
     public static ProblemHttpResult CompletedProject() =>
         Conflict(ProjectCompleted, "A completed project can only be changed by an Executive.");
 
+    public static ProblemHttpResult SameApproverTwice() =>
+        Conflict(OwnRecord, "You approved this requisition as the project manager, so another Accountant gives the final approval.");
+
+    public static ProblemHttpResult OwnQuotationSet() =>
+        Conflict(OwnRecord, "You submitted these quotations, so another Executive chooses the supplier.");
+
+    public static ProblemHttpResult QuotationExpired(DateOnly validUntil) =>
+        Conflict("quotation_expired", $"This quotation was valid until {validUntil:yyyy-MM-dd}. Ask the supplier to confirm it again.");
+
+    public static ProblemHttpResult OwnInvoice() =>
+        Conflict(OwnRecord, "You recorded this invoice, so someone else must accept the supplier's price.");
+
     public static ProblemHttpResult OwnRequisition() =>
         Conflict(OwnRecord, "You made this requisition, so someone else must approve it.");
 
@@ -76,6 +88,9 @@ internal static class ProcurementProblems
 
     public static ProblemHttpResult LessThanReceived(string line) =>
         Conflict(BelowReceived, $"Line {line}: can't order less than was already received.");
+
+    public static ProblemHttpResult PriceRaiseNeedsExecutive(string line) =>
+        ApiProblem.ForbiddenResult($"Line {line}: raising the price agreed with the supplier needs the Executive.");
 
     public static ProblemHttpResult PriceLocked(string line) =>
         Conflict(PriceAlreadyInvoiced, $"Line {line}: its price can't change once it is invoiced.");

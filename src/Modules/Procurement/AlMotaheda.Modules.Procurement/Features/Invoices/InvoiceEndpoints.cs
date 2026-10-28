@@ -349,6 +349,13 @@ internal static class InvoiceEndpoints
             return gated;
         }
 
+        // Accepting the supplier's price posts more than was ordered: whoever recorded the invoice doesn't decide that.
+        // A credit note or a return to the supplier keeps the order's price, so the recorder settles those.
+        if (resolution == InvoiceResolution.Accept && invoice.CreatedBy == caller.UserId)
+        {
+            return ProcurementProblems.OwnInvoice();
+        }
+
         var now = clock.UtcNow;
         invoice.Resolve(resolution!.Value, reason!, creditNote, caller.UserId, now);
         db.Entry(invoice).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;

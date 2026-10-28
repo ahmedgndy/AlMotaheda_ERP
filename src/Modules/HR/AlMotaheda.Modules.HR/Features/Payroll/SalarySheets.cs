@@ -313,6 +313,13 @@ internal static class ReviewSalarySheet
             return HrProblems.ReviewerIsSubmitter();
         }
 
+        // Approving a sheet approves every salary on it: not one that carries the reviewer's own.
+        var employeeIds = sheet.Lines.Select(line => line.EmployeeId).ToList();
+        if (approve && await db.Employees.AsNoTracking().AnyAsync(employee => employeeIds.Contains(employee.Id) && employee.UserId == caller.UserId, cancellationToken))
+        {
+            return HrProblems.OwnPay();
+        }
+
         sheet.Review(approve, caller.UserId, clock.UtcNow, note);
         db.Entry(sheet).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
 

@@ -134,6 +134,30 @@ The run ends with a reconciliation: treasury, every custody (Accountant, both en
 (approved sheet lines, paid, outstanding) and the rental's commitment are read back and checked against their source
 records; any difference stops the run. A second run ends with `0 created`.
 
+### The five-account set (`--five`)
+
+Exactly five accounts sign in, each with its real role: `demo.executive` (executive), `demo.manager` (manager, the
+app's Project Manager), `demo.engineer` (engineer), `demo.accountant` (accountant) and `demo.driver` (staff), all
+`@almotaheda.test`. The Executive is the API's bootstrap account, so no sixth account exists: the env file must set
+`Access__Bootstrap__Email='demo.executive@almotaheda.test'` (the seed refuses otherwise). Give it its own env file and
+`*_Demo` database, then:
+
+```bash
+DEMO_ENV_FILE="$PWD/.local/demo-five.env" tools/dev/run-demo-api.sh
+```
+
+```bash
+DEMO_ENV_FILE="$PWD/.local/demo-five.env" tools/dev/seed-demo.sh --five --accounts-file ~/Desktop/AlMotaheda_Demo_Accounts_LOCAL_ONLY.txt
+```
+
+If the accounts file already holds `DEMO_PASSWORD`, that password is used; otherwise one is generated. The set is the
+persona data plus four projects (the engineer is on two of them only), the driver's truck with its custody and camera
+fuel claims, HR requests and a submitted salary sheet, the procurement chain, a rejected funding request and a returned
+expense; it ends with the same reconciliation. Parts that need a role outside the five are played by the account that
+holds that permission (HR, Purchasing → Executive). What the five legitimately cannot produce is left out, not forced:
+no office petty cash (its custodian must be an `office_admin`), the Executive is not on the payroll (nobody may record
+their own pay without an HR account), and the quotations wait for a second Executive (whoever submits never selects).
+
 ## 4. Start again from an empty demo
 
 Do not drop or truncate a database to reseed it. Point the demo at a **new** database and a new storage folder

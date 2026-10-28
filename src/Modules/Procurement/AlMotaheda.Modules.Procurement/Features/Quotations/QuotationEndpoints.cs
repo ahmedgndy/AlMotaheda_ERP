@@ -371,6 +371,10 @@ internal static class QuotationEndpoints
 
                 set.Submit(caller.UserId, now);
                 break;
+            case Step.Select when set.SubmittedBy == caller.UserId:
+                return ProcurementProblems.OwnQuotationSet();
+            case Step.Select when chosen!.ValidUntil is { } validUntil && validUntil < clock.Today:
+                return ProcurementProblems.QuotationExpired(validUntil);
             case Step.Select:
                 var cheapest = set.Quotations.Min(quotation => quotation.Total);
                 if (chosen!.Total > cheapest && reason is null)

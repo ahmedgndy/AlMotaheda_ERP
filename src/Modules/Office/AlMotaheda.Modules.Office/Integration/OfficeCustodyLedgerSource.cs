@@ -50,7 +50,9 @@ internal sealed class OfficeCustodyLedgerSource(
         }
 
         var balance = await CustodyLedger.BalanceAsync(db, custody, reservePending: true, cancellationToken);
-        return new CustodyLedgerFigures(balance.Recorded, balance.PendingExpenses);
+        // Pending for Finance = expenses not reviewed yet plus approved repairs and purchases not spent yet, so Finance's
+        // "available" is the same figure the office custodian sees on their Home.
+        return new CustodyLedgerFigures(balance.Recorded, balance.PendingExpenses + balance.Commitments);
     }
 
     public Task ReceiveAsync(CustodyLedgerWrite write, SharedTransaction transaction, CancellationToken cancellationToken) =>

@@ -29,6 +29,14 @@ internal sealed partial class Demo
         var hireDate = today.AddYears(-2);
         foreach (var person in People)
         {
+            if (five && person == Cast.Ceo)
+            {
+                // The owner-Executive is not on the payroll: without an HR account nobody may record their pay (H2), and a
+                // salary sheet refuses an employee with no salary in force.
+                Log.Info($"  skipped   employee {person.NameEn}: the owner-Executive is not on the payroll in the five-account set");
+                continue;
+            }
+
             var employee = (await hr.GetAsync($"/api/hr/employees?search={person.NationalId}&status=Active"))
                 .Items().FirstOrDefault(item => item.Str("nationalId") == person.NationalId);
             if (employee is null)
@@ -57,7 +65,12 @@ internal sealed partial class Demo
             _employeeIds[person.Key] = employee.Id();
 
             var salaries = List(await hr.GetAsync($"/api/hr/employees/{employee.Id()}/salaries")).ToList();
-            if (salaries.Count == 0)
+            if (salaries.Count == 0 && UserId(person) == hr.UserId)
+            {
+                // Nobody in HR records their own pay (H2): without an HR account, the Executive's salary waits for one.
+                Log.Info($"  skipped   salary structure {person.NameEn}: nobody records their own pay; it needs an HR user");
+            }
+            else if (salaries.Count == 0)
             {
                 await hr.PostAsync($"/api/hr/employees/{employee.Id()}/salaries", new
                 {

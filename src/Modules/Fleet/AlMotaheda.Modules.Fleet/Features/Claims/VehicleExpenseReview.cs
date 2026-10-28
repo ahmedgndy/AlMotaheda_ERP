@@ -261,10 +261,10 @@ internal static class VehicleExpenseReview
 
         var now = clock.UtcNow;
         var entry = await db.VehicleCustodyEntries.SingleAsync(candidate => candidate.Id == tracked.CustodyEntryId, cancellationToken);
+        // The entry keeps its own notes (what was spent); the reversal's reason, who and when are kept on the claim.
         entry.Status = VehicleCustodyStatus.Released;
         entry.UpdatedAt = now;
         entry.UpdatedBy = caller.UserId;
-        entry.Notes = reason;
         tracked.PostingStatus = VehiclePostingStatus.Reversed;
         tracked.ReversedAt = now;
         tracked.ReversedBy = caller.UserId;

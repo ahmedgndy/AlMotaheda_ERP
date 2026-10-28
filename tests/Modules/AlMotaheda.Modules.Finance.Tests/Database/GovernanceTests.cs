@@ -19,7 +19,8 @@ namespace AlMotaheda.Modules.Finance.Tests.Database;
 [Collection(SqlServerCollection.Name)]
 public sealed class GovernanceTests(SqlServerFixture database)
 {
-    private static readonly DateOnly Today = DateOnly.FromDateTime(DateTime.UtcNow);
+    // The company date (Africa/Cairo), as the server dates records; the UTC date differs between 00:00 and 03:00.
+    private static readonly DateOnly Today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")));
 
     [DatabaseFact]
     public async Task The_central_custody_page_lists_every_holder_from_the_ledgers_and_an_adjustment_is_a_disputable_transaction()

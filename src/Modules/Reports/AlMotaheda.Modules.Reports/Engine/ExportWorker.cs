@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Reports.Common;
 using AlMotaheda.Modules.Reports.Data;
 using Microsoft.EntityFrameworkCore;
@@ -11,8 +12,8 @@ using Microsoft.Extensions.Options;
 namespace AlMotaheda.Modules.Reports.Engine;
 
 /// <summary>
-/// Builds large Excel exports in the background, one at a time, with the requester's rights as they were when they
-/// asked. A finished run is Ready (the Platform notifies the requester) or Failed. Expired files are removed; the
+/// Builds large Excel exports in the background, one at a time. The requester's project scope and permissions are
+/// read again when the run starts: a permission removed after queuing fails the run. A finished run is Ready (the Platform notifies the requester) or Failed. Expired files are removed; the
 /// run itself stays as the record of the export.
 /// </summary>
 internal sealed class ExportWorker(IServiceScopeFactory scopes, IOptions<ReportsOptions> options, ReportsLog log) : BackgroundService
@@ -73,7 +74,10 @@ internal sealed class ExportWorker(IServiceScopeFactory scopes, IOptions<Reports
             var caller = Principal(run.Claims);
             var values = JsonSerializer.Deserialize<Dictionary<string, string?>>(run.Filters) ?? [];
             var runner = services.GetRequiredService<ReportRunner>();
-            var outcome = await runner.RunAsync(run.ReportCode, values, caller, cancellationToken);
+            var definition = services.GetRequiredService<ReportCatalog>().Find(run.ReportCode)?.Definition;
+            var outcome = definition is not null && !await ReportCatalog.StillMayRunAsync(services.GetRequiredService<IPermissionCheck>(), caller, definition, cancellationToken)
+                ? new ReportOutcome(Forbidden: true)
+                : await runner.RunAsync(run.ReportCode, values, caller, cancellationToken);
             if (!outcome.Succeeded)
             {
                 run.Fail(outcome.Forbidden ? "You no longer have the permission for this report." : "The report or its filters are no longer valid.", clock.UtcNow);

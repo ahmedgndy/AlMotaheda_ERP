@@ -10,7 +10,8 @@ using AlMotaheda.DemoSeed;
 // this machine.
 
 var root = FindRoot();
-var env = EnvFile.Read(Path.Combine(root, ".local", "demo.env"));
+// DEMO_ENV_FILE picks another demo environment (default .local/demo.env), so several local demo databases can live side by side.
+var env = EnvFile.Read(Environment.GetEnvironmentVariable("DEMO_ENV_FILE") is { Length: > 0 } envFile ? envFile : Path.Combine(root, ".local", "demo.env"));
 var baseUrl = env.GetValueOrDefault("ASPNETCORE_URLS", "https://localhost:7200").Split(';')[0];
 if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || !(baseUri.IsLoopback || baseUri.Host == "localhost"))
 {
@@ -18,16 +19,28 @@ if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) || !(baseUri.IsLo
     return 1;
 }
 
-// --personas: the persona development data set (two projects, ten accounts). Its accounts file must
-// be outside the repository (--accounts-file), so the passwords never sit in a working tree.
-var personas = args.Contains("--personas");
+// --personas: the persona development data set (two projects, ten accounts). --five: exactly five accounts
+// (Executive, Manager, Engineer, Accountant, Driver), the Executive being the API's bootstrap account. Their accounts
+// file must be outside the repository (--accounts-file), so the passwords never sit in a working tree.
+var five = args.Contains("--five");
+var personas = args.Contains("--personas") && !five;
+if (five)
+{
+    Cast.UseFiveAccounts();
+    if (!string.Equals(env.GetValueOrDefault("Access__Bootstrap__Email"), Cast.Ceo.Email, StringComparison.OrdinalIgnoreCase))
+    {
+        Console.Error.WriteLine($"Refusing: --five makes the bootstrap account the demo Executive, so Access__Bootstrap__Email must be {Cast.Ceo.Email} (a sixth account would exist otherwise).");
+        return 1;
+    }
+}
+
 var accountsFile = Path.Combine(root, ".local", "demo-accounts.env");
-if (personas)
+if (personas || five)
 {
     var index = Array.IndexOf(args, "--accounts-file");
     if (index < 0 || index + 1 >= args.Length)
     {
-        Console.Error.WriteLine("--personas needs --accounts-file <path outside the repository>.");
+        Console.Error.WriteLine($"{(five ? "--five" : "--personas")} needs --accounts-file <path outside the repository>.");
         return 1;
     }
 
@@ -55,10 +68,14 @@ if (!health.IsSuccessStatusCode)
     return 1;
 }
 
-var demo = new Demo(http, env, accounts, accountsFile, DateOnly.FromDateTime(DateTime.Today), personas);
+var demo = new Demo(http, env, accounts, accountsFile, DateOnly.FromDateTime(DateTime.Today), personas, five);
 try
 {
-    if (personas)
+    if (five)
+    {
+        await demo.RunFiveAsync();
+    }
+    else if (personas)
     {
         await demo.RunPersonasAsync();
     }
@@ -73,7 +90,7 @@ catch (ApiError error)
     return 2;
 }
 
-Console.WriteLine($"\nDone: {Log.Created} created, {Log.Reused} already there. Accounts: {(personas ? accountsFile : ".local/demo-credentials.md")}");
+Console.WriteLine($"\nDone: {Log.Created} created, {Log.Reused} already there. Accounts: {(personas || five ? accountsFile : ".local/demo-credentials.md")}");
 return 0;
 
 static string FindRoot()

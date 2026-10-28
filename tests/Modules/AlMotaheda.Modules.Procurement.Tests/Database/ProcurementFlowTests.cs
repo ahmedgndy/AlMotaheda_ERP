@@ -199,6 +199,14 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         });
         Assert.Equal((1, 150_000m), (revised.GetProperty("revision").GetInt32(), revised.Money("total")));
         Assert.Contains("38000", revised.GetProperty("revisions")[0].GetProperty("previousLines").GetString());
+        // Lowering the agreed price is Purchasing's; raising it above what was agreed is the Executive's.
+        var raised = await api.SendAsync(HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/revise", purchasing, new
+        {
+            reason = "Supplier asks for more",
+            lines = new[] { new { lineId = order.GetProperty("lines")[0].Id(), quantity = 4m, unitPrice = 45_000m } },
+            rowVersion = revised.GetProperty("rowVersion").GetString(),
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, raised.StatusCode);
         Assert.Equal("Approved", (await Ok(api, cast.Executive, HttpMethod.Get, path)).GetProperty("status").GetString()); // 1 ton still needed
 
         var cancelled = await Ok(api, purchasing, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/cancel",

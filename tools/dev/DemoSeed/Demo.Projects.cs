@@ -21,6 +21,11 @@ internal sealed record ProjectSpec(
 /// <summary>The demo projects (their own class, so other static demo data can refer to them safely).</summary>
 internal static class Sites
 {
+    // An explicit static constructor: the specs are built on first use, after Program has chosen the cast (--five).
+    static Sites()
+    {
+    }
+
     // Site coordinates are the project's configured site centre (typed by the office), not GPS observations.
     public static readonly ProjectSpec NileTower = new("NT-2026-01", "برج النيل السكني", "Nile Residential Tower",
         "شركة النيل للتطوير العقاري (عميل تجريبي)", "Nile Real Estate Development (demo client)",

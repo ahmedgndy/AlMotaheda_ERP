@@ -2,6 +2,7 @@ using System.Text.Json;
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Reports.Common;
 using AlMotaheda.Modules.Reports.Contracts;
 using AlMotaheda.Modules.Reports.Data;
@@ -213,7 +214,8 @@ internal static class ReportEndpoints
     }
 
     internal static async Task<Results<FileContentHttpResult, ProblemHttpResult>> DownloadAsync(
-        long exportId, HttpContext httpContext, ReportsDbContext db, CompanyClock clock, ReportsLog log, CancellationToken cancellationToken)
+        long exportId, HttpContext httpContext, ReportsDbContext db, ReportCatalog catalog, IPermissionCheck permissions, CompanyClock clock, ReportsLog log,
+        CancellationToken cancellationToken)
     {
         if (httpContext.User.GetUserId() is not { } userId)
         {
@@ -231,6 +233,13 @@ internal static class ReportEndpoints
         if (run.Status != ReportRunStatus.Ready || run.Content is null || run.ExpiresAt <= now)
         {
             return ReportsProblems.NotReady(run.Status.ToString());
+        }
+
+        // The file was built with the rights of that moment: whoever downloads it must still hold the report's permission.
+        if (catalog.Find(run.ReportCode)?.Definition is not { } definition
+            || !await ReportCatalog.StillMayRunAsync(permissions, httpContext.User, definition, cancellationToken))
+        {
+            return ApiProblem.ForbiddenResult("You no longer have the permission for this report.");
         }
 
         run.LastDownloadedAt = now;

@@ -26,7 +26,8 @@ internal sealed record OfficeCast(
 /// <summary>The office calls, the way the app makes them.</summary>
 internal static class OfficeApi
 {
-    public static string Today => DateTime.UtcNow.ToString("yyyy-MM-dd");
+    // The company date (Africa/Cairo), as the server dates records; the UTC date differs between 00:00 and 03:00.
+    public static string Today => TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Africa/Cairo")).ToString("yyyy-MM-dd");
 
     /// <summary>A fresh database with the gating price policy and a private folder for the photos.</summary>
     public static Task<AccessApi> StartAsync(SqlServerFixture database) => StartWithPolicyAsync(database, "ExecutiveApproval");

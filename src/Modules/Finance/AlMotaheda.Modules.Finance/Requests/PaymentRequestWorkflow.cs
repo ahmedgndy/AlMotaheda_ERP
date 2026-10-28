@@ -147,6 +147,17 @@ internal sealed class PaymentRequestWorkflow(
             return check;
         }
 
+        // Paid from the treasury: a bank account or cash box never goes below zero (custody payments follow the policy below).
+        if (request.SourceCustodyAccountId is null)
+        {
+            var account = PaymentMethods.GoesThroughBank(request.Method) ? LedgerAccount.Bank : LedgerAccount.Cash;
+            if (await db.TreasuryAccounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Account == account, cancellationToken) is { OpeningSetAt: not null } treasury
+                && (await Features.Custody.TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Available is var available && request.Amount > available)
+            {
+                return new StepOutcome(FinanceProblems.NotEnoughTreasury(available, request.Amount));
+            }
+        }
+
         var source = sources.SingleOrDefault(candidate => candidate.SourceType == request.SourceType)
                      ?? throw new InvalidOperationException($"No module settles {request.SourceType} payments.");
 

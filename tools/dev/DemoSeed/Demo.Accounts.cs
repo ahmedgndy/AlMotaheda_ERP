@@ -13,7 +13,8 @@ internal sealed partial class Demo
     {
         Log.Section("Accounts");
         var bootstrapEmail = env["Access__Bootstrap__Email"];
-        var bootstrap = await SignInAsync("bootstrap", bootstrapEmail, env["Access__Bootstrap__Password"]);
+        // In the five-account set the bootstrap account is the demo Executive, so it takes the demo password too.
+        var bootstrap = await SignInAsync("bootstrap", bootstrapEmail, env["Access__Bootstrap__Password"], adoptDemoPassword: five);
         _userIds["bootstrap"] = bootstrap.UserId;
 
         foreach (var person in People)
@@ -56,7 +57,7 @@ internal sealed partial class Demo
     /// Signs in with the demo password, or with the first password (the bootstrap one or the temporary one) and then
     /// makes the forced change to the demo password.
     /// </summary>
-    private async Task<Session> SignInAsync(string key, string email, string? firstPassword)
+    private async Task<Session> SignInAsync(string key, string email, string? firstPassword, bool adoptDemoPassword = false)
     {
         var session = new Session(http, email, DemoPassword);
         if (!await session.TryLoginAsync())
@@ -70,7 +71,7 @@ internal sealed partial class Demo
             await session.LoginAsync();
         }
 
-        if (session.MustChangePassword)
+        if (session.MustChangePassword || (adoptDemoPassword && session.Password != DemoPassword))
         {
             await session.ChangePasswordAsync(DemoPassword);
             Log.New($"first sign-in and password change: {email}");

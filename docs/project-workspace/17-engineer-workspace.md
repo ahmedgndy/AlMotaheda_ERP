@@ -38,8 +38,9 @@ Builds on `00-overview.md` (money rules), `04-subcontractors.md`, `03-workforce.
 
 | Endpoint | Needs |
 |---|---|
-| `POST /api/projects/{pid}/subcontracts/{cid}/submit` | subcontractors Create or Edit; Draft or Returned |
-| `POST /api/projects/{pid}/subcontracts/{cid}/approve`, `/return` | subcontractors Approve; not the creator or submitter; note on return |
+| `POST /api/projects/{pid}/subcontracts/{cid}/submit` | its author, or subcontractors Edit; Draft or Returned; a unit-rate or lump-sum contract's lines may not exceed its value (409 `contract_value_mismatch`) |
+| `POST /api/projects/{pid}/subcontracts/{cid}/approve`, `/return` | subcontractors Approve; not the creator or submitter; note on return; approve re-checks lines ≤ value |
+| Contract lines (`POST /items`, `PUT /items/{id}`) | subcontractors Create or Edit; with Create only, the contract's author alone changes its lines (QA 2026-10-27 F-08/F-10) |
 | `GET /api/projects/{pid}/subcontracts/{cid}/versions` | subcontractors View |
 | `POST /api/projects/{pid}/subcontracts/{cid}/amendments` | subcontractors Create or Edit; approved contract; one pending |
 | `GET /api/projects/{pid}/subcontracts/{cid}/amendments` | subcontractors View |

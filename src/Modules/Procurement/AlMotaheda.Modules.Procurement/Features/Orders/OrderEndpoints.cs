@@ -2,6 +2,7 @@ using System.Text.Json;
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Procurement.Common;
 using AlMotaheda.Modules.Procurement.Data;
 using AlMotaheda.Modules.Procurement.Data.Configurations;
@@ -318,7 +319,7 @@ internal static class ChangeOrder
 
     internal static async Task<Results<Ok<OrderView>, ValidationProblem, ProblemHttpResult>> ReviseAsync(
         int orderId, ReviseRequest request, HttpContext httpContext, ProcurementDbContext db, IProjectAccess access, ProcurementViews views,
-        CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken)
+        IExecutiveCheck executives, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken)
     {
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
         {
@@ -403,6 +404,12 @@ internal static class ChangeOrder
             if (change.UnitPrice != line.UnitPrice && invoiced.GetValueOrDefault(line.Id) > 0)
             {
                 return ProcurementProblems.PriceLocked(line.Description);
+            }
+
+            // The price comes from the quotation the Executive chose: a revision may lower it, raising it is theirs.
+            if (change.UnitPrice > line.UnitPrice && !await caller.IsActiveExecutiveAsync(executives, cancellationToken))
+            {
+                return ProcurementProblems.PriceRaiseNeedsExecutive(line.Description);
             }
         }
 

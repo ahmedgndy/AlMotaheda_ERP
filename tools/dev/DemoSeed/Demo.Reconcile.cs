@@ -34,7 +34,8 @@ internal sealed partial class Demo
         foreach (var (engineer, project) in new[] { (Cast.Engineer, Sites.NileTower), (Cast.Engineer2, Sites.ShoroukSchools) })
         {
             var account = accounts.Single(row => row.Str("kind") == "EngineerProject" && (int?)row["holderUserId"] == UserId(engineer) && (int?)row["referenceId"] == ProjectId(project));
-            var custody = (await As(engineer).GetAsync("/api/me/overview")).Items("custody").Single(row => (int?)row["projectId"] == ProjectId(project));
+            // Read through the Executive: since decision P5 an engineer's own overview has no custody figures.
+            var custody = (await ceo.GetAsync($"/api/projects/{ProjectId(project)}/custody")).Items().Single(row => (int?)row["holderUserId"] == UserId(engineer));
             var projectPath = $"/api/projects/{ProjectId(project)}";
             var settlements = (await accountant.GetAsync($"{projectPath}/labor/settlements")).Items().Where(row => row.Str("status") == "Confirmed").Sum(row => (decimal)row["amount"]!);
             var subCash = (await accountant.GetAsync($"{projectPath}/subcontract-cash-payments")).Items().Where(row => row.Str("status") == "Confirmed").Sum(row => (decimal)row["amount"]!);
@@ -42,11 +43,11 @@ internal sealed partial class Demo
             Check($"{project.Code} custody received = transfers in", (decimal)custody["received"]!, Into(account.Id()));
             Check($"{project.Code} custody spent = settlements + subcontract cash + custody expenses", (decimal)custody["spentApproved"]!,
                 settlements + subCash + expenses.Where(row => row.Str("status") == "Approved").Sum(row => (decimal)row["adjustedAmount"]!));
-            Check($"{project.Code} custody pending = custody expenses waiting", (decimal)custody["spentPending"]!,
-                expenses.Where(row => row.Str("status") == "Recorded").Sum(row => (decimal)row["adjustedAmount"]!));
-            // The workspace balance is what the engineer may still spend: pending custody expenses are held back from it.
-            Check($"{project.Code} custody balance = received − returned − spent − pending + adjusted", (decimal)custody["balance"]!,
-                (decimal)custody["received"]! - (decimal)custody["returned"]! - (decimal)custody["spentApproved"]! - (decimal)custody["spentPending"]! + (decimal)custody["adjusted"]!);
+            // Waiting = neither approved nor rejected: a returned expense's cash is spent too, only its receipt is being fixed.
+            Check($"{project.Code} custody pending = custody expenses waiting or returned", (decimal)custody["spentPending"]!,
+                expenses.Where(row => row.Str("status") is not ("Approved" or "Rejected")).Sum(row => (decimal)row["adjustedAmount"]!));
+            // The workspace balance is what the engineer may still spend: pending custody expenses are held back from it
+            // (adjustments are inside the balance; the next check ties it to Finance's ledger).
             Check($"{project.Code} Finance's custody account (posted, pending apart) = workspace balance + pending", (decimal)account["posted"]!, (decimal)custody["balance"]! + (decimal)custody["spentPending"]!);
             Check($"{project.Code} Finance's pending = workspace pending", (decimal)account["pending"]!, (decimal)custody["spentPending"]!);
 
@@ -68,23 +69,29 @@ internal sealed partial class Demo
             }
         }
 
-        // The pickup's operating custody: funded by transfers, spent by approved claims.
-        var vehicle = (await ceo.GetAsync($"/api/vehicles/{VehicleId(PersonaPickup)}/custody"))["figures"]!;
-        var vehicleAccount = accounts.Single(row => row.Str("kind") == "Vehicle" && (int?)row["referenceId"] == VehicleId(PersonaPickup));
-        var claims = (await accountant.GetAsync($"/api/vehicle-expenses?vehicleId={VehicleId(PersonaPickup)}&pageSize=100")).Items()
-            .Where(row => row.Str("status") == "Approved").Sum(row => (decimal)row["amount"]!);
-        Check("pickup custody funded = transfers in", (decimal)vehicle["funded"]!, Into(vehicleAccount.Id()));
-        Check("pickup custody spent = approved claims", (decimal)vehicle["spentPosted"]!, claims);
-        Check("pickup custody balance = funded − spent", (decimal)vehicle["posted"]!, (decimal)vehicle["funded"]! - claims);
+        // Each vehicle's operating custody: funded by transfers, spent by approved claims.
+        foreach (var spec in five ? new[] { PersonaPickup, FiveTruck } : [PersonaPickup])
+        {
+            var vehicle = (await ceo.GetAsync($"/api/vehicles/{VehicleId(spec)}/custody"))["figures"]!;
+            var vehicleAccount = accounts.Single(row => row.Str("kind") == "Vehicle" && (int?)row["referenceId"] == VehicleId(spec));
+            var claims = (await accountant.GetAsync($"/api/vehicle-expenses?vehicleId={VehicleId(spec)}&pageSize=100")).Items()
+                .Where(row => row.Str("status") == "Approved").Sum(row => (decimal)row["amount"]!);
+            Check($"{spec.AssetNo} custody funded = transfers in", (decimal)vehicle["funded"]!, Into(vehicleAccount.Id()));
+            Check($"{spec.AssetNo} custody spent = approved claims", (decimal)vehicle["spentPosted"]!, claims);
+            Check($"{spec.AssetNo} custody balance = funded − spent", (decimal)vehicle["posted"]!, (decimal)vehicle["funded"]! - claims);
+        }
 
-        // Office petty cash: funded by transfers, spent by approved office expenses.
-        var office = (await accountant.GetAsync("/api/office/custodies")).Items().Single(row => row.Id() == _officeCustodyId);
-        var officeAccount = accounts.Single(row => row.Str("kind") == "Office" && (int?)row["referenceId"] == _officeCustodyId);
-        var officeExpenses = (await accountant.GetAsync($"/api/office/expenses?custodyId={_officeCustodyId}&pageSize=100")).Items().ToList();
-        Check("office cash = transfers in − approved expenses", (decimal)office["balance"]!["recorded"]!,
-            Into(officeAccount.Id()) - officeExpenses.Where(row => row.Str("status") == "Approved").Sum(row => (decimal)row["amount"]!));
-        Check("office pending = expenses waiting", (decimal)office["balance"]!["pendingExpenses"]!,
-            officeExpenses.Where(row => row.Str("status") == "Submitted").Sum(row => (decimal)row["amount"]!));
+        // Office petty cash: funded by transfers, spent by approved office expenses (none in the five-account set).
+        if (_officeCustodyId != 0)
+        {
+            var office = (await accountant.GetAsync("/api/office/custodies")).Items().Single(row => row.Id() == _officeCustodyId);
+            var officeAccount = accounts.Single(row => row.Str("kind") == "Office" && (int?)row["referenceId"] == _officeCustodyId);
+            var officeExpenses = (await accountant.GetAsync($"/api/office/expenses?custodyId={_officeCustodyId}&pageSize=100")).Items().ToList();
+            Check("office cash = transfers in − approved expenses", (decimal)office["balance"]!["recorded"]!,
+                Into(officeAccount.Id()) - officeExpenses.Where(row => row.Str("status") == "Approved").Sum(row => (decimal)row["amount"]!));
+            Check("office pending = expenses waiting", (decimal)office["balance"]!["pendingExpenses"]!,
+                officeExpenses.Where(row => row.Str("status") == "Submitted").Sum(row => (decimal)row["amount"]!));
+        }
 
         // The excavator's rental: commitment = original + approved changes; recognized = approved invoices.
         var rental = await ceo.GetAsync($"/api/projects/{ProjectId(Sites.NileTower)}/equipment-rentals/{_equipmentRentalId}");

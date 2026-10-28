@@ -8,7 +8,7 @@
 set -euo pipefail
 
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-env_file="$root/.local/demo.env"
+env_file="${DEMO_ENV_FILE:-$root/.local/demo.env}"
 [[ -f "$env_file" ]] || { echo "Missing $env_file (see docs/local-demo.md)." >&2; exit 1; }
 
 set -a

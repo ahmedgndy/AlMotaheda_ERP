@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -81,7 +82,7 @@ internal static class CreateContractItem
             return SubcontractorsProblems.CompletedProject();
         }
 
-        if (await gate.EditableAsync(projectId, contractId, cancellationToken) is { } gated)
+        if (await gate.LinesEditableAsync(projectId, contractId, caller.UserId, caller.Can(PermissionAction.Edit), cancellationToken) is { } gated)
         {
             return gated;
         }

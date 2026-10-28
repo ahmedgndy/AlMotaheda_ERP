@@ -76,7 +76,7 @@ internal static class UpdateContractItem
             return SubcontractorsProblems.CompletedProject();
         }
 
-        if (await gate.EditableAsync(projectId, contractId, cancellationToken) is { } gated)
+        if (await gate.LinesEditableAsync(projectId, contractId, caller.UserId, caller.Can(PermissionAction.Edit), cancellationToken) is { } gated)
         {
             return gated;
         }

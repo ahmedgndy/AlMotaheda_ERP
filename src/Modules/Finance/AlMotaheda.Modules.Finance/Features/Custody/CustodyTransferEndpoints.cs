@@ -52,9 +52,10 @@ internal static class CustodyTransferEndpoints
     internal sealed record ListResponse(IReadOnlyList<CustodyTransferView> Items, int Page, int PageSize, int TotalCount, IReadOnlyDictionary<string, int> CountsByStatus);
 
     /// <remarks>
-    /// The caller's own transfers (list, one, receive, cancel) need custody View or Create: a site engineer holds no
-    /// custody View (no balances or statements, decision P5) but still asks for cash and confirms receiving it. The
-    /// handlers show a non-reviewer only the transfers they requested or hold an end of.
+    /// The caller's own transfers (list, one, disburse, receive, cancel) need custody View or Create: a site engineer
+    /// holds no custody View (no balances or statements, decision P5) but still asks for cash, hands out cash they hold
+    /// and confirms receiving it. The handlers show a non-reviewer only the transfers they requested or hold an end of,
+    /// and the workflow lets only the source's holder or a custody reviewer disburse.
     /// </remarks>
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -91,7 +92,7 @@ internal static class CustodyTransferEndpoints
             .WithSummary("Reject a requested transfer with a note (payments Approve; never the requester). Final");
 
         transfers.MapPost("/disburse", DisburseAsync)
-            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .RequireAnyPermission((FinancePermissions.Custody, PermissionAction.View), (FinancePermissions.Custody, PermissionAction.Create))
             .WithName("DisburseCustodyTransfer")
             .WithSummary("The cash leaves the source: finance Edit for the treasury, the holder or a custody reviewer for a custody. Posts the source side");
 
@@ -559,8 +560,10 @@ internal static class CustodyTransferEndpoints
             return FinanceProblems.Validation(errors);
         }
 
-        // Money leaves: whoever does it must still hold their permission in the database.
-        if (!await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.View, cancellationToken))
+        // Money leaves: whoever does it must still hold their permission in the database. The holder hands out with
+        // custody View or Create (decision P5), the same two the endpoint accepts.
+        if (!await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.View, cancellationToken)
+            && !await caller.StillHoldsAsync(permissions, FinancePermissions.Custody, PermissionAction.Create, cancellationToken))
         {
             return FinanceProblems.Revoked();
         }

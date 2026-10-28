@@ -101,6 +101,22 @@ public sealed class ReportFlowTests(SqlServerFixture database)
             Assert.Equal(-1_300m, workbook.Worksheet(1).Cell(8, 11).GetValue<decimal>()); // the totals row after two rows; amount is the 11th column (after "kind")
         }
 
+        // The file was built with the rights of that moment: once the report's permission is taken away, it no longer downloads.
+        var definition = (await Get(api, cast.Accountant, "/api/reports")).GetProperty("reports").EnumerateArray()
+            .Single(report => report.GetProperty("code").GetString() == "FIN-LEDGER");
+        foreach (var needed in definition.GetProperty("anyOf").EnumerateArray())
+        {
+            var module = needed.GetProperty("module").GetString()!;
+            var current = await Get(api, cast.Executive, $"/api/users/{cast.Accountant.UserId}/permissions");
+            var keep = current.GetProperty("permissions").TryGetProperty(module, out var actions)
+                ? actions.EnumerateArray().Select(action => action.GetString()).Where(action => action != needed.GetProperty("action").GetString()).ToArray()
+                : [];
+            await EnsureStatus(await api.SendAsync(HttpMethod.Put, $"/api/users/{cast.Accountant.UserId}/permissions/{module}", cast.Executive,
+                new { actions = keep, rowVersion = current.GetProperty("rowVersion").GetString() }), HttpStatusCode.OK);
+        }
+
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/report-exports/{exportId}/file", cast.Accountant)).StatusCode);
+
         var notice = await WaitAsync(async () =>
             (await Get(api, cast.Accountant, "/api/notifications")).GetProperty("items").EnumerateArray()
                 .FirstOrDefault(item => item.GetProperty("type").GetString() == "ExportReady"));

@@ -96,6 +96,33 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task A_colleague_with_create_only_does_not_change_or_submit_another_engineers_contract_and_lines_never_exceed_the_value()
+    {
+        await using var api = await ProjectsApi.StartAsync(database, Review);
+        var cast = await CastAsync(api, "ENG-WS-AUTH");
+        var (colleagueId, colleague) = await api.CreateSignedInUserAsync(cast.Executive, "engineer");
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/members", cast.Executive,
+            new { userId = colleagueId, responsibility = "SiteEngineer", startDate = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd") }), HttpStatusCode.Created);
+
+        var contractId = (await api.CreateContractAsync(cast.Engineer, cast.ProjectId,
+            SubcontractsApi.ContractBody(cast.CompanyId, "UnitRate", 10_000m, new() { ["projectItemId"] = cast.MainItemId }))).ContractId();
+        await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 10m, 1_000m, projectItemId: cast.MainItemId);
+
+        // The colleague (subcontractors Create, not Edit) neither adds to, changes nor submits the author's draft.
+        var added = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items", colleague,
+            new { name = "Extra", workType = "Concrete", unit = "M3", quantity = 1m, unitPrice = 99_999m, projectItemId = cast.MainItemId });
+        Assert.Equal(HttpStatusCode.Forbidden, added.StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await SubmitAsync(api, colleague, cast.ProjectId, contractId)).StatusCode);
+
+        // The author may add lines, but not lines worth more than the contract: it can't go for review that way.
+        var extra = await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 1m, 5_000m, projectItemId: cast.MainItemId);
+        Assert.Equal("contract_value_mismatch", await CodeAsync(await SubmitAsync(api, cast.Engineer, cast.ProjectId, contractId)));
+        await EnsureStatus(await api.SendAsync(HttpMethod.Delete, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items/{extra.Id()}", cast.Manager),
+            HttpStatusCode.NoContent);
+        await EnsureStatus(await SubmitAsync(api, cast.Engineer, cast.ProjectId, contractId), HttpStatusCode.OK);
+    }
+
+    [DatabaseFact]
     public async Task Nobody_approves_a_contract_they_wrote()
     {
         await using var api = await ProjectsApi.StartAsync(database, Review);

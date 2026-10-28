@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Claims;
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Reports.Contracts;
 
 namespace AlMotaheda.Modules.Reports.Engine;
@@ -31,6 +32,28 @@ internal sealed class ReportCatalog
 
     public static bool CanRun(ClaimsPrincipal caller, ReportDefinition definition) =>
         definition.AnyOf.Any(permission => PermissionActions.TryParse(permission.Action, out var action) && caller.HasPermission(permission.Module, action));
+
+    /// <summary>
+    /// Does the caller still hold one of the report's permissions in the database (active user, sign-in still open)?
+    /// Background exports and their downloads check this, because the claims saved with a queued run can be out of date.
+    /// </summary>
+    public static async Task<bool> StillMayRunAsync(IPermissionCheck check, ClaimsPrincipal caller, ReportDefinition definition, CancellationToken cancellationToken)
+    {
+        if (caller.GetUserId() is not { } userId || caller.GetSessionId() is not { } session)
+        {
+            return false;
+        }
+
+        foreach (var permission in definition.AnyOf)
+        {
+            if (await check.HoldsAsync(userId, session, permission.Module, permission.Action, cancellationToken))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
 }
 
 /// <summary>Reads a report's filters from the query string, against its definition, reporting every problem at once.</summary>

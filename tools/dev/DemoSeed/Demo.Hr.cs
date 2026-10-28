@@ -52,11 +52,15 @@ internal sealed partial class Demo
             fromDate = Iso(today.AddDays(-4)), toDate = Iso(today.AddDays(-4)),
         }, "accountant permission (approved)", steps: ["start-review", "approve"]);
 
-        await HrRequestAsync(Cast.Purchasing, "tarek-overtime", new
+        if (!five)
         {
-            type = "OvertimeClarification", subject = "ساعات إضافية لشهر سبتمبر / September overtime",
-            details = "عملت 12 ساعة إضافية أثناء الجرد / I worked 12 extra hours during the stock count",
-        }, "purchasing overtime question (rejected)", steps: ["start-review", "reject"]);
+            // In the five-account set Purchasing is the Executive, who would decide their own request.
+            await HrRequestAsync(Cast.Purchasing, "tarek-overtime", new
+            {
+                type = "OvertimeClarification", subject = "ساعات إضافية لشهر سبتمبر / September overtime",
+                details = "عملت 12 ساعة إضافية أثناء الجرد / I worked 12 extra hours during the stock count",
+            }, "purchasing overtime question (rejected)", steps: ["start-review", "reject"]);
+        }
 
         if (_rejectedClaimReferral != 0)
         {

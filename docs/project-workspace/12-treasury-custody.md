@@ -118,8 +118,10 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
 - **Custody figures** (every kind): posted = Σ posted movements; pending = Σ pending outflows (claims under review);
   reserved = transfers `Requested`/`Approved` out + open payment requests out; in transit = transfers `Disbursed`
   into it; **available = posted − pending − reserved**. The balance policy is the company's one rule
-  `Projects:CustodyBalanceCheck`: `Warn` (default) lets it go negative, `Block` refuses (409 `custody_insufficient`,
-  `treasury_insufficient`).
+  `Projects:CustodyBalanceCheck`: `Warn` (default) lets a custody go negative, `Block` refuses (409
+  `custody_insufficient`). The treasury (Bank, Cash) never goes negative under either policy: approving or paying out a
+  transfer, and paying a payment request from the treasury, above what it holds is refused (409 `treasury_insufficient`,
+  QA 2026-10-27 F-04/F-15).
 - **Transfer lifecycle**: `Requested` → `Approved` (payments Approve; never the requester: 409 `own_record`) or
   `Rejected` (a note) or `Cancelled`; `Approved` → `Disbursed` (treasury: finance Edit; custody: its holder or a
   custody reviewer) or `Cancelled`; `Disbursed` → `Received` (destination holder or custody reviewer; a vehicle
@@ -210,7 +212,7 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
 | `POST /api/custody-transfers/{id}/approve`, `/reject` | payments Approve, not the requester. `{ note?, rowVersion }` (reject: note required) |
 | `POST /api/custody-transfers/{id}/disburse`, `/receive` | custody View; rules in §3. `{ on?, reference?, note?, rowVersion }` |
 | `POST /api/custody-transfers/{id}/cancel` | the requester, a reviewer or an Executive. `{ reason, rowVersion }` |
-| `POST /api/custody-transfers/{id}/reverse` | custody Approve. `{ reason, rowVersion }` |
+| `POST /api/custody-transfers/{id}/reverse` | custody Approve, never whoever disbursed or received it (409 `own_record`). `{ reason, rowVersion }` |
 | `GET /api/payroll-batches`, `GET /{id}` | custody View + See money |
 | `POST /api/payroll-batches` | custody Approve. `{ kind, periodFrom, periodTo, salarySheetId?, holderUserId?, parentAccountId?, nameAr?, nameEn?, notes?, allocations: [{ projectId, amount }] }` |
 | `POST /api/payroll-batches/{id}/close` | custody Approve. `{ note?, rowVersion }` |

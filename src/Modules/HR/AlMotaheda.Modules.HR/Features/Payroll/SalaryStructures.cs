@@ -96,6 +96,11 @@ internal static class SalaryStructures
             return HrProblems.Ended();
         }
 
+        if (employee.UserId == caller.UserId)
+        {
+            return HrProblems.OwnPay();
+        }
+
         if (await PayrollMonths.LockedFromAsync(db, effectiveFrom!.Value, cancellationToken) is { } locked)
         {
             return HrProblems.Locked(PayrollMonths.Format(locked));

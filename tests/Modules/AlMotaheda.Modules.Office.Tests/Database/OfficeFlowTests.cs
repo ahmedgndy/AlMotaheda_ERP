@@ -404,6 +404,10 @@ public sealed class OfficeFlowTests(SqlServerFixture database)
         Assert.Equal(("Submitted", -50m, 1_000m), (shortCount.Status(), shortCount.Money("difference"), shortCount.Money("recordedBalance")));
         Assert.Equal(1_000m, (await api.BalanceAsync(cast.Custodian, cast.CustodyId)).Money("recorded"));
         Assert.NotEmpty(await api.NotificationsAsync(cast.Accountant, "OfficeCashDiscrepancy"));
+        // While that difference waits, a second count would post the same shortage again.
+        var again = await api.SendAsync(HttpMethod.Post, "/api/office/cash-counts", cast.Custodian,
+            new { custodyId = cast.CustodyId, countedAmount = 950m, explanation = "Counted again", idempotencyKey = Guid.NewGuid() });
+        Assert.Equal(HttpStatusCode.Conflict, again.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, $"/api/office/cash-counts/{shortCount.Id()}/accept", cast.Custodian,
             new { note = "ok", rowVersion = shortCount.RowVersion() })).StatusCode);
 

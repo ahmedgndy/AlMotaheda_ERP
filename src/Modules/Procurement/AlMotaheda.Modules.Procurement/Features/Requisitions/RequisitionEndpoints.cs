@@ -213,6 +213,13 @@ internal static class DecideRequisition
                 return ProcurementProblems.AccountantSecond();
             }
 
+            // Two steps are two people: whoever approved as the project manager doesn't also give the final approval.
+            if (requisition.Status == RequisitionStatus.ManagerApproved
+                && requisition.Events.Any(step => step.Action == "ManagerApprove" && step.ActorUserId == caller.UserId))
+            {
+                return ProcurementProblems.SameApproverTwice();
+            }
+
             if (decision == Decision.Approve)
             {
                 requisition.Approve(caller.UserId, now, note);

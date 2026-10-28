@@ -4,6 +4,8 @@ using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
 using AlMotaheda.Modules.Finance.Features.Custody;
 using AlMotaheda.Modules.Finance.Features.Payroll;
+using AlMotaheda.Modules.Finance.Security;
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Reports.Contracts;
 using Microsoft.EntityFrameworkCore;
 
@@ -19,6 +21,7 @@ internal sealed class CustodyReports(
     CustodyLedgers ledgers,
     PayrollBatchViews batches,
     IUserDirectory users,
+    IVisibleProjects projects,
     IEnumerable<IPaymentSource> sources) : IReportSource
 {
     public const string Treasury = "FIN-TREASURY";
@@ -129,16 +132,24 @@ internal sealed class CustodyReports(
             ]),
     ];
 
-    public async Task<ReportData?> RunAsync(string code, ReportQuery query, ClaimsPrincipal caller, CancellationToken cancellationToken) => code switch
+    /// <remarks>
+    /// A caller limited to some projects (someone given custody or finance money rights outside the company-wide roles)
+    /// sees only rows of those projects: engineers' project custodies, and activity and payments with a visible project.
+    /// </remarks>
+    public async Task<ReportData?> RunAsync(string code, ReportQuery query, ClaimsPrincipal caller, CancellationToken cancellationToken)
     {
-        Treasury => await TreasuryAsync(cancellationToken),
-        Custodians => await CustodiansAsync(query, cancellationToken),
-        Payroll => await PayrollAsync(query, cancellationToken),
-        PartyPayments => await PartyPaymentsAsync(query, cancellationToken),
-        Reconciliation => await ReconciliationAsync(query, cancellationToken),
-        Activity => await ActivityAsync(query, cancellationToken),
-        _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Not a custody report."),
-    };
+        var visible = await projects.IdsAsync(caller, cancellationToken);
+        return code switch
+        {
+            Treasury => await TreasuryAsync(cancellationToken),
+            Custodians => await CustodiansAsync(query, visible, cancellationToken),
+            Payroll => await PayrollAsync(query, cancellationToken),
+            PartyPayments => await PartyPaymentsAsync(query, visible, cancellationToken),
+            Reconciliation => await ReconciliationAsync(query, cancellationToken),
+            Activity => await ActivityAsync(query, visible, cancellationToken),
+            _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Not a custody report."),
+        };
+    }
 
     private async Task<ReportData> TreasuryAsync(CancellationToken cancellationToken)
     {
@@ -163,9 +174,16 @@ internal sealed class CustodyReports(
         return new ReportData(rows, "Balance = opening balance + every ledger entry of the account from the opening date. Custody advances and returns are internal transfers, never expenses.");
     }
 
-    private async Task<ReportData> CustodiansAsync(ReportQuery query, CancellationToken cancellationToken)
+    private async Task<ReportData> CustodiansAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
     {
         var accounts = db.CustodyAccounts.AsNoTracking();
+        if (visible is not null)
+        {
+            // Only the project custodies of the caller's projects; company custodies are for company-wide roles.
+            var ids = visible.ToList();
+            accounts = accounts.Where(account => account.Kind == CustodyAccountKinds.EngineerProject && account.ReferenceId != null && ids.Contains(account.ReferenceId.Value));
+        }
+
         if (query.Text("kind") is { } kind)
         {
             accounts = accounts.Where(account => account.Kind == kind);
@@ -238,7 +256,7 @@ internal sealed class CustodyReports(
         return new ReportData(rows, "Wages paid and unpaid come from Workforce (confirmed settlements) and HR (paid sheets): funding or distributing never marks anything paid.");
     }
 
-    private async Task<ReportData> PartyPaymentsAsync(ReportQuery query, CancellationToken cancellationToken)
+    private async Task<ReportData> PartyPaymentsAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
     {
         var from = query.Date("from")!.Value;
         var to = query.Date("to")!.Value;
@@ -248,6 +266,12 @@ internal sealed class CustodyReports(
         if (query.Id("projectId") is { } projectId)
         {
             entries = entries.Where(entry => entry.ProjectId == projectId);
+        }
+
+        if (visible is not null)
+        {
+            var ids = visible.ToList();
+            entries = entries.Where(entry => entry.ProjectId != null && ids.Contains(entry.ProjectId.Value));
         }
 
         var list = await entries.Select(entry => new { entry.CounterpartyType, entry.CounterpartyId, entry.ProjectId, entry.Amount, entry.Account, entry.ReversesEntryId, entry.SourceType, entry.PaymentRequestId }).ToListAsync(cancellationToken);
@@ -330,7 +354,7 @@ internal sealed class CustodyReports(
     /// reference), custody transfers, adjustments and cash counts. The Executive reads what happened from the records,
     /// not from anyone's explanation; the link opens the record.
     /// </summary>
-    private async Task<ReportData> ActivityAsync(ReportQuery query, CancellationToken cancellationToken)
+    private async Task<ReportData> ActivityAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
     {
         var from = query.Date("from")!.Value;
         var to = query.Date("to")!.Value;
@@ -474,7 +498,9 @@ internal sealed class CustodyReports(
         // Names in place of ids, once for the whole page.
         var people = await users.FindAsync(userIds.ToList(), cancellationToken);
         string? Who(object? userId) => userId is int id ? people.GetValueOrDefault(id)?.NameEn ?? $"#{id}" : null;
-        var ordered = rows.OrderBy(row => row.Date).ThenBy(row => row.Order).Select(row =>
+        // A project-limited caller sees only rows of their projects; company-level rows (no project) are not theirs.
+        var ordered = rows.Where(row => FinanceCaller.Sees(visible, row.Row.Cells.GetValueOrDefault("projectId") as int?))
+            .OrderBy(row => row.Date).ThenBy(row => row.Order).Select(row =>
         {
             var cells = new Dictionary<string, object?>(row.Row.Cells)
             {

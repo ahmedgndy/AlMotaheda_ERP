@@ -105,6 +105,30 @@ public sealed class SalaryFlowTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task Nobody_in_hr_records_their_own_pay()
+    {
+        await using var api = await AccessApi.StartAsync(database);
+        var executive = await api.SignInExecutiveAsync();
+        var (hrUser, hr) = await api.CreateSignedInUserAsync(executive, "hr");
+
+        var department = (await Created(api, executive, "/api/hr/departments", new { nameAr = "الموارد البشرية", nameEn = "HR" })).Id();
+        var self = await Created(api, executive, "/api/hr/employees", new
+        {
+            nameAr = "هبة بالعربية", nameEn = "Heba", nationalId = "29303031234567", jobTitle = "HR officer", departmentId = department,
+            kind = "OfficeEmployee", hireDate = "2024-06-01", userId = hrUser.Id(),
+        });
+
+        // Their own salary, bonus or deduction is someone else's to record.
+        var raise = await api.SendAsync(HttpMethod.Post, $"/api/hr/employees/{self.Id()}/salaries", hr, new { effectiveFrom = "2025-01-01", basicSalary = 90_000m });
+        Assert.Equal("own_record", await CodeOf(raise));
+        var bonus = await api.SendAsync(HttpMethod.Post, "/api/hr/payroll-inputs", hr, new { employeeId = self.Id(), month = MonthText, kind = "Bonus", amount = 50_000m, reason = "Mine" });
+        Assert.Equal("own_record", await CodeOf(bonus));
+
+        // The Executive records it.
+        await Created(api, executive, $"/api/hr/employees/{self.Id()}/salaries", new { effectiveFrom = "2025-01-01", basicSalary = 9_000m });
+    }
+
+    [DatabaseFact]
     public async Task The_sheet_names_employees_without_a_salary_and_nobody_reviews_their_own_sheet()
     {
         await using var api = await AccessApi.StartAsync(database);
