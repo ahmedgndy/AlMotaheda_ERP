@@ -201,13 +201,9 @@ internal sealed class CustodyTransferWorkflow(
             return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
         }
 
-        // The treasury never goes below zero (a bank or cash box can't); a custody follows the company's balance policy.
-        if (await AvailableOnSourceAsync(transfer, source, cancellationToken) is { } available && transfer.Amount > available
-            && (policy.Blocks || transfer.SourceKind == TransferEndpointKind.Treasury))
+        if (await ShortOnSourceAsync(transfer.SourceTreasuryAccount, source, transfer.Amount, transfer.ReservesSource ? transfer.Amount : 0, cancellationToken) is { } shortfall)
         {
-            return new TransferOutcome(transfer.SourceKind == TransferEndpointKind.Treasury
-                ? FinanceProblems.NotEnoughTreasury(available, transfer.Amount)
-                : FinanceProblems.NotEnoughCustody(available, transfer.Amount));
+            return new TransferOutcome(shortfall);
         }
 
         transfer.Approve(caller.UserId, clock.UtcNow, note);
@@ -250,7 +246,7 @@ internal sealed class CustodyTransferWorkflow(
             }
 
             // What the treasury can give, with this transfer's own reservation counted as available to it.
-            var available = await AvailableOnSourceAsync(transfer, null, cancellationToken) ?? 0;
+            var available = await AvailableOnSourceAsync(transfer, null, cancellationToken);
             if (transfer.Amount > available)
             {
                 return new TransferOutcome(FinanceProblems.NotEnoughTreasury(available, transfer.Amount));
@@ -434,17 +430,38 @@ internal sealed class CustodyTransferWorkflow(
     }
 
     /// <summary>What the source can still give: treasury or custody available, with the transfer's own reservation added back.</summary>
-    private async Task<decimal?> AvailableOnSourceAsync(CustodyTransfer transfer, CustodyAccount? source, CancellationToken cancellationToken)
+    private Task<decimal> AvailableOnSourceAsync(CustodyTransfer transfer, CustodyAccount? source, CancellationToken cancellationToken) =>
+        AvailableOnSourceAsync(transfer.SourceTreasuryAccount, source, transfer.ReservesSource ? transfer.Amount : 0, cancellationToken);
+
+    private async Task<decimal> AvailableOnSourceAsync(LedgerAccount? treasuryAccount, CustodyAccount? source, decimal reservedByIt, CancellationToken cancellationToken)
     {
-        if (transfer.SourceKind == TransferEndpointKind.Treasury)
+        if (source is null)
         {
-            var treasury = await db.TreasuryAccounts.AsNoTracking().SingleAsync(account => account.Account == transfer.SourceTreasuryAccount, cancellationToken);
+            var treasury = await db.TreasuryAccounts.AsNoTracking().SingleAsync(account => account.Account == treasuryAccount, cancellationToken);
             var figures = await TreasuryQueries.FiguresAsync(db, treasury, cancellationToken);
-            return figures.Available + (transfer.ReservesSource ? transfer.Amount : 0);
+            return figures.Available + reservedByIt;
         }
 
-        var custody = await ledgers.FiguresAsync(source!, cancellationToken);
-        return custody.Available + (transfer.ReservesSource ? transfer.Amount : 0);
+        var custody = await ledgers.FiguresAsync(source, cancellationToken);
+        return custody.Available + reservedByIt;
+    }
+
+    /// <summary>
+    /// The balance rule, checked when a transfer is asked for and again when it is approved: the treasury never goes below
+    /// zero (a bank or cash box can't); a custody follows the company's balance policy (refused under Block, flagged
+    /// under Warn). <paramref name="reservedByIt"/> is what the transfer itself already holds back on the source.
+    /// </summary>
+    public async Task<ProblemHttpResult?> ShortOnSourceAsync(LedgerAccount? treasuryAccount, CustodyAccount? source, decimal amount, decimal reservedByIt, CancellationToken cancellationToken)
+    {
+        if (source is not null && !policy.Blocks)
+        {
+            return null;
+        }
+
+        var available = await AvailableOnSourceAsync(treasuryAccount, source, reservedByIt, cancellationToken);
+        return amount <= available ? null
+            : source is null ? FinanceProblems.NotEnoughTreasury(available, amount)
+            : FinanceProblems.NotEnoughCustody(available, amount);
     }
 
     public async Task<CustodyTransferView> ViewAsync(CustodyTransfer transfer, FinanceCaller caller, CancellationToken cancellationToken)

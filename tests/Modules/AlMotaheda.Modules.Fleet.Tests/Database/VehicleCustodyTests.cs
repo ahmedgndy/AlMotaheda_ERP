@@ -306,12 +306,16 @@ public sealed partial class VehicleCustodyTests(SqlServerFixture database)
         });
         var first = (await Transferred(api, cast, VehicleFunding(cast.AccountantAccount, cast.VehicleId, 3_000m))).GetProperty("destinationAccountId").GetInt32();
 
-        // A return in the first vehicle and a funding in the second, both naming the transfer: received, not a duplicate.
-        var moved = await Transferred(api, cast, new
+        // The Accountant reviews the vehicle's cash but can't spend it; its driver, who answers for it, hands it on.
+        var body = new
         {
             amount = 1_000m, purpose = "CustodyAdvance", source = new { kind = "Custody", accountId = first },
             destination = new { kind = "Custody", accountKind = "Vehicle", referenceId = other.Id() }, idempotencyKey = Guid.NewGuid().ToString(),
-        });
+        };
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, body)).StatusCode);
+
+        // A return in the first vehicle and a funding in the second, both naming the transfer: received, not a duplicate.
+        var moved = await Transferred(api, cast, body, requester: cast.Driver);
         Assert.Equal("Received", moved.GetProperty("status").GetString());
         var second = moved.GetProperty("destinationAccountId").GetInt32();
         Assert.Equal((2_000m, 1_000m), (await PostedAsync(api, cast, first), await PostedAsync(api, cast, second)));
@@ -377,9 +381,9 @@ public sealed partial class VehicleCustodyTests(SqlServerFixture database)
     };
 
     /// <summary>A transfer asked and handed out by the Accountant, approved by the Executive, received by the Accountant (holder or custody reviewer).</summary>
-    private static async Task<JsonElement> Transferred(ProjectsApi api, VehicleCast cast, object body)
+    private static async Task<JsonElement> Transferred(ProjectsApi api, VehicleCast cast, object body, Session? requester = null)
     {
-        var transfer = await Created(api, cast.Accountant, "/api/custody-transfers", body);
+        var transfer = await Created(api, requester ?? cast.Accountant, "/api/custody-transfers", body);
         foreach (var (session, step) in new[] { (cast.Executive, "approve"), (cast.Accountant, "disburse"), (cast.Accountant, "receive") })
         {
             var response = await api.SendAsync(HttpMethod.Post, $"/api/custody-transfers/{transfer.Id()}/{step}", session, new { rowVersion = transfer.GetProperty("rowVersion").GetString() });
