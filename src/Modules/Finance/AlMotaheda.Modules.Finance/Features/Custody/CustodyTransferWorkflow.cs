@@ -475,8 +475,9 @@ internal sealed class CustodyTransferWorkflow(
                         || accounts.Values.Any(account => account.HolderUserId == caller.UserId)
                         || transfer.RequestedBy == caller.UserId;
 
+        // Flagged when the source can't cover it; for the treasury only to whoever may see what it holds (issue 2).
         var overdrawn = false;
-        if (transfer.ReservesSource)
+        if (transfer.ReservesSource && (transfer.SourceKind != TransferEndpointKind.Treasury || caller.SeesTreasury))
         {
             var available = await AvailableOnSourceAsync(transfer, transfer.SourceAccountId is { } id ? accounts[id] : null, cancellationToken);
             overdrawn = available is { } value && transfer.Amount > value;

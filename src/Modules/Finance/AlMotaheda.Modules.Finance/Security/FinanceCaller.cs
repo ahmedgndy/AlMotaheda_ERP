@@ -48,6 +48,13 @@ internal sealed class FinanceCaller
 
     public bool ReviewsCustody => Can(FinancePermissions.Custody, PermissionAction.Approve);
 
+    /// <summary>
+    /// Sees the treasury's own figures (balances, opening balance, reserved and available, the Executive's deposits): an
+    /// Executive with finance See money. The treasury is the money the Executive puts in; finance See money alone (the
+    /// Accountant's) shows their work, the movements and custodies, never what the Executive holds (issue 2).
+    /// </summary>
+    public bool SeesTreasury => IsExecutive && Can(FinancePermissions.Finance, PermissionAction.SeeMoney);
+
     public static FinanceCaller? From(ClaimsPrincipal principal) =>
         principal.GetUserId() is { } userId ? new FinanceCaller(principal, userId, principal.GetSessionId()) : null;
 

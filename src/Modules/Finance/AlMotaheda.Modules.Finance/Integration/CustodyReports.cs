@@ -141,7 +141,9 @@ internal sealed class CustodyReports(
         var visible = await projects.IdsAsync(caller, cancellationToken);
         return code switch
         {
-            Treasury => await TreasuryAsync(cancellationToken),
+            Treasury => FinanceCaller.From(caller)?.SeesTreasury == true
+                ? await TreasuryAsync(cancellationToken)
+                : new ReportData([], "The treasury balances are shown to the Executive only."),
             Custodians => await CustodiansAsync(query, visible, cancellationToken),
             Payroll => await PayrollAsync(query, cancellationToken),
             PartyPayments => await PartyPaymentsAsync(query, visible, cancellationToken),

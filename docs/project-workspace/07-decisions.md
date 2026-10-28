@@ -13,6 +13,7 @@
 | I1 | Project items have no automatic linking rules (the prototype's optional "auto link by material, trade or work type") | The requirement describes an explicit, authorized, saved link. A stored link can be audited; a rule evaluated at read time can't |
 | I2 | A supplier record belongs to one item. Labor can be split across items | Same as the prototype |
 | B1 | A budget is approved by an Executive only | No rule exists. Budget approval is a management decision; this is the narrowest safe default |
+| B2 | The treasury's balances, opening balance, reserved and available figures and the Executive's deposits are shown to an Executive only (finance See money is not enough); others see the movements without the deposits (`12-treasury-custody.md` §3) | Owner bug report, issue 2 (2026-10-28): the Accountant could see how much the Executive holds. The role catalog is unchanged (no migration); the check is the Executive role, as for deposits and the opening balance |
 | D2 | Reviewing a daily report does not create subcontract measurements (the prototype does) | The requirement forbids duplicating cost through reports. Measured work is recorded once, in Subcontractors, with its own approval |
 | W1 | One labor sheet per engineer, project, day and shift (the ERD says one per project and day) | Two site engineers on one site each record their own crew. A worker can still be recorded only once per day and shift |
 | W2 | A worker payment can't exceed the worker's approved unpaid pay (no worker advances) | The ERD has advances for salaried employees only |

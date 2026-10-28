@@ -60,7 +60,7 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Equal(58_000m, (await Account(api, cast.Accountant, accountant.IdOf())).GetProperty("posted").GetDecimal());
         var ledger = await Get(api, cast.Accountant, "/api/ledger");
         Assert.Equal((1, -60_000m), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("totals").GetProperty("net").GetDecimal()));
-        Assert.Equal(940_000m, (await Treasury(api, cast.Accountant)).GetProperty("balance").GetDecimal());
+        Assert.Equal(940_000m, (await Treasury(api, cast.Executive)).GetProperty("balance").GetDecimal());
 
         // The engineer's statement in Projects carries the transfer as a funding. Finance reads it; the engineer has no
         // custody View (decision P5) and gets 403 for their own statement and account.

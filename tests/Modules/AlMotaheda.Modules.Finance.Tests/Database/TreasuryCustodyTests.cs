@@ -26,7 +26,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         var cast = await api.CastAsync();
 
         // A: nothing is set yet; the Executive sets the Cash opening balance; nobody sets it twice, nobody but an Executive.
-        var before = await Treasury(api, cast.Accountant, "Cash");
+        var before = await Treasury(api, cast.Executive, "Cash");
         Assert.Equal((false, 0m, 0m), (before.GetProperty("openingSet").GetBoolean(), before.Money("openingBalance"), before.Money("balance")));
         var refused = await api.SendAsync(HttpMethod.Put, "/api/treasury/Cash/opening-balance", cast.Accountant, Opening(1_000_000m, before));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
@@ -54,7 +54,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         Assert.Equal((HttpStatusCode.OK, transfer.Id()), (again.StatusCode, (await Json(again)).Id()));
 
         // Requested: the treasury shows it reserved; the balance is untouched.
-        var reserved = await Treasury(api, cast.Accountant, "Cash");
+        var reserved = await Treasury(api, cast.Executive, "Cash");
         Assert.Equal((1_000_000m, 60_000m, 940_000m), (reserved.Money("balance"), reserved.Money("reserved"), reserved.Money("available")));
 
         // The Accountant can't approve (no payments Approve); the Executive does.
@@ -66,7 +66,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         // Disbursed: the cash left the treasury (ledger), and is in transit to the account.
         transfer = await Stepped(api, cast.Accountant, transfer, "disburse", new { reference = "CASH-0042" });
         Assert.Equal(("Disbursed", "CASH-0042"), (transfer.GetProperty("status").GetString(), transfer.GetProperty("disbursementReference").GetString()));
-        var disbursed = await Treasury(api, cast.Accountant, "Cash");
+        var disbursed = await Treasury(api, cast.Executive, "Cash");
         Assert.Equal((940_000m, 0m, 940_000m, 60_000m), (disbursed.Money("balance"), disbursed.Money("reserved"), disbursed.Money("available"), disbursed.Money("internalTransfersOut")));
         var inTransit = await Account(api, cast.Accountant, account.Id());
         Assert.Equal((0m, 60_000m), (inTransit.Money("posted"), inTransit.Money("inTransit")));
@@ -92,7 +92,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         // ...and the reports keep it apart from payments.
         var cashReport = await Report(api, cast.Accountant, $"FIN-CASH?from={Iso(Today.AddDays(-7))}&to={Iso(Today.AddDays(1))}");
         Assert.Equal((0m, 60_000m, 0m, -60_000m), (Total(cashReport, "moneyOut"), Total(cashReport, "internalOut"), Total(cashReport, "paidFromCustody"), Total(cashReport, "net")));
-        var treasuryReport = await Report(api, cast.Accountant, "FIN-TREASURY");
+        var treasuryReport = await Report(api, cast.Executive, "FIN-TREASURY");
         var row = Rows(treasuryReport).Single(cells => cells.GetProperty("account").GetString() == "Cash");
         Assert.Equal((1_000_000m, 60_000m, 940_000m), (row.Money("openingBalance"), row.Money("internalOut"), row.Money("balance")));
         var custodians = await Report(api, cast.Accountant, "FIN-CUSTODY");
@@ -170,6 +170,52 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task The_accountant_sees_their_own_custody_and_the_transfers_into_it_never_what_the_executive_holds()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
+        var deposit = await api.SendAsync(HttpMethod.Post, "/api/treasury/Cash/deposits", cast.Executive, new { amount = 250_000m, source = "Owner capital", idempotencyKey = Guid.NewGuid() });
+        await EnsureStatus(deposit, HttpStatusCode.Created);
+        var mine = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
+        var funding = await FundedAsync(api, cast, mine.Id(), 60_000m);
+
+        // The Executive sees the treasury: opening 1,000,000 + deposit 250,000 - funding 60,000.
+        Assert.Equal(1_190_000m, (await Treasury(api, cast.Executive, "Cash")).Money("balance"));
+
+        // The Accountant: their own custody and the transfer into it, with its amount...
+        Assert.Equal(60_000m, (await Account(api, cast.Accountant, mine.Id())).Money("posted"));
+        var seen = await Json(await api.SendAsync(HttpMethod.Get, $"/api/custody-transfers/{funding.Id()}", cast.Accountant));
+        Assert.Equal((60_000m, false), (seen.Money("amount"), seen.GetProperty("overdrawn").GetBoolean()));
+
+        // ...never the treasury's figures: not the balances, not the deposits, not the treasury report.
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/treasury", cast.Accountant)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/treasury/deposits", cast.Accountant)).StatusCode);
+        Assert.Empty(Rows(await Report(api, cast.Accountant, "FIN-TREASURY")));
+        Assert.NotEmpty(Rows(await Report(api, cast.Executive, "FIN-TREASURY")));
+
+        // The ledger and its reports show the Accountant the movements, without the Executive's deposits (with them the
+        // movements would add up to what the Executive holds); the Executive sees both.
+        var theirs = await Json(await api.SendAsync(HttpMethod.Get, "/api/ledger", cast.Accountant));
+        Assert.DoesNotContain(theirs.GetProperty("items").EnumerateArray(), entry => entry.GetProperty("purpose").GetString() == "TreasuryDeposit");
+        Assert.Equal((1, -60_000m), (theirs.GetProperty("totalCount").GetInt32(), theirs.GetProperty("totals").Money("net")));
+        var executives = await Json(await api.SendAsync(HttpMethod.Get, "/api/ledger", cast.Executive));
+        Assert.Equal((2, 190_000m), (executives.GetProperty("totalCount").GetInt32(), executives.GetProperty("totals").Money("net")));
+        var period = $"from={Iso(Today.AddDays(-7))}&to={Iso(Today.AddDays(1))}";
+        Assert.DoesNotContain(Rows(await Report(api, cast.Accountant, $"FIN-LEDGER?{period}")), cells => cells.GetProperty("kind").GetString() == "Deposit");
+        Assert.Equal(0m, Total(await Report(api, cast.Accountant, $"FIN-CASH?{period}"), "moneyIn"));
+        Assert.Equal(250_000m, Total(await Report(api, cast.Executive, $"FIN-CASH?{period}"), "moneyIn"));
+
+        // Asking for more than the treasury holds is refused without saying what it holds.
+        var tooMuch = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(mine.Id(), 5_000_000m, Guid.NewGuid()));
+        var problem = await tooMuch.Content.ReadAsStringAsync();
+        Assert.Equal(HttpStatusCode.Conflict, tooMuch.StatusCode);
+        Assert.Contains("treasury_insufficient", problem);
+        Assert.DoesNotContain("1190000", problem.Replace(",", "").Replace(".00", ""));
+        Assert.DoesNotContain("1,190,000", problem);
+    }
+
+    [DatabaseFact]
     public async Task Nobody_reads_funds_approves_adjusts_or_reverses_without_the_right_and_nobody_decides_their_own()
     {
         await using var api = await ProjectsApi.StartAsync(database);
@@ -224,7 +270,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         Assert.Equal(0m, (await Account(api, cast.Accountant, account.Id())).Money("posted"));
         var ledger = await Json(await api.SendAsync(HttpMethod.Get, "/api/ledger", cast.Accountant));
         Assert.Equal((2, 0m), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("totals").Money("net")));
-        Assert.Equal(1_000_000m, (await Treasury(api, cast.Accountant, "Cash")).Money("balance"));
+        Assert.Equal(1_000_000m, (await Treasury(api, cast.Executive, "Cash")).Money("balance"));
     }
 
     [DatabaseFact]

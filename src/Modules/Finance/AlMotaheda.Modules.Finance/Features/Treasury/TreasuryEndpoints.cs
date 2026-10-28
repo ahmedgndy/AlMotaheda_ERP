@@ -64,8 +64,10 @@ internal static class TreasuryEndpoints
 
     public static void Map(IEndpointRouteBuilder api)
     {
+        // The treasury's figures are the Executive's (FinanceCaller.SeesTreasury): finance See money alone is not enough.
         api.MapGet("/treasury", ListAsync)
             .RequirePermission(FinancePermissions.Finance, PermissionAction.SeeMoney)
+            .RequireRole(AccessRoles.Executive)
             .WithName("GetTreasury")
             .WithSummary("The company treasury: Bank and Cash with opening balance, money in and out, internal transfers, balance, reserved and available");
 
@@ -83,6 +85,7 @@ internal static class TreasuryEndpoints
 
         api.MapGet("/treasury/deposits", ListDepositsAsync)
             .RequirePermission(FinancePermissions.Finance, PermissionAction.SeeMoney)
+            .RequireRole(AccessRoles.Executive)
             .WithName("ListTreasuryDeposits")
             .WithSummary("The deposits into the treasury, newest first (account; page, pageSize)");
     }

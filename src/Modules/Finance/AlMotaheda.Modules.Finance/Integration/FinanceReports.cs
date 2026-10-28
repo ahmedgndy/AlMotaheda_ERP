@@ -4,6 +4,7 @@ using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
 using AlMotaheda.Modules.Finance.Features.Ledger;
 using AlMotaheda.Modules.Finance.Requests;
+using AlMotaheda.Modules.Finance.Security;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Reports.Contracts;
 using Microsoft.EntityFrameworkCore;
@@ -98,19 +99,20 @@ internal sealed class FinanceReports(FinanceDbContext db, IVisibleProjects proje
             return null;
         }
 
+        var seesTreasury = FinanceCaller.From(caller)?.SeesTreasury == true;
         return code switch
         {
-            CashMovement => await CashAsync(query, visible, cancellationToken),
-            Ledger => await LedgerAsync(query, visible, cancellationToken),
+            CashMovement => await CashAsync(query, visible, seesTreasury, cancellationToken),
+            Ledger => await LedgerAsync(query, visible, seesTreasury, cancellationToken),
             Requests => await RequestsAsync(query, visible, cancellationToken),
             Reconciliation => await ReconcileAsync(query, visible, cancellationToken),
             _ => throw new ArgumentOutOfRangeException(nameof(code), code, "Not a Finance report."),
         };
     }
 
-    private async Task<ReportData> CashAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
+    private async Task<ReportData> CashAsync(ReportQuery query, IReadOnlySet<int>? visible, bool seesTreasury, CancellationToken cancellationToken)
     {
-        var entries = await ListLedgerEntries.Query(db, new ListLedgerEntries.Filter(query.Date("from"), query.Date("to"), query.Id("projectId"), null, null, null, visible))
+        var entries = await ListLedgerEntries.Query(db, new ListLedgerEntries.Filter(query.Date("from"), query.Date("to"), query.Id("projectId"), null, null, null, visible, seesTreasury))
             .Select(entry => new { entry.EntryDate, entry.Amount, entry.Purpose, entry.Account })
             .ToListAsync(cancellationToken);
         var period = query.Text("period") ?? "Day";
@@ -152,11 +154,11 @@ internal sealed class FinanceReports(FinanceDbContext db, IVisibleProjects proje
         return new ReportData(rows, "Money in is what was deposited into the treasury (owner capital, loans, client payments): money in, never income; client income itself is not recorded in the system yet. Internal transfers (custody advances and returns) move cash inside the company and are never an expense; payments out of a custody were already drawn from the treasury. Weeks start on Saturday.");
     }
 
-    private async Task<ReportData> LedgerAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
+    private async Task<ReportData> LedgerAsync(ReportQuery query, IReadOnlySet<int>? visible, bool seesTreasury, CancellationToken cancellationToken)
     {
         LedgerAccount? account = query.Text("account") is { } text ? Enum.Parse<LedgerAccount>(text) : null;
         var entries = await ListLedgerEntries.Query(db, new ListLedgerEntries.Filter(
-                query.Date("from"), query.Date("to"), query.Id("projectId"), account, query.Text("counterpartyType"), null, visible))
+                query.Date("from"), query.Date("to"), query.Id("projectId"), account, query.Text("counterpartyType"), null, visible, seesTreasury))
             .GroupJoin(db.PaymentRequests, entry => entry.PaymentRequestId, request => request.Id, (entry, requests) => new { entry, requests })
             .SelectMany(row => row.requests.DefaultIfEmpty(), (row, request) => new { row.entry, Number = request != null ? request.Number : null, SourceType = request != null ? request.SourceType : row.entry.SourceType })
             .GroupJoin(db.CustodyTransfers, row => row.entry.CustodyTransferId, transfer => transfer.Id, (row, transfers) => new { row.entry, row.Number, row.SourceType, transfers })

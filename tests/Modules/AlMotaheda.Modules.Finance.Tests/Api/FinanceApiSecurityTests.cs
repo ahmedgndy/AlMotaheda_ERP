@@ -102,6 +102,19 @@ public sealed class FinanceApiSecurityTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/api/treasury")]
+    [InlineData("/api/treasury/deposits")]
+    public async Task The_treasury_figures_need_an_executive_not_only_finance_see_money(string path)
+    {
+        await using var app = await TestApplication.StartAsync();
+        var accountant = TestTokens.Create(role: "accountant", permissions: [("finance", "VCEAF")]);
+
+        var response = await Send(app, "GET", path, accountant, null);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
+    }
+
     [Fact]
     public async Task A_deposit_into_the_treasury_needs_an_executive_not_only_the_permission()
     {
