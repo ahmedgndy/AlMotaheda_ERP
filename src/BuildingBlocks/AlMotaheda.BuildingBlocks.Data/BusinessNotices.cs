@@ -78,4 +78,5 @@ public static class NoticeTypes
     public const string ExpenseResubmitted = "ExpenseResubmitted";
     public const string BudgetToApprove = "BudgetToApprove";
     public const string ExpenseAdjustmentRequested = "ExpenseAdjustmentRequested";
+    public const string HrRequestAnswered = "HrRequestAnswered";
 }

@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Modules;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -39,6 +40,7 @@ public sealed class FleetModule : IModule
         services.AddScoped<IProjectCostSource, EquipmentCostSource>();
         services.AddScoped<IEquipmentItemCosts, EquipmentItemCosts>();
         services.AddScoped<IWorkInboxSource, FleetInboxSource>();
+        services.AddScoped<INoticeDetails, FleetNoticeDetails>();
         services.AddScoped<IPaymentSource, EquipmentCostPaymentSource>();
         services.AddScoped<IProjectRecordOwnership, FleetRecordOwnership>();
         services.AddScoped<IReportSource, FleetReports>();

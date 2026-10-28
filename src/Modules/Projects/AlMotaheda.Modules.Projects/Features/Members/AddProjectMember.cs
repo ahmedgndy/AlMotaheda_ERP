@@ -112,7 +112,7 @@ internal static class AddProjectMember
         var project = await db.Projects.AsNoTracking().Where(candidate => candidate.Id == projectId)
             .Select(candidate => new { candidate.Code, candidate.NameAr, candidate.NameEn }).SingleAsync(cancellationToken);
         db.Notify([userId], caller.UserId, NoticeTypes.ProjectMemberAdded, member, projectId,
-            $"أُضفت إلى مشروع {project.Code} – {project.NameAr}", $"You were added to project {project.Code} – {project.NameEn}");
+            $"أضافك {{actor}} إلى مشروع {project.Code} – {project.NameAr}.", $"{{actor}} added you to project {project.Code} – {project.NameEn}.");
 
         try
         {

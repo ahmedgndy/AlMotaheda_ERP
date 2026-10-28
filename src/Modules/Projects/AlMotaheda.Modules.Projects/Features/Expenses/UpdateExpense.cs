@@ -184,7 +184,7 @@ internal static class UpdateExpense
                 ? await alerts.CustodyWatchersAsync(projectId, caller.UserId, cancellationToken)
                 : await alerts.ManagersAsync(projectId, caller.UserId, cancellationToken);
             db.Notify(reviewers.Concat(returnedBy is { } reviewer ? [reviewer] : []), caller.UserId, NoticeTypes.ExpenseResubmitted, expense, projectId,
-                $"أُعيد إرسال المصروف «{ExpenseLabel.Of(expense)}» بعد التصحيح وهو بانتظار المراجعة", $"The expense \"{ExpenseLabel.Of(expense)}\" was sent again after correction and is waiting for review");
+                $"أعاد {{actor}} إرسال المصروف «{ExpenseLabel.Of(expense)}» بعد التصحيح — في انتظار المراجعة.", $"{{actor}} sent the expense \"{ExpenseLabel.Of(expense)}\" again after correction — waiting for review.");
         }
 
         db.Entry(expense).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;

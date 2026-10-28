@@ -117,7 +117,7 @@ internal sealed class PaymentRequestsContract(
         // Executive's approval: they hear of it with the request, never the requester.
         var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
         joined.Notify(approvers.Select(user => user.Id), draft.CreatedBy, NoticeTypes.PaymentRequestSubmitted, request, draft.ProjectId,
-            "طلب صرف جديد بانتظار اعتمادك", "A payment request is waiting for your approval");
+            "أرسل {actor} طلب صرف جديدًا — في انتظار اعتمادك.", "{actor} sent a new payment request — waiting for your approval.");
         await joined.SaveChangesAsync(cancellationToken);
 
         log.Submitted(draft.CreatedBy, request.Id, draft.SourceType);

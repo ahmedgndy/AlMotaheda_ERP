@@ -1,3 +1,4 @@
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Modules;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Finance.Contracts;
@@ -35,6 +36,7 @@ public sealed class SubcontractorsModule : IModule
         services.AddCompanyClock();
         services.Configure<SubcontractorsOptions>(configuration.GetSection(SubcontractorsOptions.Section));
         services.AddScoped<ISubcontractItemCosts, SubcontractItemCosts>();
+        services.AddScoped<INoticeDetails, SubcontractorNoticeDetails>();
         services.AddScoped<IProjectCostSource, SubcontractCostSource>();
         services.AddScoped<IWorkInboxSource, SubcontractorsInboxSource>();
         services.AddScoped<IPaymentSource, SubcontractPaymentSource>();

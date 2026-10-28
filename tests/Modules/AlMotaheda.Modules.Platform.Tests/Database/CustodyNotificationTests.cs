@@ -38,7 +38,9 @@ public sealed class CustodyNotificationTests(SqlServerFixture database)
         foreach (var reviewer in new[] { team.Manager, team.Accountant, team.Executive })
         {
             var told = await WaitForAsync(api, reviewer, "CostRecorded");
-            Assert.DoesNotContain("200", told.GetRawText(), StringComparison.Ordinal);
+            // Its reviewers see money: the notice names the purchase and its amount (issue 4).
+            Assert.Contains("بقيمة 200 جنيه", told.GetProperty("titleAr").GetString());
+            Assert.Contains("Sand", told.GetProperty("titleEn").GetString());
         }
 
         await Task.Delay(TimeSpan.FromSeconds(2));

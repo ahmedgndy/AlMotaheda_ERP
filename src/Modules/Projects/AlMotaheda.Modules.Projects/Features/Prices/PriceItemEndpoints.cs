@@ -360,7 +360,7 @@ internal static class RequestPriceRange
         var itemName = await db.PriceItems.AsNoTracking().Where(candidate => candidate.Id == priceItemId)
             .Select(candidate => new { candidate.NameAr, candidate.NameEn }).SingleAsync(cancellationToken);
         db.Notify(executives.Select(user => user.Id), userId, NoticeTypes.PriceProposalSubmitted, row, null,
-            $"اقتراح سعر مرجعي جديد لـ {itemName.NameAr} بانتظار اعتمادك", $"A new reference price for {itemName.NameEn} is waiting for your approval");
+            $"اقترح {{actor}} سعرًا مرجعيًا جديدًا لـ{itemName.NameAr} — في انتظار اعتمادك.", $"{{actor}} proposed a new reference price for {itemName.NameEn} — waiting for your approval.");
 
         try
         {

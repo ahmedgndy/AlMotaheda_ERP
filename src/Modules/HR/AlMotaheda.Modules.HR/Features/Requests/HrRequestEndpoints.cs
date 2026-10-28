@@ -1,5 +1,6 @@
 using System.Text.Json;
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Storage;
 using AlMotaheda.BuildingBlocks.Time;
@@ -629,7 +630,10 @@ internal static class HrRequestEndpoints
         else
         {
             record.UpdatedAt = now;
-            db.RequestAlerts.Add(new HrRequestAlert { RequestId = record.Id, RecipientUserId = record.SubmittedBy, CreatedAt = now });
+            // The employee hears of the answer itself (issue 4). It used to add an "HR request waiting for you" alert to
+            // them: the wrong text, and a second answer broke the one-alert-per-person index.
+            db.Notify([record.SubmittedBy], caller.UserId, NoticeTypes.HrRequestAnswered, record, null,
+                $"ردّ {{actor}} على طلبك للموارد البشرية {record.Number}: {record.Subject}", $"{{actor}} answered your HR request {record.Number}: {record.Subject}");
         }
 
         return await SaveAsync(record, rowVersion!, db, users, log, caller.UserId, cancellationToken);

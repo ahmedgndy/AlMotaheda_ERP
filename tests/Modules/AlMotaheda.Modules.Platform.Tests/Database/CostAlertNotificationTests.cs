@@ -33,11 +33,16 @@ public sealed class CostAlertNotificationTests(SqlServerFixture database)
             ["priceJustification"] = "Only supplier with stock",
         }));
 
-        var forManager = await WaitForAsync(api, cast.Manager, count: 2);
-        Assert.Equal(["CostRecorded", "PriceAboveRange"], forManager.Select(item => item.GetProperty("type").GetString()).Order());
-        Assert.All(forManager, item => Assert.Equal(cast.ProjectId, item.GetProperty("projectId").GetInt32()));
-        // The notification points to the alert; it holds no amount and no supplier name.
-        Assert.All(forManager, item => Assert.DoesNotContain("1400", item.GetRawText(), StringComparison.Ordinal));
+        // One event, one notification each (issue 4): the price exception, which reaches every reviewer of the cost,
+        // replaces the generic "new cost" one, and says who recorded what, for how much, on which project.
+        await WaitForAsync(api, cast.Manager, count: 1);
+        await Task.Delay(TimeSpan.FromSeconds(2));
+        var forManager = await WaitForAsync(api, cast.Manager, count: 1);
+        var alert = Assert.Single(forManager);
+        Assert.Equal(("PriceAboveRange", cast.ProjectId), (alert.GetProperty("type").GetString(), alert.GetProperty("projectId").GetInt32()));
+        Assert.Contains("Cement 42.5", alert.GetProperty("titleEn").GetString());
+        Assert.Contains("2,800", alert.GetProperty("titleAr").GetString());
+        Assert.Contains("BDR-MALL-011", alert.GetProperty("titleAr").GetString());
 
         var forExecutive = await WaitForAsync(api, cast.Executive, count: 1);
         Assert.Equal("PriceAboveRange", Assert.Single(forExecutive).GetProperty("type").GetString());
@@ -51,8 +56,8 @@ public sealed class CostAlertNotificationTests(SqlServerFixture database)
         var fixedBody = EditBody(returned, new() { ["priceItemId"] = priceItem, ["priceJustification"] = "Only supplier with stock" });
         await EnsureStatus(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/expenses/{recorded.Id()}", cast.Engineer, fixedBody), HttpStatusCode.OK);
         await Task.Delay(TimeSpan.FromSeconds(3));
-        var forManagerAfter = await WaitForAsync(api, cast.Manager, count: 3);
-        Assert.Equal(["CostRecorded", "ExpenseResubmitted", "PriceAboveRange"], forManagerAfter.Select(item => item.GetProperty("type").GetString()).Order());
+        var forManagerAfter = await WaitForAsync(api, cast.Manager, count: 2);
+        Assert.Equal(["ExpenseResubmitted", "PriceAboveRange"], forManagerAfter.Select(item => item.GetProperty("type").GetString()).Order());
         Assert.Equal(1, await UnreadCountAsync(api, cast.Executive));
     }
 

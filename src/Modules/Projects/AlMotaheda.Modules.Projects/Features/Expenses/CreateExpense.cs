@@ -195,10 +195,15 @@ internal static class CreateExpense
         // The alerts are saved with the record: the reviewer hears of a new cost, and a price above its range goes to
         // the manager and the Executives. Nobody is told about their own record.
         // Cash paid from a custody also goes to the Executives and the accountants, who fund and reconcile custodies.
-        var reviewers = expense.Channel == PaymentChannel.Custody
-            ? await alerts.CustodyWatchersAsync(projectId, caller.UserId, cancellationToken)
-            : await alerts.ManagersAsync(projectId, caller.UserId, cancellationToken);
-        await alerts.AddAsync<CostRecordedAlert>(expense, reviewers, now, cancellationToken);
+        // Above its range, the price exception below tells the same people (and the Executives and accountants) about
+        // the same record: one notice per person for one event (issue 4), so the generic one is left out.
+        if (references.Price is not { Comparison.IsAboveRange: true })
+        {
+            var reviewers = expense.Channel == PaymentChannel.Custody
+                ? await alerts.CustodyWatchersAsync(projectId, caller.UserId, cancellationToken)
+                : await alerts.ManagersAsync(projectId, caller.UserId, cancellationToken);
+            await alerts.AddAsync<CostRecordedAlert>(expense, reviewers, now, cancellationToken);
+        }
 
         try
         {

@@ -151,7 +151,7 @@ internal static class CreateEquipmentCost
 
         // Recorded is waiting for the project manager's review.
         db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.EquipmentCostRecorded, cost, projectId,
-            "تكلفة معدة جديدة بانتظار المراجعة", "A new equipment cost is waiting for review");
+            "سجّل {actor} تكلفة معدة جديدة — في انتظار المراجعة.", "{actor} recorded a new equipment cost — waiting for review.");
         try
         {
             await db.SaveChangesAsync(cancellationToken);

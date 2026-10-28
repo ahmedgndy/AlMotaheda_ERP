@@ -122,7 +122,7 @@ internal static class RequestExpenseAdjustment
         // Waiting for an Executive's decision.
         var executives = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
         db.Notify(executives.Select(user => user.Id), caller.UserId, NoticeTypes.ExpenseAdjustmentRequested, adjustment, projectId,
-            "طلب تعديل مصروف معتمد بانتظار قرارك", "An adjustment to an approved expense is waiting for your decision");
+            "طلب {actor} تعديل مصروف معتمد — في انتظار قرارك.", "{actor} asked to adjust an approved expense — waiting for your decision.");
 
         try
         {

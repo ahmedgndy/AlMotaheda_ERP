@@ -71,7 +71,7 @@ internal sealed class HrReferralsContract(DbContextOptions<HrDbContext> options,
         // HR decides what happens next: they hear of the case with the referral, never the one who referred it.
         var hr = await users.ListActiveAsync([AccessRoles.Hr], cancellationToken);
         joined.Notify(hr.Select(user => user.Id), draft.ReferredBy, NoticeTypes.HrReferralReceived, referral, null,
-            $"حالة محالة إلى الموارد البشرية للتحقيق: {referral.Subject}", $"A case was referred to HR for investigation: {referral.Subject}");
+            $"أحال {{actor}} حالة إلى الموارد البشرية للتحقيق: {referral.Subject}", $"{{actor}} referred a case to HR for investigation: {referral.Subject}");
         await joined.SaveChangesAsync(cancellationToken);
 
         log.Referred(draft.ReferredBy, draft.EmployeeId, referral.Id, draft.SourceType, draft.SourceId);

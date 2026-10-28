@@ -199,7 +199,7 @@ internal static class RecordManpower
 
         // Recorded is waiting for the project manager's review.
         db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, NoticeTypes.ManpowerRecorded, sheet, projectId,
-            "كشف عمالة مقاول باطن جديد بانتظار المراجعة", "A new subcontractor manpower sheet is waiting for review");
+            "سجّل {actor} كشف عمالة مقاول باطن جديدًا — في انتظار المراجعة.", "{actor} recorded a new subcontractor manpower sheet — waiting for review.");
 
         try
         {
