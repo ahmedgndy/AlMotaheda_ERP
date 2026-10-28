@@ -40,6 +40,7 @@ public sealed class VehicleApiSecurityTests
         { "POST", "/api/vehicle-expenses", "fuel:C" },
         { "POST", "/api/vehicle-expenses/1/resubmit", "fuel:C" },
         { "GET", "/api/vehicles/1/fuel-claim", "fuel:V;fuel:C" },
+        { "GET", "/api/settings/fuel-evidence", "fuel:V;fuel:C" },
         { "POST", "/api/vehicle-expenses/1/approve", "fuel:A" },
         { "POST", "/api/vehicle-expenses/1/reject", "fuel:A" },
         { "POST", "/api/vehicle-expenses/1/request-evidence", "fuel:A" },
@@ -128,16 +129,17 @@ public sealed class VehicleApiSecurityTests
     [InlineData("POST", "/api/vehicles", "{\"plate\":\"\",\"type\":\"Boat\",\"fuelType\":\"Coal\",\"modelYear\":1900,\"odometerKm\":-1}", new[] { "assetNo", "fuelType", "modelYear", "nameAr", "nameEn", "odometerKm", "plate", "type" })]
     [InlineData("POST", "/api/vehicles/1/drivers", "{\"startDate\":\"2999-01-01\"}", new[] { "driverEmployeeId", "startDate" })]
     [InlineData("POST", "/api/vehicles/1/odometer", "{}", new[] { "odometerKm", "rowVersion" })]
-    [InlineData("POST", "/api/vehicle-expenses", "{\"type\":\"Fuel\",\"expenseDate\":\"2999-01-01\",\"fuelQuantity\":0}", new[] { "amount", "capturedAt", "fuelQuantity", "idempotencyKey", "invoiceAttachmentId", "pumpDisplayAttachmentId", "reading", "vehicleAtPumpAttachmentId", "vehicleId" })]
+    [InlineData("POST", "/api/vehicle-expenses", "{\"type\":\"Fuel\",\"expenseDate\":\"2999-01-01\",\"fuelQuantity\":0}", new[] { "amount", "capturedAt", "fuelQuantity", "idempotencyKey", "reading", "vehicleId" })]
     [InlineData("POST", "/api/vehicle-expenses", "{\"vehicleId\":1,\"type\":\"Toll\",\"expenseDate\":\"2026-10-01\",\"odometerKm\":10,\"fuelQuantity\":5,\"priceItemId\":3,\"odometerAttachmentId\":1,\"invoiceAttachmentId\":2,\"idempotencyKey\":\"7e1e1e1e-1e1e-1e1e-1e1e-1e1e1e1e1e1e\"}", new[] { "amount", "fuelQuantity", "priceItemId" })]
     [InlineData("POST", "/api/vehicle-expenses/1/reject", "{}", new[] { "note", "rowVersion" })]
     [InlineData("POST", "/api/vehicle-expenses/1/reverse", "{}", new[] { "reason", "rowVersion" })]
     [InlineData("POST", "/api/vehicle-violations", "{\"category\":\"Jaywalking\",\"gpsLatitude\":1}", new[] { "category", "description", "gpsLatitude", "vehicleId", "violationDate" })]
     [InlineData("POST", "/api/vehicle-violations/1/review", "{\"outcome\":\"Recorded\"}", new[] { "note", "outcome", "rowVersion" })]
     [InlineData("PUT", "/api/vehicles/1/tracking", "{}", new[] { "enabled", "rowVersion" })]
+    [InlineData("PUT", "/api/settings/fuel-evidence", "{\"receiptRequired\":true}", new[] { "pumpDisplayRequired", "rowVersion", "vehicleAtPumpRequired" })]
     [InlineData("PUT", "/api/fleet/tracking/me/policy", "{\"deviceId\":\"bad id!\",\"platform\":\"Nokia\",\"policyVersion\":99}", new[] { "deviceId", "platform", "policyVersion" })]
     [InlineData("POST", "/api/fleet/tracking/me/batch", "{\"points\":[]}", new[] { "deviceId" })]
-    [InlineData("POST", "/api/vehicle-expenses", "{\"vehicleId\":1,\"type\":\"Fuel\",\"expenseDate\":\"2026-10-01\",\"fuelQuantity\":40,\"unitPrice\":17.25,\"amount\":700,\"odometerAttachmentId\":1,\"invoiceAttachmentId\":2,\"idempotencyKey\":\"7e1e1e1e-1e1e-1e1e-1e1e-1e1e1e1e1e1e\"}", new[] { "capturedAt", "fuelQuantity", "pumpDisplayAttachmentId", "reading", "unitPrice", "vehicleAtPumpAttachmentId" })]
+    [InlineData("POST", "/api/vehicle-expenses", "{\"vehicleId\":1,\"type\":\"Fuel\",\"expenseDate\":\"2026-10-01\",\"fuelQuantity\":40,\"unitPrice\":17.25,\"amount\":700,\"odometerAttachmentId\":1,\"invoiceAttachmentId\":2,\"idempotencyKey\":\"7e1e1e1e-1e1e-1e1e-1e1e-1e1e1e1e1e1e\"}", new[] { "capturedAt", "fuelQuantity", "reading", "unitPrice" })]
     public async Task A_bad_form_lists_every_failing_field_before_any_database_work(string method, string path, string json, string[] fields)
     {
         var (app, database) = await StartAsync();
@@ -148,6 +150,23 @@ public sealed class VehicleApiSecurityTests
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
         Assert.Equal(fields.Order(), (await ErrorFields(response)).Order());
+        Assert.Empty(database.Commands);
+    }
+
+    [Theory]
+    [InlineData("accountant")]
+    [InlineData("manager")]
+    [InlineData("staff")]
+    public async Task Only_the_Executive_chooses_the_fuel_photos_whatever_permissions_another_role_holds(string role)
+    {
+        var (app, database) = await StartAsync();
+        await using var _ = app;
+        var token = TestTokens.Create(role: role, permissions: [("fleet", "VCEAF"), ("fuel", "VCEAF")]);
+        var body = System.Text.Json.JsonDocument.Parse($"{{\"receiptRequired\":false,\"pumpDisplayRequired\":false,\"vehicleAtPumpRequired\":false,\"rowVersion\":\"{RowVersion}\"}}").RootElement;
+
+        var response = await Send(app, "PUT", "/api/settings/fuel-evidence", token, body);
+
+        Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
         Assert.Empty(database.Commands);
     }
 

@@ -121,6 +121,29 @@ flag kinds `PriceNotValidated, AmountManuallyEntered, PumpReadingInconsistent, L
 unique index. Rehearsed as the idempotent script (twice) on a copy of the demo database that holds an earlier
 outstanding fuel claim.
 
+## 8a. Photos the Executive requires (issue 7, migration `FuelEvidenceSettings`)
+
+- One setting, `fleet.FuelEvidenceSettings` (a single row): whether the **receipt**, the **pump display** and the
+  **vehicle beside the pump** are required. Seeded with all three, the rule above, so nothing changes until the
+  Executive says so. `GET /api/settings/fuel-evidence` (fuel View or Create: the driver's checklist) and
+  `PUT /api/settings/fuel-evidence` (`receiptRequired`, `pumpDisplayRequired`, `vehicleAtPumpRequired`, `rowVersion`):
+  an **active Executive only** (role in the token and checked in the database, as for backups); every change is in the
+  audit trail. No permission letter grants it: the catalog has no settings action, and the brief names the Executive.
+- Any combination is applied as set, none required included: the server never puts a requirement back.
+- `POST /api/vehicle-expenses` (Fuel) refuses a claim without a required photo (400, field
+  `invoiceAttachmentId` / `pumpDisplayAttachmentId` / `vehicleAtPumpAttachmentId`), once the form itself is valid. Every
+  photo named, required or optional, must be the caller's own unbound upload of the right purpose (422
+  `evidence_required` otherwise): a phone's word that a photo exists is never taken. Without the pump display photo
+  nothing was read: the total is sent as `ManualCorrection` (an `Ocr` source without that photo is refused) and the
+  claim is flagged for the reviewer as typed.
+- Each claim keeps the requirements it was sent under (`VehicleExpense.ReceiptRequired`, `PumpDisplayRequired`,
+  `VehicleAtPumpRequired`; `requiredEvidence` on the claim). A later change never makes an earlier claim incomplete;
+  claims sent before the setting have `null` there and carried all three. A correction (resubmit) adds photos as before.
+- The phone reads the requirements with the vehicle's fuel claim state (`evidence`), shows a checklist (each photo:
+  required or optional, taken or not) and refuses to send while a required photo is missing. A photo counts as done
+  once taken and kept on the phone; it is uploaded with the claim. Until the server answers the phone asks for all
+  three. The Executive changes the setting on the fleet claims tab.
+
 ## 9. Release order
 
 The API refuses fuel claims of the earlier form (typed litres and price, odometer photo). Release the backend

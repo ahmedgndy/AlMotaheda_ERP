@@ -37,6 +37,9 @@ internal sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) :
     public DbSet<VehicleExpense> VehicleExpenses => Set<VehicleExpense>();
     public DbSet<VehicleExpenseFlag> VehicleExpenseFlags => Set<VehicleExpenseFlag>();
     public DbSet<VehicleExpenseAlert> VehicleExpenseAlerts => Set<VehicleExpenseAlert>();
+
+    /// <summary>Which photos a fuel claim must carry: one row, set by the Executive.</summary>
+    public DbSet<FuelEvidenceSettings> FuelEvidenceSettings => Set<FuelEvidenceSettings>();
     public DbSet<FleetAttachment> Attachments => Set<FleetAttachment>();
     public DbSet<VehicleViolation> VehicleViolations => Set<VehicleViolation>();
 

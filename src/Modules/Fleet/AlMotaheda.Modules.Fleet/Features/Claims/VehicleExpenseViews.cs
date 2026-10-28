@@ -15,6 +15,7 @@ internal sealed record ClaimFlagView(int Id, string Kind, string Detail, int? Re
 /// <summary>
 /// A claim as the screens show it. Amounts are <c>null</c> for a caller who may not see money (and is not its claimant).
 /// <c>SubmittedAt</c> is when the server received it; <c>CapturedAt</c> (camera fuel claims) when its photos were taken.
+/// <c>RequiredEvidence</c> (camera fuel claims) is which photos were required when it was sent.
 /// </summary>
 internal sealed record VehicleExpenseView(
     int Id,
@@ -68,7 +69,8 @@ internal sealed record VehicleExpenseView(
     decimal? OcrLiters,
     decimal? OcrUnitPrice,
     decimal? OcrConfidence,
-    decimal? EffectiveUnitPrice);
+    decimal? EffectiveUnitPrice,
+    FuelEvidenceRequirements? RequiredEvidence = null);
 
 /// <summary>Builds claim views with one lookup per page for people, drivers and price cases.</summary>
 internal sealed class VehicleExpenseViews(FleetDbContext db, IUserDirectory users, IEmployeeDirectory employees, IPriceControl priceControl)
@@ -108,7 +110,8 @@ internal sealed class VehicleExpenseViews(FleetDbContext db, IUserDirectory user
                 attachments.Where(attachment => attachment.OwnerId == claim.Id).Select(FleetAttachmentView.From).ToList(),
                 RowVersions.Format(claim.RowVersion),
                 claim.CapturedAt, claim.AmountSource?.ToString(), seesMoney ? claim.OcrAmount : null, claim.OcrLiters, seesMoney ? claim.OcrUnitPrice : null, claim.OcrConfidence,
-                seesMoney ? claim.EffectiveUnitPrice : null);
+                seesMoney ? claim.EffectiveUnitPrice : null,
+                claim.Type == VehicleExpenseType.Fuel && claim.CapturedAt is not null ? FuelEvidenceRequirements.Of(claim) : null);
         }).ToList();
     }
 }

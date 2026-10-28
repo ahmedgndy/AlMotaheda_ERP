@@ -262,6 +262,15 @@ internal sealed class VehicleExpense
     public string? OcrEngine { get; set; }
     public string? OcrText { get; set; }
 
+    /// <summary>
+    /// The photos the Executive required when this camera fuel claim was sent (issue 7), kept with the claim so a later
+    /// change of <see cref="Data.FuelEvidenceSettings"/> never makes it incomplete. <c>null</c> on other claims and on
+    /// fuel claims sent before the setting existed, which all carried the three photos.
+    /// </summary>
+    public bool? ReceiptRequired { get; set; }
+    public bool? PumpDisplayRequired { get; set; }
+    public bool? VehicleAtPumpRequired { get; set; }
+
     public decimal Amount { get; set; }
 
     public string? VendorName { get; set; }
