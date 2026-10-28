@@ -355,20 +355,22 @@ internal static class CustodyTransferEndpoints
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
 
-        // The source: an account the caller holds or reviews, active; a treasury account exists.
+        // The source: an account the caller answers for (its holder; a vehicle's current driver), or any for an Executive;
+        // active; a treasury account exists. Reviewing custody (custody Approve) is not a licence to spend someone else's.
         CustodyAccount? sourceAccount = null;
         if (source.Kind == TransferEndpointKind.Custody)
         {
             sourceAccount = await db.CustodyAccounts.SingleOrDefaultAsync(account => account.Id == source.AccountId, cancellationToken);
-            if (sourceAccount is null || (topUpOf is null && !CustodyAccountViews.MaySee(caller, sourceAccount)))
+            var answersFor = sourceAccount is not null && await ledgers.IsAccountableAsync(sourceAccount, caller.UserId, cancellationToken);
+            if (sourceAccount is null || (topUpOf is null && !answersFor && !CustodyAccountViews.MaySee(caller, sourceAccount)))
             {
                 errors.Add("source.accountId", "The source custody account was not found.");
                 return FinanceProblems.Validation(errors);
             }
 
-            if (topUpOf is null && !CustodyAccountViews.MayOperate(caller, sourceAccount))
+            if (topUpOf is null && !caller.IsExecutive && !answersFor)
             {
-                return FinanceProblems.OnlyTheHolder("ask for a transfer out of it");
+                return FinanceProblems.NotYourCustody();
             }
 
             if (sourceAccount.Status == CustodyAccountStatus.Closed)
@@ -434,6 +436,20 @@ internal static class CustodyTransferEndpoints
                     return problem;
                 }
             }
+        }
+
+        // The treasury is the money the Executive puts in. An Executive hands it to anyone; anyone else only asks for it
+        // into a custody they answer for themselves (their own funding, still approved by an Executive) and hands cash
+        // on from there.
+        if (source.Kind == TransferEndpointKind.Treasury && !caller.IsExecutive
+            && !(destinationAccount is not null && await ledgers.IsAccountableAsync(destinationAccount, caller.UserId, cancellationToken)))
+        {
+            return FinanceProblems.TreasuryExecutiveOnly();
+        }
+
+        if (await workflow.ShortOnSourceAsync(source.Treasury, sourceAccount, amount!.Value, 0, cancellationToken) is { } shortfall)
+        {
+            return shortfall;
         }
 
         var now = clock.UtcNow;

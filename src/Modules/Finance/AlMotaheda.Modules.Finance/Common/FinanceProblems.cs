@@ -111,6 +111,12 @@ internal static class FinanceProblems
     public static ProblemHttpResult OnlyTheHolder(string what) =>
         ApiProblem.ForbiddenResult($"Only the holder of this custody account, or a custody reviewer, can {what}.");
 
+    public static ProblemHttpResult NotYourCustody() =>
+        ApiProblem.ForbiddenResult("A transfer is asked for out of a custody you answer for; only an Executive draws on someone else's.");
+
+    public static ProblemHttpResult TreasuryExecutiveOnly() =>
+        ApiProblem.ForbiddenResult("Only an Executive hands treasury cash to someone else; you may ask for it only into your own custody.");
+
     public static ProblemHttpResult ExecutiveOnly() =>
         ApiProblem.ForbiddenResult("Only a currently signed-in Executive can do this.");
 

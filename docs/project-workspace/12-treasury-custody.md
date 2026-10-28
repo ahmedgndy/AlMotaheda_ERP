@@ -128,8 +128,16 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
   account has no holder, so a reviewer) or `Reversed`; `Received` → `Reversed` (custody Approve, a reason). Requests
   are idempotent by `idempotencyKey` (same requester → the same transfer, 200; another user → 409
   `idempotency_key_reused`). Cash out of the treasury additionally needs finance Create to ask for it.
+- **Who asks for a transfer out of what** (bug fix, issue 1, 2026-10-28): the source is a custody the requester
+  answers for (its holder; a vehicle's current driver). Reviewing custody (custody Approve) lets the Accountant
+  count, receive, reverse and pay out an *approved* transfer, but not ask to spend someone else's custody (403).
+  Treasury cash is the Executive's to hand to anyone; anyone else with finance Create asks for it only into a custody
+  they answer for themselves (their own funding, still approved by an Executive) and hands cash on from there (403
+  otherwise). An Executive may still name any source. The balance rule runs when the transfer is asked for as well
+  as at approval: the treasury never goes below zero (409 `treasury_insufficient`), a custody only under policy
+  Block (409 `custody_insufficient`); under Warn an overdrawn custody request is accepted and flagged.
 - **Who sees what**: a holder sees their own accounts and transfers; custody or finance See money sees every one;
-  a reviewer (custody Approve) may operate any account.
+  a reviewer (custody Approve) may count, adjust and pay out of any account, but asks for transfers only out of its own.
 - **Payments out of a custody**: a cash payment request may name `sourceCustodyAccountId`; the payer must be the
   holder of a Finance-ledgered account (`CheckCustodySourceAsync`: `NotFound`, `NotHolder`, `NotLedgered`). Paying
   it writes a `Custody` ledger entry and a `Payment` movement under the account's lock, after the policy and

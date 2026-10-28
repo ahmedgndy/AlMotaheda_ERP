@@ -119,14 +119,54 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
         var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
 
-        // Warn lets a custody go negative; a bank account or cash box can't, so approving more than it holds is refused.
-        var tooMuch = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 2_000_000m, Guid.NewGuid())));
-        Assert.Equal("treasury_insufficient", await CodeOf(await Step(api, cast.Executive, tooMuch, "approve")));
-        await Stepped(api, cast.Executive, tooMuch, "reject", new { note = "More than the cash box holds" });
+        // Warn lets a custody go negative; a bank account or cash box can't, so asking for more than it holds is refused
+        // at once (and again at approval), and nothing is reserved.
+        Assert.Equal("treasury_insufficient", await CodeOf(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 2_000_000m, Guid.NewGuid()))));
+        Assert.Equal(0m, (await Treasury(api, cast.Executive, "Cash")).Money("reserved"));
 
         // Within what it holds, it goes through.
         var fits = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 400_000m, Guid.NewGuid())));
         Assert.Equal("Approved", (await Stepped(api, cast.Executive, fits, "approve")).GetProperty("status").GetString());
+    }
+
+    [DatabaseFact]
+    public async Task A_transfer_comes_out_of_a_custody_the_requester_answers_for_never_someone_elses()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
+        var mine = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
+        await FundedAsync(api, cast, mine.Id(), 100_000m);
+
+        // The Accountant hands 10,000 of their own custody to the engineer's project custody: the legitimate transfer.
+        var handed = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, new
+        {
+            amount = 10_000m, source = new { kind = "Custody", accountId = mine.Id() }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
+        }));
+        handed = await Stepped(api, cast.Executive, handed, "approve");
+        handed = await Stepped(api, cast.Accountant, handed, "disburse");
+        handed = await Stepped(api, cast.Engineer, handed, "receive");
+        var engineers = handed.GetProperty("destinationAccountId").GetInt32();
+        var transfersBefore = (await Json(await api.SendAsync(HttpMethod.Get, "/api/custody-transfers", cast.Executive))).GetProperty("totalCount").GetInt32();
+
+        // A custody reviewer still can't spend someone else's custody, even by naming its id in the request.
+        var fromEngineer = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, new
+        {
+            amount = 1_000m, source = new { kind = "Custody", accountId = engineers }, destination = new { kind = "Custody", accountId = mine.Id() }, idempotencyKey = Guid.NewGuid().ToString(),
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, fromEngineer.StatusCode);
+
+        // Nor hand the treasury's cash to someone else: only an Executive does; the Accountant asks for it into their own.
+        var treasuryToEngineer = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, new
+        {
+            amount = 1_000m, source = new { kind = "Treasury", treasuryAccount = "Cash" }, destination = new { kind = "Custody", accountId = engineers }, idempotencyKey = Guid.NewGuid().ToString(),
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, treasuryToEngineer.StatusCode);
+
+        // Neither refusal created a transfer or moved a balance; the transfer that went through moved each side once.
+        Assert.Equal(transfersBefore, (await Json(await api.SendAsync(HttpMethod.Get, "/api/custody-transfers", cast.Executive))).GetProperty("totalCount").GetInt32());
+        Assert.Equal((90_000m, 10_000m), ((await Account(api, cast.Executive, mine.Id())).Money("posted"), (await Account(api, cast.Executive, engineers)).Money("posted")));
+        Assert.Equal((900_000m, 0m), ((await Treasury(api, cast.Executive, "Cash")).Money("balance"), (await Treasury(api, cast.Executive, "Cash")).Money("reserved")));
     }
 
     [DatabaseFact]
@@ -195,10 +235,12 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
         var otherProjectId = (await api.CreateProjectAsync(cast.Executive, "BDR-MALL-012", cast.Manager.UserId, siteEngineers: [cast.Engineer.UserId])).Id();
 
-        // The engineer holds 5,000 in the first project's custody.
+        // The engineer holds 5,000 in the first project's custody, handed on from the Accountant's.
+        var accountants = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
+        await FundedAsync(api, cast, accountants.Id(), 5_000m);
         var funding = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, new
         {
-            amount = 5_000m, source = new { kind = "Treasury", treasuryAccount = "Cash" }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
+            amount = 5_000m, source = new { kind = "Custody", accountId = accountants.Id() }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
         }));
         funding = await Stepped(api, cast.Executive, funding, "approve");
         funding = await Stepped(api, cast.Accountant, funding, "disburse");
