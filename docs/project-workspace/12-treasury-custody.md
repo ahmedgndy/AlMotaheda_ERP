@@ -136,6 +136,12 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
   otherwise). An Executive may still name any source. The balance rule runs when the transfer is asked for as well
   as at approval: the treasury never goes below zero (409 `treasury_insufficient`), a custody only under policy
   Block (409 `custody_insufficient`); under Warn an overdrawn custody request is accepted and flagged.
+- **The treasury's figures are the Executive's** (bug fix, issue 2, 2026-10-28): `GET /api/treasury`, `GET
+  /api/treasury/deposits` and the `FIN-TREASURY` rows need an Executive besides finance See money; for anyone else
+  the ledger, `FIN-LEDGER` and `FIN-CASH` leave out the Executive's deposits (with them the movements add up to what
+  the treasury holds); `treasury_insufficient` never states the available figure; a treasury-sourced transfer is
+  flagged overdrawn only to an Executive. The Accountant still sees every movement out, every custody, and the
+  amount of each transfer they are a party to.
 - **Who sees what**: a holder sees their own accounts and transfers; custody or finance See money sees every one;
   a reviewer (custody Approve) may count, adjust and pay out of any account, but asks for transfers only out of its own.
 - **Payments out of a custody**: a cash payment request may name `sourceCustodyAccountId`; the payer must be the

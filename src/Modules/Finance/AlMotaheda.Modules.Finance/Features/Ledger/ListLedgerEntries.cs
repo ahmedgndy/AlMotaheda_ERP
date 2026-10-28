@@ -19,9 +19,11 @@ namespace AlMotaheda.Modules.Finance.Features.Ledger;
 /// </summary>
 internal static class ListLedgerEntries
 {
+    /// <param name="WithDeposits">The Executive's deposits into the treasury: only for a caller who sees the treasury
+    /// (<see cref="FinanceCaller.SeesTreasury"/>), since with them the movements add up to what the Executive holds.</param>
     internal sealed record Filter(
         DateOnly? From, DateOnly? To, int? ProjectId, LedgerAccount? Account, string? CounterpartyType, int? CounterpartyId,
-        IReadOnlySet<int>? VisibleProjects);
+        IReadOnlySet<int>? VisibleProjects, bool WithDeposits = true);
 
     /// <param name="IsInternalTransfer">A custody advance or return: money moved inside the company, never an expense.</param>
     internal sealed record EntryView(
@@ -80,7 +82,7 @@ internal static class ListLedgerEntries
         }
 
         var visible = await caller.VisibleProjectsAsync(projects, cancellationToken);
-        var query = Query(db, new Filter(fromDate, toDate, projectId, wantedAccount, wantedCounterparty, counterpartyId, visible));
+        var query = Query(db, new Filter(fromDate, toDate, projectId, wantedAccount, wantedCounterparty, counterpartyId, visible, caller.SeesTreasury));
 
         var totals = await query
             .GroupBy(_ => 1)
@@ -114,6 +116,11 @@ internal static class ListLedgerEntries
         if (filter.VisibleProjects is { } visible)
         {
             query = query.Where(entry => entry.ProjectId != null && visible.Contains(entry.ProjectId.Value));
+        }
+
+        if (!filter.WithDeposits)
+        {
+            query = query.Where(entry => entry.Purpose != PaymentPurposes.TreasuryDeposit);
         }
 
         if (filter.From is { } from)

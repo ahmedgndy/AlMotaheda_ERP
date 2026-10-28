@@ -83,7 +83,8 @@ internal static class FinanceProblems
         Conflict(CustodyInsufficient, $"The custody has {Math.Max(available, 0):0.00} available, less than {amount:0.00}.");
 
     public static ProblemHttpResult NotEnoughTreasury(decimal available, decimal amount) =>
-        Conflict(TreasuryInsufficient, $"The treasury account has {Math.Max(available, 0):0.00} available, less than {amount:0.00}.");
+        // Never the figure: whoever asks or pays out may not see what the Executive holds (issue 2).
+        Conflict(TreasuryInsufficient, $"The treasury account doesn't have {amount:0.00} available.");
 
     public static ProblemHttpResult CustodyIsBusy() =>
         ApiProblem.Create(StatusCodes.Status503ServiceUnavailable, CustodyBusy, "This custody is being updated by someone else. Try again in a moment.");
