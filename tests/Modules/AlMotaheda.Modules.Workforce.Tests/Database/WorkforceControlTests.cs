@@ -280,7 +280,7 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
         Assert.Equal(1_800m, (await api.AccountAsync(cast.Executive, worker)).Money("approvedPay"));
 
         // O: 1,200 owed on this project, 500 in the engineer's custody: a shortfall of 700, nothing marked paid.
-        // The holder sees the balance and the shortfall only with custody View (decision P5), granted here.
+        // The holder sees the balance and the shortfall with custody View (an engineer's default since decision P5b).
         await api.FundAsync(cast.Engineer, cast.Accountant, cast.ProjectId, 500m);
         var holder = await api.GrantAsync(cast.Executive, cast.Engineer, "custody", "View", "Create");
         var payable = await Json(await api.SendAsync(HttpMethod.Get,

@@ -31,7 +31,7 @@ no new role. Overlaps with `18-module-audit.md` (branch `feature/erp-module-audi
 - contract and payment amounts: `subcontractors` F, `payments` F, `projects` F;
 - worker money: `workers` F;
 - salaries: `hr` F;
-- custody balances and statements: `custody` View (P5);
+- custody balances and statements: `custody` View (P5, reversed for engineers by P5b);
 - GPS history: fleet Edit for vehicles, and manager/Executive for site engineers.
 
 **Pay, export, delete** use the existing letters (P3 asks whether to split them):
@@ -86,6 +86,7 @@ Monitoring stays read-only (V; the Executive VE) with no pay or approve power. I
 | P3 | No new action letters (Delete, Pay, Export). They map to the existing letters and modules (§1) | Adding letters re-keys tokens, seed ids and every client grid. Asked as P-Q3 |
 | P4 | Endpoints without a module permission ignore limited memberships | Deny by default. A limited member's inbox and overview can't leak other modules |
 | P5 | Engineer defaults: custody View removed (Create kept). `site` is kept because it also gates recording goods received on site (`POST /procurement/purchase-orders/{id}/receipts`); the app hides the Site Reports tab from engineers, and reviewing a report needs site Approve, which engineers don't have. Own custody transfers (list, one, disburse, receive, cancel) accept custody View **or** Create; handlers still show only the caller's own, and only the source's holder or a custody reviewer disburses | The brief: engineers submit funding and expenses and see each request's status, never the balance, statement or funding screens. A refused overdraft says "not enough funds" with the same code `custody_insufficient`, without the balance |
+| P5b | Owner, 2026-10-29: engineers get custody View back (migration `EngineerSeesOwnCustody`, insert-if-missing). They see **their own** custody only (balance available now, amounts reserved for review, confirmed balance, statement, rejected expenses with the amount restored); another holder's custody still needs custody Approve or See money | The engineer must see the cash they hold, the amount reserved by pending expenses, and the restoration when one is rejected |
 | P6 | The engineer Home is the project list. Engineers have no Projects tab, and `/projects` and `/projects/new` redirect them to Home | The brief: one list, no duplicate page. `/projects/{id}/…` deep links and notifications keep working |
 
 ## 5. Verified fixes in this round (beyond the model)

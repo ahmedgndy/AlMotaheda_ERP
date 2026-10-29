@@ -11,9 +11,9 @@ namespace AlMotaheda.BuildingBlocks.Data;
 /// <param name="PersonUserId">The person the event is about when it isn't the actor (the engineer outside the site).</param>
 /// <param name="PersonAr">That person's name when they have no user account (a driver who is an HR employee).</param>
 /// <param name="Reason">The reviewer's note on a return or a rejection, as written.</param>
-/// <param name="PaidFromCustody">The record is cash its recorder paid from their own custody (a petty expense): its
-/// decision notices to that recorder carry the amount they typed, and an approval says it was deducted from the custody
-/// (the approval is the posting, in the same transaction).</param>
+/// <param name="PaidFromCustody">The record is cash its recorder paid from their own custody: its amount was reserved out
+/// of their balance when it was recorded. Its decision notices to that recorder carry the amount: an approval makes the
+/// deduction final, a rejection restores it to the balance, a return keeps it reserved.</param>
 public sealed record NoticeDetail(
     string? SubjectAr,
     string? SubjectEn,

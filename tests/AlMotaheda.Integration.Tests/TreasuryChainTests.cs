@@ -62,10 +62,10 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Equal((1, -60_000m), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("totals").GetProperty("net").GetDecimal()));
         Assert.Equal(940_000m, (await Treasury(api, cast.Executive)).GetProperty("balance").GetDecimal());
 
-        // The engineer's statement in Projects carries the transfer as a funding. Finance reads it; the engineer has no
-        // custody View (decision P5) and gets 403 for their own statement and account.
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/custody/{cast.Engineer.UserId}", cast.Engineer)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{engineerAccount}", cast.Engineer)).StatusCode);
+        // The engineer's statement in Projects carries the transfer as a funding. Finance reads it; the engineer sees
+        // their own statement and account (decision P5b).
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/custody/{cast.Engineer.UserId}", cast.Engineer)).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{engineerAccount}", cast.Engineer)).StatusCode);
         var statement = await Get(api, cast.Accountant, $"/api/projects/{cast.ProjectId}/custody/{cast.Engineer.UserId}");
         var line = Assert.Single(statement.GetProperty("lines").EnumerateArray());
         Assert.Equal((2_000m, "CustodyTransfer"), (line.GetProperty("amount").GetDecimal(), line.GetProperty("sourceType").GetString()));
@@ -204,11 +204,11 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Contains((await Get(api, cast.Engineer, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "CustodyTransfer" && item.GetProperty("reason").GetString() == "Requested");
         await Stepped(api, cast.Engineer, transfer, "receive");
         var engineerAccount = transfer.GetProperty("destinationAccountId").GetInt32();
-        // The cash is in the engineer's custody, but their home page shows no balance or statement (no custody View,
-        // decision P5); the central custody page below shows it.
+        // The cash is in the engineer's custody, and their home page shows it (decision P5b), as the central custody page
+        // below does.
         var afterReceipt = await Get(api, cast.Engineer, "/api/me/overview");
-        Assert.Empty(afterReceipt.GetProperty("custody").EnumerateArray());
-        Assert.Equal(0m, afterReceipt.GetProperty("custodyBalanceTotal").GetDecimal());
+        Assert.Equal(2_000m, Assert.Single(afterReceipt.GetProperty("custody").EnumerateArray()).GetProperty("balance").GetDecimal());
+        Assert.Equal(2_000m, afterReceipt.GetProperty("custodyBalanceTotal").GetDecimal());
 
         // The engineer buys 300 of cement in cash with no receipt filed, and the Accountant (projects Approve) approves it: spent, but unsupported until a document is linked.
         var expense = await CoreApi.RecordApprovedAsync(api, cast.Engineer, cast.Accountant, cast.ProjectId, CoreApi.ExpenseBody(300m, "Custody", changes: new() { ["expenseDate"] = Iso(today) }));

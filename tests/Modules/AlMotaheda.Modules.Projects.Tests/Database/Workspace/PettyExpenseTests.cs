@@ -254,12 +254,12 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         await api.ReviewAsync(team.Accountant, team.ProjectId, lunch, "reject", "Personal lunch");
         var rejected = await WaitForAsync(api, team.Engineer, "RecordRejected");
         Assert.Contains("Personal lunch", rejected);
-        Assert.Contains("لم يُخصم", rejected);
+        Assert.Contains("وأُعيد مبلغ 80 جنيه إلى رصيد عهدتك", rejected);
 
         var approved = await api.ApproveAsync(team.Accountant, team.ProjectId, water);
         var told = await WaitForAsync(api, team.Engineer, "RecordApproved");
         Assert.Contains("بقيمة 50 جنيه", told);
-        Assert.Contains("وتم خصمه من العهدة", told);
+        Assert.Contains("وأصبح خصمه من العهدة نهائيًا", told);
 
         // A repeated approval changes nothing and tells nobody again; the texts never carry the custody balance.
         await api.ReviewAsync(team.Accountant, team.ProjectId, approved, "approve");

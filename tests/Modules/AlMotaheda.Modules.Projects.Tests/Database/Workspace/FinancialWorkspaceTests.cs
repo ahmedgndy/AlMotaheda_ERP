@@ -103,9 +103,12 @@ public sealed class FinancialWorkspaceTests(SqlServerFixture database)
             new { userId = otherId, responsibility = "TeamMember", startDate = "2026-01-01" });
         await api.FundAsync(team.Engineer, team.Accountant, team.ProjectId, 500m);
 
-        // A site engineer has no custody View (decision P5): not even their own balance or statement.
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", team.Engineer)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody/{team.EngineerId}", team.Engineer)).StatusCode);
+        // A site engineer sees their own custody (decision P5b), never another holder's.
+        var mine = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", team.Engineer));
+        Assert.All(mine.GetProperty("items").EnumerateArray(), item => Assert.Equal(team.EngineerId, item.GetProperty("holderUserId").GetInt32()));
+        Assert.False(mine.GetProperty("seesAll").GetBoolean());
+        await EnsureStatus(await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody/{team.EngineerId}", team.Engineer), HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody/{otherId}", team.Engineer)).StatusCode);
 
         // Another holder of the project sees only their own custody; the engineer's is not found for them.
         var list = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{team.ProjectId}/custody", other));

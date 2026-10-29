@@ -45,21 +45,22 @@ public sealed class NotificationTextsTests
     }
 
     [Fact]
-    public void A_petty_expense_tells_its_engineer_the_amount_and_says_deducted_only_on_approval()
+    public void A_custody_expense_tells_its_engineer_the_amount_reserved_restored_or_final()
     {
         var detail = new NoticeDetail("مصروف نثريات «مياه شرب»", "the petty expense \"Drinking water\"", "NT-2026-01 – برج النيل", "NT-2026-01 – Nile Tower",
             Amount: 50m, PaidFromCustody: true);
 
         var approved = NotificationTexts.Compose(NotificationTypes.RecordApproved, null, NotificationTexts.Who(Accountant), null, detail);
-        Assert.Equal("اعتمد المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل، وتم خصمه من العهدة.", approved!.Value.Ar);
-        Assert.Contains("deducted from your custody", approved.Value.En);
+        Assert.Equal("اعتمد المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل، وأصبح خصمه من العهدة نهائيًا.", approved!.Value.Ar);
+        Assert.Contains("deduction from your custody is now final", approved.Value.En);
 
         var rejected = NotificationTexts.Compose(NotificationTypes.RecordRejected, null, NotificationTexts.Who(Accountant), null, detail with { Reason = "بدون إيصال" });
-        Assert.Equal("رفض المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل — السبب: بدون إيصال — لم يُخصم من العهدة.", rejected!.Value.Ar);
+        Assert.Equal("رفض المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل — السبب: بدون إيصال — وأُعيد مبلغ 50 جنيه إلى رصيد عهدتك.", rejected!.Value.Ar);
 
         var returned = NotificationTexts.Compose(NotificationTypes.RecordReturned, null, NotificationTexts.Who(Accountant), null, detail with { Reason = "أرفق الإيصال" });
-        Assert.Contains("لم يُخصم من العهدة", returned!.Value.Ar);
-        Assert.DoesNotContain("وتم خصمه", returned.Value.Ar);
+        Assert.Contains("ما زال محجوزًا", returned!.Value.Ar);
+        Assert.DoesNotContain("أُعيد مبلغ", returned.Value.Ar);
+        Assert.Contains("EGP 50 was restored to your custody balance", rejected.Value.En);
 
         // Waiting for review: the reviewers hear the amount, never a deduction that hasn't happened.
         var submitted = NotificationTexts.Compose(NotificationTypes.CostRecorded, null, NotificationTexts.Who(Engineer), null, detail);

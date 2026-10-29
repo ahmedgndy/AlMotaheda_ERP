@@ -52,11 +52,11 @@ internal static class PermissionCatalog
             },
             [RoleCodes.Engineer] = new Dictionary<string, string>
             {
-                // No custody View (19-permissions.md, decision P5): the engineer asks for funding, records expenses and
-                // confirms cash they receive (custody Create), but the balance, the statement and the funding screens
-                // are Finance's and the Executive's. Site VC stays: it also records goods received on site (P-Q1).
+                // Custody View again (owner, 2026-10-29, replaces decision P5): the engineer sees their own custody
+                // balance, what is reserved for review and their statement; never another holder's (custody Approve or
+                // See money see all). Site VC stays: it also records goods received on site (P-Q1).
                 ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
-                ["equipment"] = "V", ["custody"] = "C", ["catalog"] = "V", ["reports"] = "VC",
+                ["equipment"] = "V", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
                 // Writes subcontracts and asks to pay them (engineer workspace, decision E2): never edits a signed
                 // contract, approves, or sees subcontract money.

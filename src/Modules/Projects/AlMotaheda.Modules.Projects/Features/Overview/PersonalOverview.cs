@@ -26,7 +26,12 @@ internal static class PersonalOverview
 
     internal sealed record ProjectRow(int ProjectId, string Code, string NameAr, string NameEn, string Status, string Responsibility, DateOnly MemberSince);
 
-    internal sealed record CustodyRow(int ProjectId, string Code, decimal Received, decimal Returned, decimal SpentApproved, decimal SpentPending, decimal Adjusted, decimal Balance, int PendingCount, DateOnly? LastMovementDate);
+    /// <param name="Balance">Available now: pending expenses are already reserved out of it.</param>
+    /// <param name="ConfirmedBalance">With nothing pending in it: what the custody holds once every pending record is approved or released.</param>
+    internal sealed record CustodyRow(int ProjectId, string Code, decimal Received, decimal Returned, decimal SpentApproved, decimal SpentPending, decimal Adjusted, decimal Balance, int PendingCount, DateOnly? LastMovementDate, decimal ConfirmedBalance = 0);
+
+    /// <summary>A custody expense of the caller that a reviewer rejected: its reserved amount went back to the balance.</summary>
+    internal sealed record RejectedExpenseRow(int ProjectId, int ExpenseId, string Kind, string? Category, DateOnly ExpenseDate, decimal RestoredAmount, string? Description, string? ReviewNote, DateTime? ReviewedAt, int? ReviewedBy);
 
     internal sealed record PendingExpenseRow(int ProjectId, int ExpenseId, string Kind, DateOnly ExpenseDate, decimal Amount, string Status, string? Description, string? ReviewNote);
 
@@ -45,7 +50,8 @@ internal static class PersonalOverview
         IReadOnlyList<MovementRow> RecentMovements,
         IReadOnlyList<SectionView> Sections,
         string BalancePolicy,
-        IReadOnlyList<MovementRow>? PendingSettlements = null);
+        IReadOnlyList<MovementRow>? PendingSettlements = null,
+        IReadOnlyList<RejectedExpenseRow>? RejectedExpenses = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/me/overview", HandleAsync)
@@ -76,8 +82,8 @@ internal static class PersonalOverview
             .ToListAsync(cancellationToken);
 
         // The custody the person holds on each project they are on, and on any other visible project where they still hold cash.
-        // Custody figures are for holders with custody View: a site engineer (no custody View, decision P5) gets their
-        // projects, requests and sections, but no balance or statement, and the custody queries are skipped.
+        // Custody figures are for holders with custody View (engineers too, decision P5b): only their own custody. Without
+        // it the caller gets their projects, requests and sections, and the custody queries are skipped.
         var seesCustody = caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View);
         var projectIds = memberships.Select(row => row.ProjectId).ToList();
         var holding = !seesCustody ? [] : await db.CustodyEntries.AsNoTracking().Where(entry => entry.HolderUserId == me && !projectIds.Contains(entry.ProjectId))
@@ -99,7 +105,7 @@ internal static class PersonalOverview
             }
 
             var figures = CustodyBalance.Compute(rows);
-            custody.Add(new CustodyRow(projectId, codes[projectId], figures.Received, figures.Returned, figures.SpentApproved, figures.SpentPending, figures.Adjusted, figures.Balance, figures.PendingCount, rows.Max(row => row.Date)));
+            custody.Add(new CustodyRow(projectId, codes[projectId], figures.Received, figures.Returned, figures.SpentApproved, figures.SpentPending, figures.Adjusted, figures.Balance, figures.PendingCount, rows.Max(row => row.Date), figures.ConfirmedBalance));
             movements.AddRange(rows.Select(row => new MovementRow(projectId, row.Date, row.Type, row.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? row.Amount : -row.Amount, row.Pending, row.Status, row.SourceType, row.SourceId, row.Description)));
         }
 
@@ -109,6 +115,22 @@ internal static class PersonalOverview
             .Take(Limit)
             .Select(expense => new PendingExpenseRow(expense.ProjectId, expense.Id, expense.Kind.ToString(), expense.ExpenseDate, expense.Amount, expense.Status.ToString(), expense.Description, expense.ReviewNote))
             .ToListAsync(cancellationToken);
+
+        // Custody expenses a reviewer rejected lately, with the reason: their reserved amount is back in the balance.
+        var rejectedIds = seesCustody ? projectIds.Concat(holding).ToList() : [];
+        var rejectedRows = new List<RejectedExpenseRow>();
+        if (rejectedIds.Count > 0)
+        {
+            var rejected = await db.ProjectExpenses.AsNoTracking()
+                .Where(expense => expense.CreatedBy == me && rejectedIds.Contains(expense.ProjectId) && expense.Channel == PaymentChannel.Custody && expense.Status == ExpenseStatus.Rejected)
+                .OrderByDescending(expense => expense.ReviewedAt).ThenByDescending(expense => expense.Id)
+                .Take(Limit)
+                .Select(expense => new { expense.ProjectId, expense.Id, expense.Kind, expense.Category, expense.ExpenseDate, expense.Amount, Description = expense.Description ?? expense.ItemName, expense.ReviewNote, expense.ReviewedAt, expense.ReviewedBy })
+                .ToListAsync(cancellationToken);
+            rejectedRows = rejected
+                .Select(row => new RejectedExpenseRow(row.ProjectId, row.Id, row.Kind.ToString(), row.Category?.ToString(), row.ExpenseDate, row.Amount, row.Description, row.ReviewNote, row.ReviewedAt, row.ReviewedBy))
+                .ToList();
+        }
 
         var sections = new List<SectionView>();
         var query = new PersonalOverviewQuery(httpContext.User, me, projectIds, clock.Today, Limit);
@@ -126,6 +148,6 @@ internal static class PersonalOverview
 
         return TypedResults.Ok(new Response(
             me, clock.Today, memberships, custody, custody.Sum(row => row.Balance), custody.Sum(row => row.SpentPending), pending,
-            movements.OrderByDescending(row => row.Date).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting));
+            movements.OrderByDescending(row => row.Date).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting, rejectedRows));
     }
 }

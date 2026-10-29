@@ -73,11 +73,17 @@ scope is then their own projects. No role or permission was added. The engineer 
 | Event | Who | Arabic text (example) |
 |---|---|---|
 | Recorded | the project's managers, the Executives, the accountants (not the actor) | أرسل المهندس محمد أيمن مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل — في انتظار المراجعة. |
-| Approved | the recorder | اعتمد المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع …، وتم خصمه من العهدة. |
-| Returned | the recorder | أعاد … للتعديل — السبب: … — لم يُخصم من العهدة. |
-| Rejected | the recorder | رفض … — السبب: … — لم يُخصم من العهدة. |
+| Approved | the recorder | اعتمد المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع …، وأصبح خصمه من العهدة نهائيًا. |
+| Returned | the recorder | أعاد … للتعديل — السبب: … — المبلغ ما زال محجوزًا من رصيد عهدتك. |
+| Rejected | the recorder | رفض … — السبب: … — وأُعيد مبلغ 50 جنيه إلى رصيد عهدتك. |
 
-No text carries a custody balance. A repeated approval changes nothing, so it notifies nobody.
+These decision texts apply to every expense paid from the recorder's custody (decision P5b, 2026-10-29): the amount
+was reserved out of the available balance when it was recorded. No text carries a custody balance. A repeated
+approval changes nothing, so it notifies nobody.
+
+Since P5b the engineer sees their own custody on `GET /api/me/overview`: `balance` (available now, pending reserved
+out of it), `spentPending` (reserved), `confirmedBalance`, `recentMovements`, `pendingExpenses` and
+`rejectedExpenses` (with `restoredAmount` and the reviewer's note). Tests: `EngineerCustodyBalanceTests`.
 
 ## 7. Tests
 

@@ -106,7 +106,8 @@ internal sealed class ProjectNoticeDetails(ProjectsDbContext db) : INoticeDetail
 
             var supply = expense.Kind == ExpenseKind.Supply;
             var what = (supply ? expense.ItemName : expense.Description) ?? "";
-            // A petty expense (مصاريف النثريات) is named as one, and is cash from its recorder's custody.
+            // A petty expense (مصاريف النثريات) is named as one; anything paid from custody tells its recorder what
+            // happened to the amount reserved from their balance.
             var petty = PettyExpenseRules.IsPetty(expense.Kind, expense.Channel, expense.Category);
             var (subjectAr, subjectEn) = supply ? ($"توريد «{what}»", $"the supply \"{what}\"")
                 : petty ? ($"مصروف نثريات «{what}»", $"the petty expense \"{what}\"")
@@ -114,7 +115,7 @@ internal sealed class ProjectNoticeDetails(ProjectsDbContext db) : INoticeDetail
             details[key.ToString()] = new NoticeDetail(
                 subjectAr, subjectEn,
                 $"{expense.Code} – {expense.NameAr}", $"{expense.Code} – {expense.NameEn}",
-                Amount: expense.Amount, Reason: expense.ReviewNote, PaidFromCustody: petty);
+                Amount: expense.Amount, Reason: expense.ReviewNote, PaidFromCustody: expense.Channel == PaymentChannel.Custody);
         }
 
         return details;

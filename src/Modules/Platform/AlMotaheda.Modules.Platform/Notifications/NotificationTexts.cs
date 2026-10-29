@@ -113,6 +113,7 @@ internal sealed class NotificationTexts(IEnumerable<INoticeDetails> sources, IUs
         var amountEn = detail.Amount is { } value ? $" of EGP {Money(value)}" : "";
         var whyAr = string.IsNullOrWhiteSpace(detail.Reason) ? "" : $" — السبب: {detail.Reason}";
         var whyEn = string.IsNullOrWhiteSpace(detail.Reason) ? "" : $" — reason: {detail.Reason}";
+        var (restoredAr, restoredEn) = detail.Amount is { } back ? ($"مبلغ {Money(back)} جنيه", $"EGP {Money(back)}") : ("المبلغ", "the amount");
         var site = detail.ProjectAr ?? "";
         var siteEn = detail.ProjectEn ?? "";
         var (personAr, personEn) = person ?? ("مهندس الموقع", "The site engineer");
@@ -132,14 +133,14 @@ internal sealed class NotificationTexts(IEnumerable<INoticeDetails> sources, IUs
             NotificationTypes.PayrollSettled => ($"سجّل {actor.Ar} {subjectAr}{amountAr}{onAr} — في انتظار المراجعة.", $"{actor.En} recorded {subjectEn}{amountEn}{onEn} — waiting for review."),
             NotificationTypes.LaborSheetSubmitted => ($"أرسل {actor.Ar} {subjectAr}{onAr} — في انتظار مراجعتك.", $"{actor.En} sent {subjectEn}{onEn} — waiting for your review."),
             NotificationTypes.SubcontractReviewNeeded => ($"أرسل {actor.Ar} {subjectAr}{onAr} — في انتظار مراجعتك.", $"{actor.En} sent {subjectEn}{onEn} — waiting for your review."),
-            // Cash paid from the recorder's own custody (a petty expense): the recorder hears the amount they typed, and
-            // only an approval, which posts it, says it was deducted. A return or a rejection deducts nothing.
+            // Cash paid from the recorder's own custody: reserved out of their balance when recorded. Only the server's
+            // decision is told: an approval makes the deduction final, a rejection puts the amount back, a return keeps it.
             NotificationTypes.RecordApproved when detail.PaidFromCustody =>
-                ($"اعتمد {actor.Ar} {subjectAr}{amountAr}{onAr}، وتم خصمه من العهدة.", $"{actor.En} approved {subjectEn}{amountEn}{onEn}; it was deducted from your custody."),
+                ($"اعتمد {actor.Ar} {subjectAr}{amountAr}{onAr}، وأصبح خصمه من العهدة نهائيًا.", $"{actor.En} approved {subjectEn}{amountEn}{onEn}; its deduction from your custody is now final."),
             NotificationTypes.RecordReturned when detail.PaidFromCustody =>
-                ($"أعاد {actor.Ar} {subjectAr}{amountAr}{onAr} للتعديل{whyAr} — لم يُخصم من العهدة.", $"{actor.En} returned {subjectEn}{amountEn}{onEn} for changes{whyEn} — nothing was deducted from your custody."),
+                ($"أعاد {actor.Ar} {subjectAr}{amountAr}{onAr} للتعديل{whyAr} — المبلغ ما زال محجوزًا من رصيد عهدتك.", $"{actor.En} returned {subjectEn}{amountEn}{onEn} for changes{whyEn} — the amount stays reserved from your custody balance."),
             NotificationTypes.RecordRejected when detail.PaidFromCustody =>
-                ($"رفض {actor.Ar} {subjectAr}{amountAr}{onAr}{whyAr} — لم يُخصم من العهدة.", $"{actor.En} rejected {subjectEn}{amountEn}{onEn}{whyEn} — nothing was deducted from your custody."),
+                ($"رفض {actor.Ar} {subjectAr}{amountAr}{onAr}{whyAr} — وأُعيد {restoredAr} إلى رصيد عهدتك.", $"{actor.En} rejected {subjectEn}{amountEn}{onEn}{whyEn} — {restoredEn} was restored to your custody balance."),
             NotificationTypes.RecordApproved => ($"اعتمد {actor.Ar} {subjectAr}{onAr}.", $"{actor.En} approved {subjectEn}{onEn}."),
             NotificationTypes.RecordReturned => ($"أعاد {actor.Ar} {subjectAr}{onAr} للتعديل{whyAr}.", $"{actor.En} returned {subjectEn}{onEn} for changes{whyEn}."),
             NotificationTypes.RecordRejected => ($"رفض {actor.Ar} {subjectAr}{onAr}{whyAr}.", $"{actor.En} rejected {subjectEn}{onEn}{whyEn}."),

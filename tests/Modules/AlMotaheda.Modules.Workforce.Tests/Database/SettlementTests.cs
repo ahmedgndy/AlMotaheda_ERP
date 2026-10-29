@@ -66,12 +66,12 @@ public sealed class SettlementTests(SqlServerFixture database)
         var from = api.Today().AddDays(-6).Iso();
         var to = api.Today().Iso();
 
-        // The engineer (a custody holder) sees what the week owes, but not the custody balance (decision P5);
-        // the accountant sees both.
+        // The engineer (a custody holder) sees what the week owes and their own custody balance (decision P5b); the
+        // accountant sees both.
         var payable = await Json(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/labor/payable?from={from}&to={to}", cast.Engineer));
         Assert.Equal(1_600m, payable.Money("outstanding"));
-        Assert.Equal(JsonValueKind.Null, payable.GetProperty("custodyBalance").ValueKind);
-        Assert.Equal(JsonValueKind.Null, payable.GetProperty("shortfall").ValueKind);
+        Assert.Equal(JsonValueKind.Number, payable.GetProperty("custodyBalance").ValueKind);
+        Assert.Equal(JsonValueKind.Number, payable.GetProperty("shortfall").ValueKind);
 
         // The engineer pays everything in cash; the form is sent twice.
         var key = Guid.NewGuid();
