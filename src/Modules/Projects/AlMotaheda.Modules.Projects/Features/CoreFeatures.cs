@@ -44,6 +44,7 @@ internal static class CoreFeatures
         DeleteProjectItem.Map(projects);
 
         ListExpenses.Map(projects);
+        ListPettyExpenses.Map(api);
         GetExpense.Map(projects);
         CreateExpense.Map(projects);
         UpdateExpense.Map(projects);

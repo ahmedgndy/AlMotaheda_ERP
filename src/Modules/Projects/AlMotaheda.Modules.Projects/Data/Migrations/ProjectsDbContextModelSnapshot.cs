@@ -2604,7 +2604,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_ProjectExpense_Amount", "[Amount] > 0");
 
-                            t.HasCheckConstraint("CK_ProjectExpense_Category", "[Category] IS NULL OR [Category] IN ('FeesTransport', 'Lab', 'Survey', 'Consumables', 'PieceWork', 'Guards', 'Accommodation', 'PettyCash', 'Permits', 'Other')");
+                            t.HasCheckConstraint("CK_ProjectExpense_Category", "[Category] IS NULL OR [Category] IN ('FeesTransport', 'Lab', 'Survey', 'Consumables', 'PieceWork', 'Guards', 'Accommodation', 'PettyCash', 'Permits', 'Other', 'Meals', 'DrinkingWater', 'Hospitality')");
 
                             t.HasCheckConstraint("CK_ProjectExpense_Channel", "[Channel] IN ('Custody', 'Credit')");
 

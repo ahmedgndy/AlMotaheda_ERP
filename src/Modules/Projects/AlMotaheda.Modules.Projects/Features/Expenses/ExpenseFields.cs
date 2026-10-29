@@ -204,6 +204,21 @@ internal sealed record ExpenseFields(
                 errors.Add("description", "A site expense needs a description.");
             }
 
+            // Petty expenses (مصاريف النثريات): what was bought and why must be readable by the reviewer, and the
+            // food, water and hospitality categories are cash paid from the recorder's custody, never a supplier debt.
+            if (category is { } pettyCategory && PettyExpenseRules.IsPettyOnly(pettyCategory))
+            {
+                if (description is not null && description.Length < PettyExpenseRules.MinDescriptionLength)
+                {
+                    errors.Add("description", $"Say what was bought and why (at least {PettyExpenseRules.MinDescriptionLength} characters).");
+                }
+
+                if (hasChannel && channel != PaymentChannel.Custody && PettyExpenseRules.IsCustodyOnly(pettyCategory))
+                {
+                    errors.Add("channel", "A petty expense is paid in cash from your custody (channel Custody).");
+                }
+            }
+
             amount = NumberInput.RequiredMoney(request.Amount, errors, "amount", "The amount") ?? 0;
 
             if (Input.Clean(request.ItemName) is not null || Input.Clean(request.Unit) is not null

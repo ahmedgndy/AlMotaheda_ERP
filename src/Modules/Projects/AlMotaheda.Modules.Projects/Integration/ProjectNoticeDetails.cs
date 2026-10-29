@@ -1,5 +1,6 @@
 using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.Modules.Projects.Data;
+using AlMotaheda.Modules.Projects.Features.Expenses;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Projects.Integration;
@@ -90,7 +91,7 @@ internal sealed class ProjectNoticeDetails(ProjectsDbContext db) : INoticeDetail
         var expenses = await db.ProjectExpenses.AsNoTracking().Where(expense => expenseIds.Contains(expense.Id))
             .Select(expense => new
             {
-                expense.Id, expense.Kind, expense.ItemName, expense.Description, expense.Amount, expense.ReviewNote,
+                expense.Id, expense.Kind, expense.ItemName, expense.Description, expense.Amount, expense.ReviewNote, expense.Channel, expense.Category,
                 expense.Project.Code, expense.Project.NameAr, expense.Project.NameEn,
             })
             .ToDictionaryAsync(expense => expense.Id, cancellationToken);
@@ -105,10 +106,15 @@ internal sealed class ProjectNoticeDetails(ProjectsDbContext db) : INoticeDetail
 
             var supply = expense.Kind == ExpenseKind.Supply;
             var what = (supply ? expense.ItemName : expense.Description) ?? "";
+            // A petty expense (مصاريف النثريات) is named as one, and is cash from its recorder's custody.
+            var petty = PettyExpenseRules.IsPetty(expense.Kind, expense.Channel, expense.Category);
+            var (subjectAr, subjectEn) = supply ? ($"توريد «{what}»", $"the supply \"{what}\"")
+                : petty ? ($"مصروف نثريات «{what}»", $"the petty expense \"{what}\"")
+                : ($"مصروف «{what}»", $"the expense \"{what}\"");
             details[key.ToString()] = new NoticeDetail(
-                supply ? $"توريد «{what}»" : $"مصروف «{what}»", supply ? $"the supply \"{what}\"" : $"the expense \"{what}\"",
+                subjectAr, subjectEn,
                 $"{expense.Code} – {expense.NameAr}", $"{expense.Code} – {expense.NameEn}",
-                Amount: expense.Amount, Reason: expense.ReviewNote);
+                Amount: expense.Amount, Reason: expense.ReviewNote, PaidFromCustody: petty);
         }
 
         return details;

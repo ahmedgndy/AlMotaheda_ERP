@@ -62,6 +62,7 @@ the caller's scope answers 404 everywhere, the same as a project that doesn't ex
 | `POST /api/projects/{pid}/items/{itemId}/deactivate`, `…/reactivate` | same. `rowVersion`; 409 `invalid_status` when already so |
 | `DELETE /api/projects/{pid}/items/{itemId}` | same. 409 `item_has_records` when any record anywhere is linked |
 | `GET /api/projects/{pid}/expenses` | projects View. Filters `kind`, `status`, `channel`, `supplierId`, `itemId`, `unlinked=true`, `paymentState`, `from`, `to`, `search` (item name, description, invoice no., delivery note no., supplier name), `sort` (`date` newest first, `amount`, `status`), paging. `summary` for the whole project (See money only) |
+| `GET /api/petty-expenses` | projects View. Petty expenses (food, water, hospitality, minor consumables, paid from custody) of every project in scope; `scope=mine\|review\|all`, filters `projectId`, `status`, `category`, `recordedBy`, `from`, `to`. Without See money: only your own. See `docs/project-workspace/21-petty-expenses.md` |
 | `GET /api/projects/{pid}/expenses/{id}` | projects View. With its payments |
 | `POST /api/projects/{pid}/expenses` | projects Create. 201, saved as Recorded |
 | `PUT /api/projects/{pid}/expenses/{id}` | projects Create, the recorder. Fix and resubmit; `rowVersion` |

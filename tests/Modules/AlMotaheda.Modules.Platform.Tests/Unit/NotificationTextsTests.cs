@@ -45,6 +45,33 @@ public sealed class NotificationTextsTests
     }
 
     [Fact]
+    public void A_petty_expense_tells_its_engineer_the_amount_and_says_deducted_only_on_approval()
+    {
+        var detail = new NoticeDetail("مصروف نثريات «مياه شرب»", "the petty expense \"Drinking water\"", "NT-2026-01 – برج النيل", "NT-2026-01 – Nile Tower",
+            Amount: 50m, PaidFromCustody: true);
+
+        var approved = NotificationTexts.Compose(NotificationTypes.RecordApproved, null, NotificationTexts.Who(Accountant), null, detail);
+        Assert.Equal("اعتمد المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل، وتم خصمه من العهدة.", approved!.Value.Ar);
+        Assert.Contains("deducted from your custody", approved.Value.En);
+
+        var rejected = NotificationTexts.Compose(NotificationTypes.RecordRejected, null, NotificationTexts.Who(Accountant), null, detail with { Reason = "بدون إيصال" });
+        Assert.Equal("رفض المحاسب سارة محمود مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل — السبب: بدون إيصال — لم يُخصم من العهدة.", rejected!.Value.Ar);
+
+        var returned = NotificationTexts.Compose(NotificationTypes.RecordReturned, null, NotificationTexts.Who(Accountant), null, detail with { Reason = "أرفق الإيصال" });
+        Assert.Contains("لم يُخصم من العهدة", returned!.Value.Ar);
+        Assert.DoesNotContain("وتم خصمه", returned.Value.Ar);
+
+        // Waiting for review: the reviewers hear the amount, never a deduction that hasn't happened.
+        var submitted = NotificationTexts.Compose(NotificationTypes.CostRecorded, null, NotificationTexts.Who(Engineer), null, detail);
+        Assert.Equal("أرسل المهندس محمد أيمن مصروف نثريات «مياه شرب» بقيمة 50 جنيه لمشروع NT-2026-01 – برج النيل — في انتظار المراجعة.", submitted!.Value.Ar);
+
+        // Not paid from a custody: the decision text is the usual one, without the amount.
+        var ordinary = NotificationTexts.Compose(NotificationTypes.RecordApproved, null, NotificationTexts.Who(Accountant), null, detail with { PaidFromCustody = false });
+        Assert.DoesNotContain("خصم", ordinary!.Value.Ar);
+        Assert.DoesNotContain("50", ordinary.Value.Ar);
+    }
+
+    [Fact]
     public void Without_a_description_the_generic_text_stays_and_amounts_are_written_plainly()
     {
         Assert.Null(NotificationTexts.Compose(NotificationTypes.CostRecorded, null, NotificationTexts.Who(Engineer), null, null));

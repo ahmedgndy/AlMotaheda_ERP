@@ -44,6 +44,9 @@ internal sealed record CustodySummaryView(
     int PendingCount,
     DateOnly? LastMovementDate)
 {
+    /// <summary>The balance with only reviewed movements (nothing pending in it), as <see cref="CustodyFigures.ConfirmedBalance"/>.</summary>
+    public decimal ConfirmedBalance => Balance + SpentPending;
+
     public static CustodySummaryView From(int holderUserId, UserSummary? holder, IReadOnlyList<CustodyMovement> movements)
     {
         var figures = CustodyBalance.Compute(movements);

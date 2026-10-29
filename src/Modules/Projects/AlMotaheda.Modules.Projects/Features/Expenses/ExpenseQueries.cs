@@ -275,7 +275,8 @@ internal static class ExpenseQueries
         return Project(db, query);
     }
 
-    private static IQueryable<ExpenseRow> Project(ProjectsDbContext db, IQueryable<ProjectExpense> query) =>
+    /// <summary>The rows of any filtered set of records (one project or several), with their names and payments.</summary>
+    internal static IQueryable<ExpenseRow> Project(ProjectsDbContext db, IQueryable<ProjectExpense> query) =>
         query.Select(expense => new ExpenseRow
         {
             Id = expense.Id,

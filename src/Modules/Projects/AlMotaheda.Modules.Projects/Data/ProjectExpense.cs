@@ -191,7 +191,7 @@ internal enum ExpenseKind
     Expense,
 }
 
-/// <summary>Site expense categories, from the prototype. Stored by name.</summary>
+/// <summary>Site expense categories, from the prototype, then the petty expense ones. Stored by name; only ever appended.</summary>
 internal enum ExpenseCategory
 {
     FeesTransport,
@@ -201,9 +201,20 @@ internal enum ExpenseCategory
     PieceWork,
     Guards,
     Accommodation,
+
+    /// <summary>Any other legitimate petty expense of the site ("نثريات أخرى"): its description says what and why.</summary>
     PettyCash,
     Permits,
     Other,
+
+    /// <summary>Petty expense: food and meals for the site team ("أكل ووجبات").</summary>
+    Meals,
+
+    /// <summary>Petty expense: drinking water and beverages ("مياه شرب ومشروبات").</summary>
+    DrinkingWater,
+
+    /// <summary>Petty expense: small hospitality for the team or visitors on site ("ضيافة").</summary>
+    Hospitality,
 }
 
 /// <summary>How a cost record is paid. Stored by name.</summary>

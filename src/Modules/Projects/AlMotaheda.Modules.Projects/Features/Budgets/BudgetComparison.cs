@@ -84,11 +84,13 @@ internal static class BudgetComparison
 {
     /// <summary>
     /// The cost group of an expense record: a supply is <c>Materials</c>; a site expense is <c>SiteExpenses</c>,
-    /// except the categories <c>Other</c> and <c>PettyCash</c>, which are <c>Other</c>.
+    /// except <c>Other</c> and the petty expense categories (<c>PettyCash</c>, <c>Meals</c>, <c>DrinkingWater</c>,
+    /// <c>Hospitality</c>), which are <c>Other</c>.
     /// </summary>
     public static string GroupOf(ExpenseKind kind, ExpenseCategory? category) =>
         kind == ExpenseKind.Supply ? CostGroups.Materials
-        : category is ExpenseCategory.Other or ExpenseCategory.PettyCash ? CostGroups.Other
+        : category is ExpenseCategory.Other or ExpenseCategory.PettyCash or ExpenseCategory.Meals or ExpenseCategory.DrinkingWater
+            or ExpenseCategory.Hospitality ? CostGroups.Other
         : CostGroups.SiteExpenses;
 
     /// <summary>

@@ -11,6 +11,9 @@ namespace AlMotaheda.BuildingBlocks.Data;
 /// <param name="PersonUserId">The person the event is about when it isn't the actor (the engineer outside the site).</param>
 /// <param name="PersonAr">That person's name when they have no user account (a driver who is an HR employee).</param>
 /// <param name="Reason">The reviewer's note on a return or a rejection, as written.</param>
+/// <param name="PaidFromCustody">The record is cash its recorder paid from their own custody (a petty expense): its
+/// decision notices to that recorder carry the amount they typed, and an approval says it was deducted from the custody
+/// (the approval is the posting, in the same transaction).</param>
 public sealed record NoticeDetail(
     string? SubjectAr,
     string? SubjectEn,
@@ -20,7 +23,8 @@ public sealed record NoticeDetail(
     int? PersonUserId = null,
     string? PersonAr = null,
     string? PersonEn = null,
-    string? Reason = null);
+    string? Reason = null,
+    bool PaidFromCustody = false);
 
 /// <summary>
 /// A module's descriptions of its records for notification texts. The Platform module asks after the commit, in one

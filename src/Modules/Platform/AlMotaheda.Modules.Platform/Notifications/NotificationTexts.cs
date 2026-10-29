@@ -132,6 +132,14 @@ internal sealed class NotificationTexts(IEnumerable<INoticeDetails> sources, IUs
             NotificationTypes.PayrollSettled => ($"سجّل {actor.Ar} {subjectAr}{amountAr}{onAr} — في انتظار المراجعة.", $"{actor.En} recorded {subjectEn}{amountEn}{onEn} — waiting for review."),
             NotificationTypes.LaborSheetSubmitted => ($"أرسل {actor.Ar} {subjectAr}{onAr} — في انتظار مراجعتك.", $"{actor.En} sent {subjectEn}{onEn} — waiting for your review."),
             NotificationTypes.SubcontractReviewNeeded => ($"أرسل {actor.Ar} {subjectAr}{onAr} — في انتظار مراجعتك.", $"{actor.En} sent {subjectEn}{onEn} — waiting for your review."),
+            // Cash paid from the recorder's own custody (a petty expense): the recorder hears the amount they typed, and
+            // only an approval, which posts it, says it was deducted. A return or a rejection deducts nothing.
+            NotificationTypes.RecordApproved when detail.PaidFromCustody =>
+                ($"اعتمد {actor.Ar} {subjectAr}{amountAr}{onAr}، وتم خصمه من العهدة.", $"{actor.En} approved {subjectEn}{amountEn}{onEn}; it was deducted from your custody."),
+            NotificationTypes.RecordReturned when detail.PaidFromCustody =>
+                ($"أعاد {actor.Ar} {subjectAr}{amountAr}{onAr} للتعديل{whyAr} — لم يُخصم من العهدة.", $"{actor.En} returned {subjectEn}{amountEn}{onEn} for changes{whyEn} — nothing was deducted from your custody."),
+            NotificationTypes.RecordRejected when detail.PaidFromCustody =>
+                ($"رفض {actor.Ar} {subjectAr}{amountAr}{onAr}{whyAr} — لم يُخصم من العهدة.", $"{actor.En} rejected {subjectEn}{amountEn}{onEn}{whyEn} — nothing was deducted from your custody."),
             NotificationTypes.RecordApproved => ($"اعتمد {actor.Ar} {subjectAr}{onAr}.", $"{actor.En} approved {subjectEn}{onEn}."),
             NotificationTypes.RecordReturned => ($"أعاد {actor.Ar} {subjectAr}{onAr} للتعديل{whyAr}.", $"{actor.En} returned {subjectEn}{onEn} for changes{whyEn}."),
             NotificationTypes.RecordRejected => ($"رفض {actor.Ar} {subjectAr}{onAr}{whyAr}.", $"{actor.En} rejected {subjectEn}{onEn}{whyEn}."),

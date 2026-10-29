@@ -54,6 +54,12 @@ internal static class CustodyMovementTypes
 internal sealed record CustodyFigures(decimal Received, decimal Returned, decimal SpentApproved, decimal SpentPending, decimal Balance, int PendingCount, decimal Adjusted = 0)
 {
     public static CustodyFigures Empty { get; } = new(0, 0, 0, 0, 0, 0);
+
+    /// <summary>
+    /// The balance with only reviewed movements: Received − Returned − SpentApproved + Adjusted. What is left once
+    /// nothing pending is counted (a pending petty expense is not a finalized deduction).
+    /// </summary>
+    public decimal ConfirmedBalance => Balance + SpentPending;
 }
 
 /// <summary>
