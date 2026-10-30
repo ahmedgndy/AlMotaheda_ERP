@@ -223,10 +223,13 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
         var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
 
-        // R: the engineer (custody Create only, decision P5) opens no accounts and reads none: no custody View at all.
+        // R: the engineer (custody View + Create, decision P5b: their own custody only) opens no accounts and reads
+        // nobody else's: the Accountant's account is not found for them.
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, "/api/custody-accounts", cast.Engineer, AccountBody(cast.Engineer.UserId))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
+        var listed = await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer);
+        await EnsureStatus(listed, HttpStatusCode.OK);
+        Assert.DoesNotContain((await Json(listed)).GetProperty("items").EnumerateArray(), row => row.Id() == account.Id());
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/treasury", cast.Engineer)).StatusCode);
 
         // Cash out of the treasury needs finance Create: the engineer can't ask for it, even into their own project custody.
@@ -239,11 +242,13 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         });
         Assert.Equal(HttpStatusCode.Forbidden, engineerAsks.StatusCode);
 
-        // The Executive may ask, but then can't approve their own request.
-        var own = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Executive, TreasuryFunding(account.Id(), 100m, Guid.NewGuid())));
-        Assert.Equal("own_record", await CodeOf(await Step(api, cast.Executive, own, "approve")));
+        // Only an Executive decides a transfer, and the requester never decides their own (the Executive's own transfer
+        // needs no decision at all: ExecutiveTransferTests).
+        var own = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 100m, Guid.NewGuid())));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Accountant, own, "approve")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Engineer, own, "approve")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Manager, own, "approve")).StatusCode);
+        await Stepped(api, cast.Accountant, own, "cancel", new { reason = "Asked twice" });
 
         // A funding the Accountant asked for: someone who is neither a party nor a reviewer doesn't even see it (404), so can't
         // hand out or receive its cash; the Executive (a reviewer, finance Edit) could, the Accountant does.

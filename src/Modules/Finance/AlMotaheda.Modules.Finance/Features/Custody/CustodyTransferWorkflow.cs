@@ -186,12 +186,12 @@ internal sealed class CustodyTransferWorkflow(
         || (caller.Can(FinancePermissions.Finance, PermissionAction.Edit) && (transfer.SourceKind == TransferEndpointKind.Treasury || transfer.DestinationKind == TransferEndpointKind.Treasury));
 
     /// <summary>
-    /// Approve (payments Approve, never the requester): the source must have the amount available under policy
-    /// Block; under Warn an overdrawn transfer is approved and flagged.
+    /// Approve (payments Approve, never the requester unless an Executive: theirs needs no other Executive): the source
+    /// must have the amount available under policy Block; under Warn an overdrawn transfer is approved and flagged.
     /// </summary>
     public async Task<TransferOutcome> ApproveAsync(CustodyTransfer transfer, CustodyAccount? source, FinanceCaller caller, string? note, CancellationToken cancellationToken)
     {
-        if (transfer.RequestedBy == caller.UserId)
+        if (transfer.RequestedBy == caller.UserId && !caller.IsExecutive)
         {
             return new TransferOutcome(FinanceProblems.OwnRequest());
         }
@@ -212,7 +212,7 @@ internal sealed class CustodyTransferWorkflow(
 
     public TransferOutcome Reject(CustodyTransfer transfer, FinanceCaller caller, string note)
     {
-        if (transfer.RequestedBy == caller.UserId)
+        if (transfer.RequestedBy == caller.UserId && !caller.IsExecutive)
         {
             return new TransferOutcome(FinanceProblems.OwnRequest());
         }

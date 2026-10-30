@@ -207,10 +207,11 @@ internal static class CustodyTransferEndpoints
         CustodyTransferWorkflow workflow,
         PayrollBatchRules batches,
         IUserDirectory users,
+        IExecutiveCheck executives,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken) =>
-        CreateAsync(request, null, httpContext, db, ledgers, workflow, batches, users, clock, log, cancellationToken);
+        CreateAsync(request, null, httpContext, db, ledgers, workflow, batches, users, executives, clock, log, cancellationToken);
 
     /// <summary>
     /// A top-up: the caller answers for the account (<see cref="CustodyLedgers.IsAccountableAsync"/>) and asks for cash
@@ -225,6 +226,7 @@ internal static class CustodyTransferEndpoints
         CustodyTransferWorkflow workflow,
         PayrollBatchRules batches,
         IUserDirectory users,
+        IExecutiveCheck executives,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken)
@@ -280,7 +282,7 @@ internal static class CustodyTransferEndpoints
             new EndpointRequest("Custody", null, parentId, null, null, null),
             new EndpointRequest("Custody", null, account.Id, null, null, null),
             request.Amount, PaymentPurposes.CustodyAdvance, null, null, request.Notes, null, null, request.IdempotencyKey);
-        return await CreateAsync(body, account.Id, httpContext, db, ledgers, workflow, batches, users, clock, log, cancellationToken);
+        return await CreateAsync(body, account.Id, httpContext, db, ledgers, workflow, batches, users, executives, clock, log, cancellationToken);
     }
 
     /// <param name="topUpOf">Set for a top-up the caller may ask for (checked by <see cref="TopUpAsync"/>): the source is
@@ -294,6 +296,7 @@ internal static class CustodyTransferEndpoints
         CustodyTransferWorkflow workflow,
         PayrollBatchRules batches,
         IUserDirectory users,
+        IExecutiveCheck executives,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken)
@@ -477,12 +480,25 @@ internal static class CustodyTransferEndpoints
         transfer.Events.Add(new CustodyTransferEvent { Action = "Request", FromStatus = null, ToStatus = CustodyTransferStatus.Requested, ActorUserId = caller.UserId, At = now, Note = notes });
         db.CustodyTransfers.Add(transfer);
 
-        // The Executives who decide hear of it; never the requester.
-        var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
-        db.CustodyTransferAlerts.AddRange(approvers.Where(user => user.Id != caller.UserId).Select(user => new CustodyTransferAlert
+        // An Executive's own transfer needs no Executive's decision (owner, 2026-10-30): it is approved as it is made and
+        // the cash is paid out at once through the usual disbursement (balances, ledger, the recipient's alert to confirm
+        // receipt). Decided on the server only: the token says Executive, payments Approve, and the database confirms an
+        // active Executive on a live session. Anyone else's transfer waits for an Executive, as before.
+        var executiveDecides = caller.IsExecutive && caller.Can(FinancePermissions.Payments, PermissionAction.Approve)
+            && caller.SessionId is { } session && await executives.IsActiveExecutiveAsync(caller.UserId, session, cancellationToken);
+        if (executiveDecides)
         {
-            Transfer = transfer, RecipientUserId = user.Id, Stage = "Requested", CreatedAt = now,
-        }));
+            transfer.Approve(caller.UserId, now, null);
+        }
+        else
+        {
+            // The Executives who decide hear of it; never the requester.
+            var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+            db.CustodyTransferAlerts.AddRange(approvers.Where(user => user.Id != caller.UserId).Select(user => new CustodyTransferAlert
+            {
+                Transfer = transfer, RecipientUserId = user.Id, Stage = "Requested", CreatedAt = now,
+            }));
+        }
 
         try
         {
@@ -494,6 +510,21 @@ internal static class CustodyTransferEndpoints
             db.ChangeTracker.Clear();
             var first = await db.CustodyTransfers.AsNoTracking().Include(candidate => candidate.Events).SingleAsync(candidate => candidate.IdempotencyKey == idempotencyKey, cancellationToken);
             return first.RequestedBy == caller.UserId ? TypedResults.Ok(await workflow.ViewAsync(first, caller, cancellationToken)) : FinanceProblems.KeyUsedElsewhere();
+        }
+
+        // Paid out by the Executive now when the cash is theirs to hand out (the treasury, or a custody they may operate),
+        // in this transaction: a refusal (the source short, a closed period) rolls the whole transfer back. Cash in
+        // someone else's custody stays Approved for its holder to pay out, as for any approved transfer.
+        if (executiveDecides && (transfer.SourceKind == TransferEndpointKind.Treasury || (sourceAccount is not null && CustodyAccountViews.MayOperate(caller, sourceAccount))))
+        {
+            var paidOut = await workflow.DisburseAsync(transfer, sourceAccount, destinationAccount, caller, clock.Today, transfer.Reference, cancellationToken);
+            if (paidOut.Problem is { } refused)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return refused;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
