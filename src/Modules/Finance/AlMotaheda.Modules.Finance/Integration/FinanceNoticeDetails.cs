@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Data;
+using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
 using AlMotaheda.Modules.Finance.Features.Custody;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -10,7 +11,7 @@ namespace AlMotaheda.Modules.Finance.Integration;
 /// Payment requests and custody transfers as notifications name them (issue 4): the number, both ends of a transfer
 /// and the amount waiting for its approvers or its payer. Never a treasury or custody balance (issue 2).
 /// </summary>
-internal sealed class FinanceNoticeDetails(FinanceDbContext db, IProjectDirectory projects) : INoticeDetails
+internal sealed class FinanceNoticeDetails(FinanceDbContext db, IProjectDirectory projects, ISupplierDirectory suppliers) : INoticeDetails
 {
     public bool Describes(string entityType) => entityType is nameof(PaymentRequest) or nameof(CustodyTransfer) or nameof(CustodyTransferAlert);
 
@@ -20,14 +21,19 @@ internal sealed class FinanceNoticeDetails(FinanceDbContext db, IProjectDirector
         if (entityType == nameof(PaymentRequest))
         {
             var requests = await db.PaymentRequests.AsNoTracking().Where(request => ids.Contains(request.Id))
-                .Select(request => new { request.Id, request.Number, request.Amount, request.ProjectId, request.DecisionNote })
+                .Select(request => new { request.Id, request.Number, request.Amount, request.ProjectId, request.DecisionNote, request.PayeeType, request.PayeeId })
                 .ToListAsync(cancellationToken);
             var names = await projects.FindAsync(requests.Select(request => request.ProjectId).OfType<int>().Distinct().ToList(), cancellationToken);
+            // A supplier payment names its supplier: "طلب الصرف PR-… للمورد …".
+            var supplierNames = await suppliers.FindAsync(
+                requests.Where(request => request.PayeeType == PayeeTypes.Supplier).Select(request => request.PayeeId).Distinct().ToList(), cancellationToken);
             return requests.ToDictionary(request => request.Id.ToString(), request =>
             {
                 var project = request.ProjectId is { } projectId ? names.GetValueOrDefault(projectId) : null;
+                var supplier = request.PayeeType == PayeeTypes.Supplier ? supplierNames.GetValueOrDefault(request.PayeeId) : null;
                 return new NoticeDetail(
-                    $"طلب الصرف {request.Number}", $"payment request {request.Number}",
+                    supplier is null ? $"طلب الصرف {request.Number}" : $"طلب الصرف {request.Number} للمورد {supplier.NameAr}",
+                    supplier is null ? $"payment request {request.Number}" : $"payment request {request.Number} to supplier {supplier.NameEn}",
                     project is null ? null : $"{project.Code} – {project.NameAr}", project is null ? null : $"{project.Code} – {project.NameEn}",
                     Amount: request.Amount, Reason: request.DecisionNote);
             });

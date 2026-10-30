@@ -114,10 +114,18 @@ internal sealed class PaymentRequestsContract(
         joined.PaymentRequests.Add(request);
 
         // Every module's payment (workers, salaries, subcontractors, suppliers, equipment, office funding) waits for an
-        // Executive's approval: they hear of it with the request, never the requester.
-        var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
-        joined.Notify(approvers.Select(user => user.Id), draft.CreatedBy, NoticeTypes.PaymentRequestSubmitted, request, draft.ProjectId,
-            "أرسل {actor} طلب صرف جديدًا — في انتظار اعتمادك.", "{actor} sent a new payment request — waiting for your approval.");
+        // Executive's approval: they hear of it with the request, never the requester. An Executive's own request
+        // needs no other Executive (they decide it themselves), so nobody is asked.
+        var creator = (await users.FindAsync([draft.CreatedBy], cancellationToken)).GetValueOrDefault(draft.CreatedBy);
+        if (creator?.RoleCode != AccessRoles.Executive)
+        {
+            // The stored text says who asks how much for whom on which project (FinanceNoticeDetails); this one is the
+            // fallback when the request can't be described.
+            var approvers = await users.ListActiveAsync([AccessRoles.Executive], cancellationToken);
+            joined.Notify(approvers.Select(user => user.Id), draft.CreatedBy, NoticeTypes.PaymentRequestSubmitted, request, draft.ProjectId,
+                "أرسل {actor} طلب صرف جديدًا — في انتظار اعتمادك.", "{actor} sent a new payment request — waiting for your approval.");
+        }
+
         await joined.SaveChangesAsync(cancellationToken);
 
         log.Submitted(draft.CreatedBy, request.Id, draft.SourceType);

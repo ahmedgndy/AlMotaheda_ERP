@@ -101,6 +101,40 @@ public sealed class BusinessNoticeTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task A_supplier_payment_request_says_who_asks_how_much_for_which_supplier_and_the_rejection_its_reason()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-PAY");
+        var supplier = await api.CreateSupplierAsync(cast.Executive, "Nile Steel");
+        var invoice = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 10m, 10_000m, "Credit"));
+
+        var requested = await api.PayAsync(cast.Accountant, cast.ProjectId, PaymentBody(supplier, 100_000m, [(invoice.Id(), 100_000m)]));
+        await EnsureStatus(requested, HttpStatusCode.Created);
+        var requestId = (await Json(requested)).Id();
+
+        var asked = Assert.Single(await WaitForAsync(api, cast.Executive, "PaymentRequestSubmitted"));
+        var askedAr = asked.GetProperty("titleAr").GetString()!;
+        // "أرسل المحاسب … طلب الصرف PAY-… للمورد … بقيمة 100,000 جنيه على مشروع … — في انتظار اعتمادك."
+        Assert.StartsWith("أرسل المحاسب", askedAr);
+        Assert.Contains("للمورد مورد Nile Steel", askedAr);
+        Assert.Contains("100,000 جنيه", askedAr);
+        Assert.Contains("BDR-NOTE-PAY", askedAr);
+        Assert.Contains("في انتظار اعتمادك", askedAr);
+        Assert.DoesNotContain("{actor}", askedAr);
+
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{requestId}/reject", cast.Executive,
+            new { note = "لا يوجد إذن استلام", rowVersion = await api.RequestRowVersionAsync(cast.Executive, requestId) }), HttpStatusCode.OK);
+        var rejected = Assert.Single(await WaitForAsync(api, cast.Accountant, "RecordRejected"));
+        Assert.Contains("للمورد مورد Nile Steel", rejected.GetProperty("titleAr").GetString());
+        Assert.Contains("لا يوجد إذن استلام", rejected.GetProperty("titleAr").GetString());
+
+        // The Executive's own payment asks no other Executive.
+        await EnsureStatus(await api.PayAsync(cast.Executive, cast.ProjectId, PaymentBody(supplier, 1_000m, [(invoice.Id(), 1_000m)])), HttpStatusCode.Created);
+        await Task.Delay(TimeSpan.FromSeconds(3));
+        Assert.Single(await ListAsync(api, cast.Executive, "PaymentRequestSubmitted"));
+    }
+
+    [DatabaseFact]
     public async Task A_payment_request_goes_to_the_executive_to_approve_then_to_the_accountants_to_pay()
     {
         await using var api = await ProjectsApi.StartAsync(database);

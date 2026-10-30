@@ -156,9 +156,14 @@ public sealed class ExpenseWorkflowTests(SqlServerFixture database)
         var credit = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 20m, 100m, "Credit"));
         await api.PaidAsync(cast.Accountant, cast.ProjectId, supplier, 1_500m, (credit.Id(), 1_500m));
 
-        // The engineer recorded it: they see it and the amount they typed, in the list and the detail...
-        var listed = Assert.Single((await api.ListExpensesAsync(cast.Engineer, cast.ProjectId)).GetProperty("items").EnumerateArray());
-        var detail = await api.GetExpenseAsync(cast.Engineer, cast.ProjectId, credit.Id());
+        // The engineer may ask to pay it (payments Create, owner 2026-10-30): they see what is still owed on it.
+        var asker = await api.GetExpenseAsync(cast.Engineer, cast.ProjectId, credit.Id());
+        Assert.Equal((1_500m, 500m), (asker.Money("paid"), asker.Money("outstanding")));
+
+        // Without payments Create either (QA P9-02): they see it and the amount they typed, in the list and the detail...
+        var engineer = await api.GrantAsync(cast.Executive, cast.Engineer, "payments");
+        var listed = Assert.Single((await api.ListExpensesAsync(engineer, cast.ProjectId)).GetProperty("items").EnumerateArray());
+        var detail = await api.GetExpenseAsync(engineer, cast.ProjectId, credit.Id());
         foreach (var view in new[] { listed, detail })
         {
             Assert.Equal(2_000m, view.Money("amount"));

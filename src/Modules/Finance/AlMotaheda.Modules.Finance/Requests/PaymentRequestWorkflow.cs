@@ -109,10 +109,10 @@ internal sealed class PaymentRequestWorkflow(
     /// Sends a bank transfer or cheque to the bank and moves the request to SentToBank. A refused order changes
     /// nothing (the whole step is answered 409).
     /// </summary>
-    public async Task<StepOutcome> SendToBankAsync(PaymentRequest request, int userId, bool alsoApprove, string? note, CancellationToken cancellationToken)
+    public async Task<StepOutcome> SendToBankAsync(PaymentRequest request, int userId, bool alsoApprove, string? note, CancellationToken cancellationToken, bool byExecutive = false)
     {
         var action = alsoApprove ? RequestAction.ApproveAndPay : RequestAction.SendToBank;
-        var check = StepOutcome.From(PaymentRequestRules.Check(action, request.Status, request.Method, request.CreatedBy, userId), request);
+        var check = StepOutcome.From(PaymentRequestRules.Check(action, request.Status, request.Method, request.CreatedBy, userId, byExecutive), request);
         if (check.Problem is not null)
         {
             return check;
@@ -129,7 +129,7 @@ internal sealed class PaymentRequestWorkflow(
         var now = clock.UtcNow;
         return StepOutcome.From(
             alsoApprove
-                ? request.ApproveAndPay(userId, now, note, submission.BankReference)
+                ? request.ApproveAndPay(userId, now, note, submission.BankReference, byExecutive)
                 : request.SendToBank(userId, now, submission.BankReference),
             request);
     }

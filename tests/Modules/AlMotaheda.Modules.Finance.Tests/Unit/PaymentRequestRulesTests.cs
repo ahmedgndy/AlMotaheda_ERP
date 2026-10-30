@@ -39,6 +39,17 @@ public sealed class PaymentRequestRulesTests
     }
 
     [Fact]
+    public void An_executive_decides_their_own_request_without_a_second_executive()
+    {
+        var request = New();
+
+        Assert.Equal(RequestDecision.Allowed, request.Approve(Creator, Now, null, byExecutive: true));
+        Assert.Equal(PaymentRequestStatus.Approved, request.Status);
+        // Decided once: a second decision is refused whoever makes it.
+        Assert.Equal(RequestDecision.WrongStatus, request.Approve(Creator, Now, null, byExecutive: true));
+    }
+
+    [Fact]
     public void A_bank_payment_goes_submitted_approved_sent_paid_and_records_each_step()
     {
         var request = New();

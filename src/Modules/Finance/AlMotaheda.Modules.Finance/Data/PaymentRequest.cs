@@ -123,20 +123,21 @@ internal sealed class PaymentRequest
         return request;
     }
 
-    public RequestDecision Approve(int userId, DateTime now, string? note) =>
-        Move(RequestAction.Approve, userId, now, note, PaymentRequestStatus.Approved, () => Decided(userId, now, note));
+    /// <param name="byExecutive">The decider is an Executive, who may decide their own request (<see cref="PaymentRequestRules.Check"/>).</param>
+    public RequestDecision Approve(int userId, DateTime now, string? note, bool byExecutive = false) =>
+        Move(RequestAction.Approve, userId, now, note, PaymentRequestStatus.Approved, () => Decided(userId, now, note), byExecutive);
 
-    public RequestDecision Reject(int userId, DateTime now, string note) =>
+    public RequestDecision Reject(int userId, DateTime now, string note, bool byExecutive = false) =>
         Move(RequestAction.Reject, userId, now, note, PaymentRequestStatus.Rejected, () =>
         {
             Decided(userId, now, note);
             Closed(userId, now, note);
-        });
+        }, byExecutive);
 
     /// <summary>Approve and pay at once: cash is paid now (<see cref="MarkPaid"/> follows), bank orders go to the bank.</summary>
-    public RequestDecision ApproveAndPay(int userId, DateTime now, string? note, string? bankReference)
+    public RequestDecision ApproveAndPay(int userId, DateTime now, string? note, string? bankReference, bool byExecutive = false)
     {
-        var decision = PaymentRequestRules.Check(RequestAction.ApproveAndPay, Status, Method, CreatedBy, userId);
+        var decision = PaymentRequestRules.Check(RequestAction.ApproveAndPay, Status, Method, CreatedBy, userId, byExecutive);
         if (decision != RequestDecision.Allowed)
         {
             return decision;
@@ -183,9 +184,9 @@ internal sealed class PaymentRequest
     public RequestDecision Reverse(int userId, DateTime now, string reason) =>
         Move(RequestAction.Reverse, userId, now, reason, PaymentRequestStatus.Reversed, () => Closed(userId, now, reason));
 
-    private RequestDecision Move(RequestAction action, int userId, DateTime now, string? note, PaymentRequestStatus target, Action apply)
+    private RequestDecision Move(RequestAction action, int userId, DateTime now, string? note, PaymentRequestStatus target, Action apply, bool byExecutive = false)
     {
-        var decision = PaymentRequestRules.Check(action, Status, Method, CreatedBy, userId);
+        var decision = PaymentRequestRules.Check(action, Status, Method, CreatedBy, userId, byExecutive);
         if (decision != RequestDecision.Allowed)
         {
             return decision;

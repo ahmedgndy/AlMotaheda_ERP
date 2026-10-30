@@ -223,10 +223,13 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
         var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
 
-        // R: the engineer (custody Create only, decision P5) opens no accounts and reads none: no custody View at all.
+        // R: the engineer (custody View + Create, decision P5b: their own custody only) opens no accounts and reads
+        // nobody else's: the Accountant's account is not found for them.
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, "/api/custody-accounts", cast.Engineer, AccountBody(cast.Engineer.UserId))).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
-        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{account.Id()}", cast.Engineer)).StatusCode);
+        var listed = await api.SendAsync(HttpMethod.Get, "/api/custody-accounts", cast.Engineer);
+        await EnsureStatus(listed, HttpStatusCode.OK);
+        Assert.DoesNotContain((await Json(listed)).GetProperty("items").EnumerateArray(), row => row.Id() == account.Id());
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, "/api/treasury", cast.Engineer)).StatusCode);
 
         // Cash out of the treasury needs finance Create: the engineer can't ask for it, even into their own project custody.

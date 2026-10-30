@@ -1,5 +1,7 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Procurement.Contracts;
 using AlMotaheda.Modules.Projects.Common;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -36,7 +38,46 @@ internal sealed record ProjectSupplierView(
     IReadOnlyList<SupplierMaterialView> Materials);
 
 /// <summary>A supplier's figures on one project, for its company account.</summary>
-internal sealed record SupplierProjectTotals(int ProjectId, string? ProjectCode, string? ProjectNameAr, string? ProjectNameEn, SupplierFigures Figures);
+/// <param name="PendingPayments">Held by payment requests not paid yet (waiting for the Executive, or for the bank):
+/// shown apart, never taken off <see cref="SupplierFigures.Outstanding"/> until the payment is posted.</param>
+/// <param name="Dealing"><see cref="SupplierDealings"/>: each project is classified on its own.</param>
+internal sealed record SupplierProjectTotals(
+    int ProjectId, string? ProjectCode, string? ProjectNameAr, string? ProjectNameEn, SupplierFigures Figures, decimal PendingPayments = 0, string Dealing = SupplierDealings.Current);
+
+/// <summary>
+/// Whether a supplier's dealing with one project is still open. Current while anything is unfinished there: an active
+/// supply agreement, ordered goods not invoiced, records waiting for review, money owed or a payment on its way.
+/// Settled once all of it is closed or paid; the records stay, and another project keeps its own status.
+/// </summary>
+internal static class SupplierDealings
+{
+    public const string Current = "Current";
+    public const string Settled = "Settled";
+
+    public static string Of(SupplierFigures figures, decimal pendingPayments, bool activeAgreement) =>
+        activeAgreement || figures.Outstanding > 0 || figures.Committed > 0 || figures.PendingCount > 0 || pendingPayments > 0 ? Current : Settled;
+}
+
+/// <summary>
+/// One price the supplier offers for a price-list item, from the central price control (supplier-specific ranges):
+/// in the item's unit, with its validity and review status. Every range is kept, so the history shows; what a supply
+/// actually cost is the price on its own record, never this.
+/// </summary>
+internal sealed record SupplierPriceView(
+    int RangeId,
+    int PriceItemId,
+    string ItemNameAr,
+    string ItemNameEn,
+    string Unit,
+    decimal MinPrice,
+    decimal MaxPrice,
+    decimal? ReferencePrice,
+    DateOnly EffectiveFrom,
+    DateOnly? EffectiveTo,
+    string Status);
+
+/// <summary>A project work item the supplier deals on, with its main (parent) item when it is a sub-item.</summary>
+internal sealed record SupplierItemRef(int Id, int ProjectId, string NameAr, string NameEn, int? ParentItemId, string? ParentNameAr, string? ParentNameEn);
 
 /// <summary>One line of a supplier's ledger across projects.</summary>
 /// <param name="Debit">What the company became owed (an approved record, a voided payment taken back).</param>
@@ -167,7 +208,11 @@ internal static class SupplierAccounts
         IReadOnlyList<SupplierLedgerEntry> Ledger,
         int Page,
         int PageSize,
-        int TotalCount);
+        int TotalCount,
+        decimal PendingPayments = 0,
+        IReadOnlyList<SupplyAgreementView>? Agreements = null,
+        IReadOnlyList<SupplierPriceView>? Prices = null,
+        IReadOnlyList<SupplierItemRef>? WorkItems = null);
 
     /// <summary>
     /// One supplier across the projects the caller may see (an Executive or an Accountant sees all). A project the
@@ -179,6 +224,7 @@ internal static class SupplierAccounts
         ProjectsDbContext db,
         IVisibleProjects visibleProjects,
         ISupplierOrders orders,
+        IPaymentRequests requests,
         CancellationToken cancellationToken,
         int? projectId = null,
         int page = 1,
@@ -204,13 +250,31 @@ internal static class SupplierAccounts
         var payments = (await SupplierLedger.Payments(db, null, supplierId).ToListAsync(cancellationToken)).Where(payment => Shown(payment.ProjectId)).ToList();
         var lines = (await orders.LinesAsync(null, supplierId, cancellationToken)).Where(line => Shown(line.ProjectId)).ToList();
 
+        var agreements = (await db.SupplyAgreements.AsNoTracking().Where(agreement => agreement.SupplierId == supplierId).ToListAsync(cancellationToken))
+            .Where(agreement => Shown(agreement.ProjectId)).ToList();
+
+        // What open payment requests hold on this supplier's records: on its way, not paid yet. Finance reads it in a
+        // transaction shared with this module (a read only: nothing is written or locked here).
+        IReadOnlyDictionary<int, decimal> held;
+        await using (await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            held = await requests.ReservedAsync(PaidRecordTypes.ProjectExpense, records.Select(record => record.ExpenseId).ToList(), SharedTransaction.Of(db), cancellationToken);
+        }
+
+        decimal Held(IEnumerable<SupplierRecordRow> rows) => rows.Sum(record => held.GetValueOrDefault(record.ExpenseId));
+
         var projectIds = records.Select(record => record.ProjectId).Concat(payments.Select(payment => payment.ProjectId))
-            .Concat(lines.Select(line => line.ProjectId)).Distinct().ToList();
+            .Concat(lines.Select(line => line.ProjectId)).Concat(agreements.Select(agreement => agreement.ProjectId)).Distinct().ToList();
         var projects = await db.Projects.AsNoTracking().Where(project => projectIds.Contains(project.Id))
             .Select(project => new { project.Id, project.Code, project.NameAr, project.NameEn })
             .ToDictionaryAsync(project => project.Id, cancellationToken);
-        var itemIds = records.Select(record => record.ProjectItemId).Concat(lines.Select(line => line.ProjectItemId)).OfType<int>().Distinct().ToList();
+        var itemIds = records.Select(record => record.ProjectItemId).Concat(lines.Select(line => line.ProjectItemId))
+            .Concat(agreements.Select(agreement => (int?)agreement.ProjectItemId)).OfType<int>().Distinct().ToList();
         var items = await db.ProjectItems.AsNoTracking().Where(item => itemIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.ProjectId, item.NameAr, item.NameEn, item.ParentItemId })
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
+        var parentIds = items.Values.Select(item => item.ParentItemId).OfType<int>().Distinct().ToList();
+        var parents = await db.ProjectItems.AsNoTracking().Where(item => parentIds.Contains(item.Id))
             .Select(item => new { item.Id, item.NameAr, item.NameEn })
             .ToDictionaryAsync(item => item.Id, cancellationToken);
 
@@ -218,11 +282,36 @@ internal static class SupplierAccounts
             .Select(id =>
             {
                 var project = projects.GetValueOrDefault(id);
-                return new SupplierProjectTotals(
-                    id, project?.Code, project?.NameAr, project?.NameEn,
-                    SupplierFigures.Of(records.Where(record => record.ProjectId == id).ToList(), lines.Where(line => line.ProjectId == id).ToList()));
+                var own = records.Where(record => record.ProjectId == id).ToList();
+                var figures = SupplierFigures.Of(own, lines.Where(line => line.ProjectId == id).ToList());
+                var pending = Held(own);
+                var activeAgreement = agreements.Any(agreement => agreement.ProjectId == id && agreement.Status == SupplyAgreementStatus.Active);
+                return new SupplierProjectTotals(id, project?.Code, project?.NameAr, project?.NameEn, figures, pending, SupplierDealings.Of(figures, pending, activeAgreement));
             })
-            .OrderBy(totals => totals.ProjectCode)
+            .OrderBy(totals => totals.Dealing == SupplierDealings.Settled)
+            .ThenBy(totals => totals.ProjectCode)
+            .ToList();
+
+        var agreementViews = new List<SupplyAgreementView>();
+        foreach (var group in agreements.GroupBy(agreement => agreement.ProjectId))
+        {
+            agreementViews.AddRange(await SupplyAgreements.ViewsAsync(db, group.Key, group.ToList(), seesMoney: true, cancellationToken));
+        }
+
+        var prices = await db.PriceRanges.AsNoTracking().Where(range => range.SupplierId == supplierId)
+            .OrderBy(range => range.PriceItem.NameEn).ThenByDescending(range => range.EffectiveFrom).ThenByDescending(range => range.Id)
+            .Select(range => new SupplierPriceView(
+                range.Id, range.PriceItemId, range.PriceItem.NameAr, range.PriceItem.NameEn, range.PriceItem.Unit, range.MinPrice, range.MaxPrice,
+                range.ReferencePrice, range.EffectiveFrom, range.EffectiveTo, range.Status.ToString()))
+            .ToListAsync(cancellationToken);
+
+        var workItems = items.Values
+            .Select(item =>
+            {
+                var parent = item.ParentItemId is { } parentId ? parents.GetValueOrDefault(parentId) : null;
+                return new SupplierItemRef(item.Id, item.ProjectId, item.NameAr, item.NameEn, item.ParentItemId, parent?.NameAr, parent?.NameEn);
+            })
+            .OrderBy(item => item.ProjectId).ThenBy(item => item.ParentNameEn ?? item.NameEn).ThenBy(item => item.NameEn)
             .ToList();
 
         var ledger = SupplierLedger.Run(SupplierLedger.Facts(records, payments, lines))
@@ -240,6 +329,7 @@ internal static class SupplierAccounts
 
         return TypedResults.Ok(new AccountResponse(
             supplier.Id, supplier.NameAr, supplier.NameEn, supplier.Kind.ToString(), supplier.Status.ToString(), SupplierFigures.Of(records, lines), perProject,
-            ledger.Skip((page - 1) * pageSize).Take(pageSize).ToList(), page, pageSize, ledger.Count));
+            ledger.Skip((page - 1) * pageSize).Take(pageSize).ToList(), page, pageSize, ledger.Count,
+            Held(records), agreementViews, prices, workItems));
     }
 }

@@ -83,16 +83,15 @@ public sealed class PaymentRequestFlowTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
-    public async Task Rejected_and_cancelled_requests_free_their_money_and_nobody_decides_their_own()
+    public async Task Rejected_and_cancelled_requests_free_their_money_and_only_an_executive_decides_their_own()
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync();
         var cemex = await api.CreateSupplierAsync(cast.Executive, "Cemex");
         var invoice = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(cemex, 10m, 100m, "Credit"));
 
-        // The Executive may request a payment, but then can't approve it: someone else decides (separation of duties).
+        // The Executive's own request needs no second Executive (owner, 2026-10-30); they may still cancel it.
         var own = (await Json(await api.PayAsync(cast.Executive, cast.ProjectId, PaymentBody(cemex, 400m, [(invoice.Id(), 400m)])))).Id();
-        Assert.Equal("own_record", await CodeOf(await StepAsync(api, cast.Executive, own, "approve")));
         Assert.Equal("Cancelled", await StatusOf(await StepAsync(api, cast.Executive, own, "cancel", new { reason = "Accountant will request it" })));
 
         // Rejection needs a note, is final, and frees the reservation.

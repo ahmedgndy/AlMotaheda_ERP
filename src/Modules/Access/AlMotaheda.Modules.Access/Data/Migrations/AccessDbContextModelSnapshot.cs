@@ -1691,6 +1691,12 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                         new
                         {
                             RoleId = 2,
+                            PermissionId = 67,
+                            CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            RoleId = 2,
                             PermissionId = 91,
                             CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
@@ -1818,6 +1824,12 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                         {
                             RoleId = 3,
                             PermissionId = 92,
+                            CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            RoleId = 3,
+                            PermissionId = 67,
                             CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
                         },
                         new

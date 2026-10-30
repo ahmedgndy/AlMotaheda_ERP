@@ -186,7 +186,7 @@ internal static class MovePaymentRequest
         DecideAsync(requestId, body, httpContext, workflow, noteRequired: false, "Approve",
             async (request, caller, note, token) =>
             {
-                var outcome = StepOutcome.From(request.Approve(caller.UserId, clock.UtcNow, note), request);
+                var outcome = StepOutcome.From(request.Approve(caller.UserId, clock.UtcNow, note, caller.IsExecutive), request);
                 if (request.Status == PaymentRequestStatus.Approved)
                 {
                     // Approved is the Accountants' turn: they pay it out (finance Edit). Told with the approval's save.
@@ -203,7 +203,7 @@ internal static class MovePaymentRequest
         int requestId, DecisionRequest body, HttpContext httpContext, PaymentRequestWorkflow workflow, CompanyClock clock,
         CancellationToken cancellationToken) =>
         DecideAsync(requestId, body, httpContext, workflow, noteRequired: true, "Reject",
-            (request, caller, note, _) => Task.FromResult(StepOutcome.From(request.Reject(caller.UserId, clock.UtcNow, note!), request)),
+            (request, caller, note, _) => Task.FromResult(StepOutcome.From(request.Reject(caller.UserId, clock.UtcNow, note!, caller.IsExecutive), request)),
             cancellationToken);
 
     internal static async Task<Results<Ok<PaymentRequestDetails>, ValidationProblem, ProblemHttpResult>> ApproveAndPayAsync(
@@ -230,11 +230,11 @@ internal static class MovePaymentRequest
             {
                 if (PaymentMethods.GoesThroughBank(request.Method))
                 {
-                    return await workflow.SendToBankAsync(request, caller.UserId, alsoApprove: true, note, token);
+                    return await workflow.SendToBankAsync(request, caller.UserId, alsoApprove: true, note, token, caller.IsExecutive);
                 }
 
                 // Cash: approved and paid in one step (refactor plan, proposal 4).
-                var approved = StepOutcome.From(request.ApproveAndPay(caller.UserId, clock.UtcNow, note, bankReference: null), request);
+                var approved = StepOutcome.From(request.ApproveAndPay(caller.UserId, clock.UtcNow, note, bankReference: null, caller.IsExecutive), request);
                 return approved.Problem is not null ? approved : await workflow.PayAsync(request, caller.UserId, paidOn!.Value, reference, token);
             },
             cancellationToken);

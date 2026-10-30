@@ -27,7 +27,8 @@ internal enum RequestDecision
     /// <summary>The action doesn't fit the payment method, for example sending cash to the bank (409 <c>wrong_method</c>).</summary>
     WrongMethod,
 
-    /// <summary>The caller created the request, so someone else must decide it (409 <c>own_record</c>).</summary>
+    /// <summary>The caller created the request, so someone else must decide it (409 <c>own_record</c>). Never for an
+    /// Executive: theirs is the one payment that needs no other review.</summary>
     OwnRequest,
 }
 
@@ -41,14 +42,19 @@ internal static class PaymentRequestRules
     public static readonly IReadOnlyList<PaymentRequestStatus> Open =
         [PaymentRequestStatus.Submitted, PaymentRequestStatus.Approved, PaymentRequestStatus.SentToBank, PaymentRequestStatus.Failed];
 
-    public static RequestDecision Check(RequestAction action, PaymentRequestStatus status, string method, int createdBy, int callerUserId)
+    /// <param name="callerIsExecutive">
+    /// The caller is an Executive (owner, 2026-10-30): an Executive's own payment needs no second Executive, so they
+    /// decide (approve and pay) the request they made themselves. Everyone else's request waits for an Executive, and
+    /// nobody else ever decides their own.
+    /// </param>
+    public static RequestDecision Check(RequestAction action, PaymentRequestStatus status, string method, int createdBy, int callerUserId, bool callerIsExecutive = false)
     {
         var bank = PaymentMethods.GoesThroughBank(method);
 
         switch (action)
         {
             case RequestAction.Approve or RequestAction.Reject or RequestAction.ApproveAndPay:
-                if (createdBy == callerUserId)
+                if (createdBy == callerUserId && !callerIsExecutive)
                 {
                     return RequestDecision.OwnRequest;
                 }

@@ -1,8 +1,11 @@
+using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Projects.Common;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Features.Prices;
 using AlMotaheda.Modules.Projects.Features.Projects;
+using AlMotaheda.Modules.Projects.Features.SupplierPayments;
+using AlMotaheda.Modules.Projects.Security;
 using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Projects.Features.Expenses;
@@ -89,6 +92,14 @@ internal sealed record ExpenseView(
     int? SupplyAgreementId = null,
     string? PayeeName = null)
 {
+    /// <summary>
+    /// Whether the caller sees how the records they can list were paid: projects See money, or payments Create (owner,
+    /// 2026-10-30: whoever may ask to pay a supplier, an engineer included, sees what is still owed on the records they
+    /// list, which for an engineer are only the ones they recorded). Narrows QA P9-02 for them; nothing else changes.
+    /// </summary>
+    public static bool SeesSettlement(ProjectCaller caller) =>
+        caller.Can(PermissionAction.SeeMoney) || caller.Principal.HasPermission(PaymentPermissions.Module, PermissionAction.Create);
+
     public static ExpenseView From(ExpenseRow row, IReadOnlyDictionary<int, UserSummary> people, bool seesMoney)
     {
         var settlement = row.Settlement;

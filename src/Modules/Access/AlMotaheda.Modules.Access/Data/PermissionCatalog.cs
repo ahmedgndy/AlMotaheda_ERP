@@ -46,7 +46,8 @@ internal static class PermissionCatalog
             {
                 ["projects"] = "VCEF", ["subcontractors"] = "VCEF", ["workers"] = "VCAF", ["site"] = "VCAF",
                 ["fuel"] = "VAF", ["fleet"] = "VCF", ["equipment"] = "VEA", ["custody"] = "V", ["income"] = "V",
-                ["catalog"] = "VCEF", ["reports"] = "VCEA", ["monitoring"] = "V", ["payments"] = "V",
+                // Payments Create (owner, 2026-10-30): asks to pay a supplier; an Executive approves every request.
+                ["catalog"] = "VCEF", ["reports"] = "VCEA", ["monitoring"] = "V", ["payments"] = "VC",
                 // Asks for materials and approves requisitions of the projects they manage (policy off).
                 [ProcurementModule] = "VCAF",
             },
@@ -58,6 +59,9 @@ internal static class PermissionCatalog
                 ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
                 ["equipment"] = "V", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
+                // Asks to pay a supplier for the records they recorded (owner, 2026-10-30): payments Create only, so
+                // never approves, pays or lists payments; an Executive approves every request.
+                ["payments"] = "C",
                 // Writes subcontracts and asks to pay them (engineer workspace, decision E2): never edits a signed
                 // contract, approves, or sees subcontract money.
                 ["subcontractors"] = "VC",

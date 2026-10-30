@@ -157,7 +157,9 @@ public sealed class EquipmentFlowTests(SqlServerFixture database)
         var payCustody = await api.PayAsync(cast.Accountant, cast.ProjectA, approvedFuel);
         Assert.Equal(HttpStatusCode.Conflict, payCustody.StatusCode);
         Assert.Equal("invalid_status", await CodeOf(payCustody));
-        var managerPays = await api.PayAsync(cast.Manager, cast.ProjectA, approvedRental);
+        // Asking to pay needs payments Create: a manager has it by default now (owner, 2026-10-30), so one without it.
+        var viewer = await api.GrantAsync(cast.Executive, cast.Manager, "payments", "View");
+        var managerPays = await api.PayAsync(viewer, cast.ProjectA, approvedRental);
         Assert.Equal(HttpStatusCode.Forbidden, managerPays.StatusCode);
 
         // Requested first: not paid yet. The same form sent again is the same request; changed, it is refused.
