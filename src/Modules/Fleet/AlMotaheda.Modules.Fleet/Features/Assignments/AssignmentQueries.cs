@@ -129,7 +129,8 @@ internal sealed record EquipmentAssignmentView(
     int? ProjectItemId = null,
     ProjectItemView? ProjectItem = null,
     string? State = null,
-    RentalAgreementSummary? Rental = null)
+    RentalAgreementSummary? Rental = null,
+    StayFuel? Fuel = null)
 {
     public static EquipmentAssignmentView From(AssignmentRow row, ProjectAccessInfo? project, IReadOnlyDictionary<int, UserSummary> people) =>
         new(
@@ -172,3 +173,11 @@ internal sealed record EquipmentAssignmentView(
         return rows.Select(row => From(row, project, people)).ToList();
     }
 }
+
+/// <summary>
+/// A stay's fuel: the estimate made when the machine was asked for, against the fuel costs recorded for the machine on
+/// the project over the stay. <see cref="Approved"/> and <see cref="Pending"/> are <c>null</c> (not zero) while no such
+/// cost exists: "not recorded yet" is not "no fuel used". The actual comes from the equipment costs (type Fuel) and
+/// their approvals; nothing here is a cost of its own. Amounts are filled only for See money; the counts always.
+/// </summary>
+internal sealed record StayFuel(decimal? Estimated, decimal? Approved, decimal? Pending, int ApprovedCount, int PendingCount);

@@ -51,6 +51,31 @@ internal sealed class FleetInboxSource(FleetDbContext db) : IWorkInboxSource
                 $"{change.Kind} · {change.Number} · {Name(change.NameAr, change.NameEn)}", seesMoney ? change.Amount : null, change.RequestedBy, null)));
         }
 
+        // Equipment requests waiting for a decision (equipment Approve, never the requester), and the caller's own
+        // requests returned for correction.
+        if (query.Caller.HasPermission(FleetPermissions.Module, PermissionAction.Approve))
+        {
+            var waiting = await db.EquipmentRequests.AsNoTracking()
+                .Where(request => ids.Contains(request.ProjectId) && request.Status == EquipmentRequestStatus.Submitted && request.RequestedBy != me)
+                .OrderBy(request => request.RequestedAt)
+                .Take(query.Limit)
+                .Select(request => new { request.Id, request.ProjectId, request.Number, request.Kind, request.StartDate, request.EstimatedAmount, request.RequestedAt, request.UpdatedAt, request.RequestedBy })
+                .ToListAsync(cancellationToken);
+            items.AddRange(waiting.Select(request => new WorkInboxItem(
+                WorkInboxReasons.Review, WorkInboxRecordTypes.EquipmentRequest, request.ProjectId, request.Id, null, request.StartDate, request.UpdatedAt ?? request.RequestedAt,
+                $"{request.Kind} · {request.Number}", seesMoney ? request.EstimatedAmount : null, request.RequestedBy, null)));
+        }
+
+        var returnedRequests = await db.EquipmentRequests.AsNoTracking()
+            .Where(request => ids.Contains(request.ProjectId) && request.Status == EquipmentRequestStatus.Returned && request.RequestedBy == me)
+            .OrderBy(request => request.DecidedAt)
+            .Take(query.Limit)
+            .Select(request => new { request.Id, request.ProjectId, request.Number, request.Kind, request.StartDate, request.EstimatedAmount, request.DecidedAt, request.RequestedAt, request.DecidedBy, request.DecisionNote })
+            .ToListAsync(cancellationToken);
+        items.AddRange(returnedRequests.Select(request => new WorkInboxItem(
+            WorkInboxReasons.Returned, WorkInboxRecordTypes.EquipmentRequest, request.ProjectId, request.Id, null, request.StartDate, request.DecidedAt ?? request.RequestedAt,
+            $"{request.Kind} · {request.Number}", request.EstimatedAmount, request.DecidedBy, request.DecisionNote)));
+
         var returned = await db.EquipmentCosts.AsNoTracking()
             .Where(cost => ids.Contains(cost.ProjectId) && cost.Status == EquipmentCostStatus.Returned && cost.CreatedBy == me)
             .OrderBy(cost => cost.ReviewedAt)

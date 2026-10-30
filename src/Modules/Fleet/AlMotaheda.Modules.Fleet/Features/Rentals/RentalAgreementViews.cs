@@ -36,7 +36,9 @@ internal sealed record RentalAgreementSummary(
     bool HasPendingExtension,
     int PendingChanges,
     DateOnly? ActualReturnDate,
-    RentalAgreementFigures? Figures);
+    RentalAgreementFigures? Figures,
+    string? StartTime = null,
+    string? ExpectedEndTime = null);
 
 /// <summary>A change of an agreement; amounts and rates only with equipment See money.</summary>
 internal sealed record RentalChangeView(
@@ -160,7 +162,9 @@ internal static class RentalAgreementViews
             RentalAgreementRules.HasPendingExtension(terms),
             row.Changes.Count(change => change.Status == RentalChangeStatus.Requested),
             row.ActualReturnDate,
-            seesMoney ? figures : null);
+            seesMoney ? figures : null,
+            row.StartTime?.ToString("HH:mm"),
+            row.ExpectedEndTime?.ToString("HH:mm"));
     }
 
     public static async Task<ILookup<int, RentalInvoiceRow>> InvoicesAsync(

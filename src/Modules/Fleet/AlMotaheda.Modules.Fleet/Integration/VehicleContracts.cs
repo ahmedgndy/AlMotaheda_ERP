@@ -193,3 +193,18 @@ internal sealed class EquipmentCostPriceExceptionSource(FleetLog log) : IPriceEx
         return Task.CompletedTask;
     }
 }
+
+/// <summary>
+/// Told by Projects when the Executive decides a price case on an equipment request. The request stays waiting: its
+/// approver reads the case's state when approving (pending or rejected cases hold it). Nothing to write but the log.
+/// </summary>
+internal sealed class EquipmentRequestPriceExceptionSource(FleetLog log) : IPriceExceptionSource
+{
+    public string SourceType => PriceExceptionSources.EquipmentRequest;
+
+    public Task OnDecidedAsync(PriceExceptionDecision decision, SharedTransaction transaction, CancellationToken cancellationToken)
+    {
+        log.EquipmentRequestPriceDecided(decision.SourceId, decision.Status);
+        return Task.CompletedTask;
+    }
+}

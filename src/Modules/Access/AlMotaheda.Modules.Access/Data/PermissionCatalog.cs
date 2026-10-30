@@ -57,7 +57,10 @@ internal static class PermissionCatalog
                 // balance, what is reserved for review and their statement; never another holder's (custody Approve or
                 // See money see all). Site VC stays: it also records goods received on site (P-Q1).
                 ["projects"] = "VC", ["workers"] = "VC", ["site"] = "VC", ["fuel"] = "VC", ["fleet"] = "VC",
-                ["equipment"] = "V", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
+                // Equipment Create: asks for machines (equipment requests, decided by an Executive) and records the site's
+                // equipment costs for review (16-project-equipment.md, section 8). Never registers a company machine,
+                // assigns, rents or approves.
+                ["equipment"] = "VC", ["custody"] = "VC", ["catalog"] = "V", ["reports"] = "VC",
                 [ProcurementModule] = "VC",
                 // Asks to pay a supplier for the records they recorded (owner, 2026-10-30): payments Create only, so
                 // never approves, pays or lists payments; an Executive approves every request.

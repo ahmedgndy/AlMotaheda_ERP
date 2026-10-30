@@ -89,6 +89,7 @@ internal static class NotificationRules
     {
         ["ProjectExpense"] = ("expense or supply", "المصروف أو التوريد"),
         ["EquipmentCost"] = ("equipment cost", "تكلفة المعدة"),
+        ["EquipmentRequest"] = ("equipment request", "طلب المعدة"),
         ["DailySheet"] = ("daily labor sheet", "كشف العمالة اليومي"),
         ["ProgressMeasurement"] = ("measured work", "الأعمال المقاسة"),
         ["ManpowerSheet"] = ("subcontractor manpower sheet", "كشف عمالة مقاول الباطن"),
@@ -153,6 +154,7 @@ internal static class NotificationRules
     [
         .. Reviewed("ProjectExpense", "CreatedBy", returns: true),
         .. Reviewed("EquipmentCost", "CreatedBy", returns: true),
+        .. Reviewed("EquipmentRequest", "RequestedBy", returns: true),
         .. Reviewed("DailySheet", "RecordedBy", returns: true),
         .. Reviewed("ProgressMeasurement", "CreatedBy", returns: false),
         .. Reviewed("ManpowerSheet", "CreatedBy", returns: false),

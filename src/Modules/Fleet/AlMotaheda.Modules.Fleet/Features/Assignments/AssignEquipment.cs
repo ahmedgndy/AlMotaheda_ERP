@@ -26,7 +26,8 @@ namespace AlMotaheda.Modules.Fleet.Features.Assignments;
 /// </remarks>
 internal static class AssignEquipment
 {
-    internal sealed record Request(int? EquipmentId, int? ResponsibleUserId, string? OperatorName, string? StartDate, string? Notes, int? ProjectItemId = null);
+    internal sealed record Request(
+        int? EquipmentId, int? ResponsibleUserId, string? OperatorName, string? StartDate, string? Notes, int? ProjectItemId = null, decimal? EstimatedFuelCost = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment", HandleAsync)
@@ -73,6 +74,7 @@ internal static class AssignEquipment
         var operatorName = Input.OptionalText(
             request.OperatorName, EquipmentAssignmentConfiguration.OperatorNameMaxLength, errors, "operatorName", "The operator name");
         var notes = Input.OptionalText(request.Notes, EquipmentAssignmentConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var fuelEstimate = NumberInput.OptionalMoney(request.EstimatedFuelCost, errors, "estimatedFuelCost", "The fuel estimate");
         var startDate = Input.OptionalDate(request.StartDate, errors, "startDate", "The start date") ?? today;
         if (startDate > today)
         {
@@ -125,7 +127,8 @@ internal static class AssignEquipment
             return FleetProblems.Validation(errors);
         }
 
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        // Its own transaction, or the equipment request's when an approval runs this (OwnedTransaction).
+        await using var transaction = await OwnedTransaction.BeginAsync(db, cancellationToken);
 
         if (!await AppLock.TryAcquireAsync(db, AppLock.Equipment(equipmentId), cancellationToken))
         {
@@ -165,6 +168,7 @@ internal static class AssignEquipment
             OperatorName = operatorName,
             StartDate = startDate,
             Notes = notes,
+            EstimatedFuelCost = fuelEstimate,
             AssignedAt = clock.UtcNow,
             AssignedBy = caller.UserId,
         };

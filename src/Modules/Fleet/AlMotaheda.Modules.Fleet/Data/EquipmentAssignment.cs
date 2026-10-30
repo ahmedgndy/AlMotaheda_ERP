@@ -35,6 +35,13 @@ internal sealed class EquipmentAssignment
 
     public string? Notes { get; set; }
 
+    /// <summary>
+    /// The fuel expected for this stay, in EGP, when someone estimated it (an equipment request). An estimate only: it
+    /// is never a cost and never counted. The actual fuel is the stay's fuel costs, recorded and approved when known;
+    /// none recorded means "not recorded yet", never zero.
+    /// </summary>
+    public decimal? EstimatedFuelCost { get; set; }
+
     public DateTime AssignedAt { get; set; }
     public int AssignedBy { get; set; }
 

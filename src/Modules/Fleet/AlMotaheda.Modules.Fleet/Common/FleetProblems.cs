@@ -47,6 +47,11 @@ internal static class FleetProblems
     public const string ExtensionPending = "extension_pending";
     public const string ExtensionStale = "extension_stale";
     public const string ExceedsCommitment = "exceeds_commitment";
+    public const string SerialNoTaken = "serial_no_taken";
+    public const string EquipmentRequested = "equipment_requested";
+    public const string RequestNotOpen = "request_not_open";
+    public const string RequestNotStartable = "request_not_startable";
+    public const string RequestStartsLater = "request_starts_later";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -228,6 +233,40 @@ internal static class FleetProblems
 
     public static ProblemHttpResult CostPriceCaseRejected() =>
         Conflict(PriceExceptionRejected, "The Executive rejected the price of this cost. It can't be approved at this price; return it to be fixed.");
+
+    public static ProblemHttpResult SerialNoAlreadyUsed(string assetNo) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: $"Machine {assetNo} already has this serial number. Choose it from the register instead of adding it again.",
+            extensions: new Dictionary<string, object?> { [ApiProblem.CodeKey] = SerialNoTaken, ["assetNo"] = assetNo });
+
+    public static ProblemHttpResult RequestNotFound() => NotFound("equipment request");
+
+    public static ProblemHttpResult NotTheRequester() =>
+        ApiProblem.ForbiddenResult("Only the person who made this request can change or withdraw it.");
+
+    /// <summary>Another request already asks for this machine over an overlapping period (waiting, or approved and not started).</summary>
+    public static ProblemHttpResult MachineAlreadyRequested(string number) =>
+        TypedResults.Problem(
+            statusCode: StatusCodes.Status409Conflict,
+            title: $"Request {number} already asks for this machine over these dates.",
+            extensions: new Dictionary<string, object?> { [ApiProblem.CodeKey] = EquipmentRequested, ["requestNumber"] = number });
+
+    /// <summary>The request is no longer waiting for this step (decided, withdrawn or already started).</summary>
+    public static ProblemHttpResult RequestClosed(string status) =>
+        Conflict(RequestNotOpen, $"This request is {status}: it can't be changed or decided now.");
+
+    public static ProblemHttpResult RequestNotApproved(string status) =>
+        Conflict(RequestNotStartable, $"This request is {status}: only an approved request can start.");
+
+    public static ProblemHttpResult StartsLater(DateOnly startDate) =>
+        Conflict(RequestStartsLater, $"This request starts on {startDate:yyyy-MM-dd}: the machine can be put on the project from that day.");
+
+    public static ProblemHttpResult RequestPriceCasePending() =>
+        Conflict(PriceExceptionPending, "The rate of this request waits for the Executive's decision in Price Control.");
+
+    public static ProblemHttpResult RequestPriceCaseRejected() =>
+        Conflict(PriceExceptionRejected, "The Executive rejected the rate of this request. Return it to the requester with a new rate, or reject it.");
 
     /// <summary>Another change to the same records held its lock for too long; safe to retry.</summary>
     public static ProblemHttpResult TryAgainLater() =>

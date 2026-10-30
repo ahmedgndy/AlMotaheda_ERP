@@ -140,4 +140,21 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
 
     [LoggerMessage(EventId = 5207, Level = LogLevel.Information, Message = "Deleted {Count} vehicle positions older than {Days} days")]
     public partial void OldPositionsDeleted(int count, int days);
+    [LoggerMessage(EventId = 5061, Level = LogLevel.Information, Message = "User {ActorId} requested equipment ({Kind}) for project {ProjectId}: request {RequestId}")]
+    public partial void EquipmentRequested(int actorId, int projectId, string kind, int requestId);
+
+    [LoggerMessage(EventId = 5062, Level = LogLevel.Information, Message = "User {ActorId} {Decision} equipment request {RequestId} on project {ProjectId}")]
+    public partial void EquipmentRequestDecided(int actorId, int projectId, int requestId, string decision);
+
+    [LoggerMessage(EventId = 5063, Level = LogLevel.Information, Message = "User {ActorId} started equipment request {RequestId} on project {ProjectId}: machine {EquipmentId}, stay {AssignmentId}, agreement {AgreementId}")]
+    public partial void EquipmentRequestStarted(int actorId, int projectId, int requestId, int equipmentId, int assignmentId, int? agreementId);
+
+    [LoggerMessage(EventId = 5064, Level = LogLevel.Information, Message = "User {ActorId} resubmitted equipment request {RequestId} on project {ProjectId} (round {Round})")]
+    public partial void EquipmentRequestResubmitted(int actorId, int projectId, int requestId, int round);
+
+    [LoggerMessage(EventId = 5065, Level = LogLevel.Information, Message = "User {ActorId} withdrew equipment request {RequestId} on project {ProjectId}")]
+    public partial void EquipmentRequestCancelled(int actorId, int projectId, int requestId);
+
+    [LoggerMessage(EventId = 5066, Level = LogLevel.Information, Message = "The Executive decided the price case of equipment request {RequestId}: {Status}")]
+    public partial void EquipmentRequestPriceDecided(int requestId, string status);
 }

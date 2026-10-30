@@ -44,6 +44,10 @@ internal sealed class EquipmentRentalAgreement
 
     public DateOnly StartDate { get; set; }
 
+    /// <summary>The agreed start and end times of day, when the rental is by the hour (or the times were agreed).</summary>
+    public TimeOnly? StartTime { get; set; }
+    public TimeOnly? ExpectedEndTime { get; set; }
+
     /// <summary>The originally agreed end. Approved extensions move the current expected end, never this column.</summary>
     public DateOnly ExpectedEndDate { get; set; }
 

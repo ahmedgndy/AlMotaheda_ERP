@@ -91,6 +91,18 @@ internal static class EquipmentQueries
         return Project(db, query.OrderBy(equipment => equipment.AssetNo));
     }
 
+    /// <summary>
+    /// The machines with this serial number (trimmed, case-insensitive), or none when no serial number is given: one
+    /// physical machine is registered once.
+    /// </summary>
+    public static IQueryable<Equipment> WithSerialNo(FleetDbContext db, string? serialNo)
+    {
+        var serial = serialNo?.Trim();
+        return string.IsNullOrEmpty(serial)
+            ? db.Equipment.AsNoTracking().Where(_ => false)
+            : db.Equipment.AsNoTracking().Where(equipment => equipment.SerialNo != null && equipment.SerialNo.ToUpper() == serial.ToUpper());
+    }
+
     /// <summary>One machine with where it is and its current terms.</summary>
     public static IQueryable<EquipmentRow> One(FleetDbContext db, int equipmentId) =>
         Project(db, db.Equipment.AsNoTracking().Where(equipment => equipment.Id == equipmentId));

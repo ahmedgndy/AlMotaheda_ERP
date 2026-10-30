@@ -118,6 +118,7 @@ internal sealed class EquipmentAssignmentConfiguration : IEntityTypeConfiguratio
 
         builder.Property(assignment => assignment.OperatorName).HasMaxLength(OperatorNameMaxLength).IsUnicode();
         builder.Property(assignment => assignment.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(assignment => assignment.EstimatedFuelCost).HasPrecision(18, 2);
         builder.Property(assignment => assignment.RowVersion).IsRowVersion();
 
         builder.HasIndex(assignment => assignment.EquipmentId)

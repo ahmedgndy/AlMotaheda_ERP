@@ -52,7 +52,10 @@ internal static class CreateRentalAgreement
         int? PriceItemId,
         int? ResponsibleUserId,
         string? OperatorName,
-        string? Notes);
+        string? Notes,
+        string? StartTime = null,
+        string? ExpectedEndTime = null,
+        decimal? EstimatedFuelCost = null);
 
     /// <summary>The register form of a machine registered with its first rental.</summary>
     private sealed record NewMachine(NewEquipmentRequest Source, RentalTermsRequest Terms) : IEquipmentFieldsRequest
@@ -76,7 +79,7 @@ internal static class CreateRentalAgreement
             .WithName("CreateEquipmentRental")
             .WithSummary("Rent a machine for a project: lessor, basis, rate, period, agreed billable quantity and work item (equipment Edit; Create too for a new machine). 409 rental_active, equipment_assigned, equipment_unavailable");
 
-    internal static async Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
+    internal static Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
         Request request,
         HttpContext httpContext,
@@ -88,6 +91,27 @@ internal static class CreateRentalAgreement
         IPriceControl priceControl,
         CompanyClock clock,
         FleetLog log,
+        CancellationToken cancellationToken) =>
+        RentAsync(projectId, request, httpContext, db, access, users, suppliers, projectItems, priceControl, clock, log, registrationApproved: false, cancellationToken);
+
+    /// <summary>
+    /// The rental itself. <paramref name="registrationApproved"/> is true only when an approved equipment request runs
+    /// it (its approver decided the new machine); the endpoint always passes false, so a new machine there needs
+    /// equipment Create. Inside an open transaction (an approval) it joins it and leaves commit and rollback to it.
+    /// </summary>
+    internal static async Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> RentAsync(
+        int projectId,
+        Request request,
+        HttpContext httpContext,
+        FleetDbContext db,
+        IProjectAccess access,
+        IUserDirectory users,
+        ISupplierDirectory suppliers,
+        IProjectItems projectItems,
+        IPriceControl priceControl,
+        CompanyClock clock,
+        FleetLog log,
+        bool registrationApproved,
         CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
@@ -95,7 +119,7 @@ internal static class CreateRentalAgreement
             return ApiProblem.ForbiddenResult();
         }
 
-        if (request.NewEquipment is not null && !caller.Can(PermissionAction.Create))
+        if (request.NewEquipment is not null && !registrationApproved && !caller.Can(PermissionAction.Create))
         {
             return ApiProblem.ForbiddenResult("Registering a new machine needs equipment Create.");
         }
@@ -130,6 +154,10 @@ internal static class CreateRentalAgreement
         var contractNo = Input.OptionalText(request.ContractNo, EquipmentRentalAgreementConfiguration.ContractNoMaxLength, errors, "contractNo", "The contract number");
         var notes = Input.OptionalText(request.Notes, EquipmentRentalAgreementConfiguration.NotesMaxLength, errors, "notes", "Notes");
         var operatorName = Input.OptionalText(request.OperatorName, EquipmentAssignmentConfiguration.OperatorNameMaxLength, errors, "operatorName", "The operator name");
+        var startTime = TimeInput.Optional(request.StartTime, errors, "startTime", "The start time");
+        var expectedEndTime = TimeInput.Optional(request.ExpectedEndTime, errors, "expectedEndTime", "The expected end time");
+        var fuelEstimate = NumberInput.OptionalMoney(request.EstimatedFuelCost, errors, "estimatedFuelCost", "The fuel estimate");
+        TimeInput.CheckOrder(startDate, startTime, expectedEnd, expectedEndTime, errors, "expectedEndTime");
 
         if (startDate > today)
         {
@@ -241,7 +269,7 @@ internal static class CreateRentalAgreement
         }
 
         var now = clock.UtcNow;
-        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = await OwnedTransaction.BeginAsync(db, cancellationToken);
 
         int equipmentId;
         if (machine is not null)
@@ -343,6 +371,7 @@ internal static class CreateRentalAgreement
                 ResponsibleUserId = request.ResponsibleUserId,
                 OperatorName = operatorName,
                 StartDate = startDate.Value,
+                EstimatedFuelCost = fuelEstimate,
                 AssignedAt = now,
                 AssignedBy = caller.UserId,
             };
@@ -374,7 +403,9 @@ internal static class CreateRentalAgreement
             RateBasis = basis!.Value,
             Rate = rate!.Value,
             StartDate = startDate!.Value,
+            StartTime = startTime,
             ExpectedEndDate = expectedEnd!.Value,
+            ExpectedEndTime = expectedEndTime,
             AgreedQuantity = quantity!.Value,
             OriginalAmount = originalAmount,
             PriceItemId = request.PriceItemId,
@@ -403,6 +434,12 @@ internal static class CreateRentalAgreement
         }
         catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, EquipmentRentalAgreementConfiguration.IdempotencyKeyIndex))
         {
+            if (!transaction.Owns)
+            {
+                // Inside an approval: its owner rolls back; the request's own key makes a second approval impossible.
+                return FleetProblems.Conflict(FleetProblems.IdempotencyKeyReused, "This rental was already created.");
+            }
+
             await transaction.RollbackAsync(cancellationToken);
             db.ChangeTracker.Clear();
             if (await RepeatAsync(db, users, suppliers, projectItems, projectId, key, caller, clock, cancellationToken) is { } first)
