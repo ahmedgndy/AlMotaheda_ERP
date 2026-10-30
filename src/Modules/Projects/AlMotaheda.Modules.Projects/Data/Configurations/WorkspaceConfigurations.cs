@@ -15,6 +15,8 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
     public const int PhoneMaxLength = 30;
     public const int TaxNumberMaxLength = 30;
     public const int NotesMaxLength = 1000;
+    public const int SuppliedItemsMaxLength = 500;
+    public const int ReviewNoteMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<Supplier> builder)
     {
@@ -37,6 +39,9 @@ internal sealed class SupplierConfiguration : IEntityTypeConfiguration<Supplier>
         builder.Property(supplier => supplier.Phone).HasMaxLength(PhoneMaxLength);
         builder.Property(supplier => supplier.TaxNumber).HasMaxLength(TaxNumberMaxLength);
         builder.Property(supplier => supplier.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(supplier => supplier.SuppliedItems).HasMaxLength(SuppliedItemsMaxLength).IsUnicode();
+        builder.Property(supplier => supplier.ReviewNote).HasMaxLength(ReviewNoteMaxLength).IsUnicode();
+        builder.HasOne(supplier => supplier.Project).WithMany().HasForeignKey(supplier => supplier.ProjectId).OnDelete(DeleteBehavior.NoAction);
         builder.Property(supplier => supplier.RowVersion).IsRowVersion();
     }
 }

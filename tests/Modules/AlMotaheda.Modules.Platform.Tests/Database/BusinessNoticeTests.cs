@@ -52,6 +52,55 @@ public sealed class BusinessNoticeTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task An_engineers_supplier_registration_is_announced_to_its_reviewers_and_the_decision_to_the_engineer()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-NOTE-SUP");
+
+        async Task<JsonElement> RegisterAsync(string nameEn)
+        {
+            var response = await api.SendAsync(HttpMethod.Post, "/api/suppliers", cast.Engineer,
+                new { nameAr = $"مورد {nameEn}", nameEn, kind = "Materials", suppliedItems = "حديد تسليح 12 مم", projectId = cast.ProjectId });
+            await EnsureStatus(response, HttpStatusCode.Created);
+            return await Json(response);
+        }
+
+        var approved = await RegisterAsync("Nile Rebar");
+        var rejected = await RegisterAsync("Cheap Rebar");
+
+        // The Executives, the Accountants and the project's manager hear of each registration, with who, what and where.
+        foreach (var reviewer in new[] { cast.Executive, cast.Accountant, cast.Manager })
+        {
+            var told = await WaitForAsync(api, reviewer, "SupplierSubmitted", atLeast: 2);
+            Assert.Equal(2, told.Count);
+            var titleAr = told.Select(item => item.GetProperty("titleAr").GetString()!).Single(title => title.Contains("مورد Nile Rebar"));
+            Assert.Contains("حديد تسليح 12 مم", titleAr);
+            Assert.Contains("BDR-NOTE-SUP", titleAr);
+            Assert.Contains("بانتظار المراجعة", titleAr);
+            Assert.DoesNotContain("{actor}", titleAr);
+        }
+
+        Assert.Empty(await ListAsync(api, cast.Engineer, "SupplierSubmitted"));
+
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/suppliers/{approved.Id()}/review", cast.Executive,
+            new { decision = "approve", rowVersion = approved.GetProperty("rowVersion").GetString() }), HttpStatusCode.OK);
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/suppliers/{rejected.Id()}/review", cast.Accountant,
+            new { decision = "reject", note = "لا توجد بطاقة ضريبية", rowVersion = rejected.GetProperty("rowVersion").GetString() }), HttpStatusCode.OK);
+
+        var yes = Assert.Single(await WaitForAsync(api, cast.Engineer, "SupplierApproved"));
+        Assert.Equal(("Supplier", approved.Id().ToString()), (yes.GetProperty("entityType").GetString(), yes.GetProperty("entityKey").GetString()));
+        Assert.Contains("مورد Nile Rebar", yes.GetProperty("titleAr").GetString());
+        Assert.Contains("حديد تسليح 12 مم", yes.GetProperty("titleAr").GetString());
+        var no = Assert.Single(await WaitForAsync(api, cast.Engineer, "SupplierRejected"));
+        Assert.Contains("لا توجد بطاقة ضريبية", no.GetProperty("titleAr").GetString());
+        Assert.Contains("مورد Cheap Rebar", no.GetProperty("titleAr").GetString());
+
+        // Reviewers are not told of their own decisions.
+        Assert.Empty(await ListAsync(api, cast.Executive, "SupplierApproved"));
+        Assert.Empty(await ListAsync(api, cast.Accountant, "SupplierRejected"));
+    }
+
+    [DatabaseFact]
     public async Task A_payment_request_goes_to_the_executive_to_approve_then_to_the_accountants_to_pay()
     {
         await using var api = await ProjectsApi.StartAsync(database);

@@ -14,6 +14,9 @@ internal sealed partial class ProjectsLog
     [LoggerMessage(EventId = 2402, Level = LogLevel.Information, Message = "User {ActorId} updated supplier {SupplierId}; status {OldStatus} -> {NewStatus}")]
     public partial void SupplierUpdated(int actorId, int supplierId, string oldStatus, string newStatus);
 
+    [LoggerMessage(EventId = 2462, Level = LogLevel.Information, Message = "User {ActorId} reviewed supplier {SupplierId}: {Outcome}")]
+    public partial void SupplierReviewed(int actorId, int supplierId, string outcome);
+
     [LoggerMessage(EventId = 2411, Level = LogLevel.Information, Message = "User {ActorId} created item {ItemId} on project {ProjectId}")]
     public partial void ItemCreated(int actorId, int projectId, int itemId);
 

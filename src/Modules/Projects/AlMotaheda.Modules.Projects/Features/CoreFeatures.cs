@@ -30,6 +30,7 @@ internal static class CoreFeatures
         ListSuppliers.Map(api);
         CreateSupplier.Map(api);
         UpdateSupplier.Map(api);
+        ReviewSupplier.Map(api);
 
         ListProjectItems.Map(projects);
         ListProjectItemOptions.Map(projects);

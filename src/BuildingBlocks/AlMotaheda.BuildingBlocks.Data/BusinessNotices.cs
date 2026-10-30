@@ -60,6 +60,11 @@ public sealed record NoticeRequest(int RecipientUserId, string Type, string Enti
 public static class NoticeTypes
 {
     public const string SupplierRegistered = "SupplierRegistered";
+    /// <summary>An engineer registered a supplier for review: told to the people who may decide it.</summary>
+    public const string SupplierSubmitted = "SupplierSubmitted";
+    /// <summary>A registered supplier was approved or rejected: told to the person who registered it.</summary>
+    public const string SupplierApproved = "SupplierApproved";
+    public const string SupplierRejected = "SupplierRejected";
     public const string SubcontractorRegistered = "SubcontractorRegistered";
     public const string PaymentRequestSubmitted = "PaymentRequestSubmitted";
     public const string PaymentRequestToPay = "PaymentRequestToPay";

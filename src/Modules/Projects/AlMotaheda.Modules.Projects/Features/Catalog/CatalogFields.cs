@@ -84,9 +84,10 @@ internal sealed record CatalogItemFields(
         {
             errors.Add("supplierId", "This supplier was not found.");
         }
-        else if (status == SupplierStatus.Inactive)
+        else if (status != SupplierStatus.Active)
         {
-            errors.Add("supplierId", "This supplier is inactive and can't be chosen.");
+            // Inactive, or still waiting for its review (or rejected): only an approved, active supplier is chosen.
+            errors.Add("supplierId", "This supplier is inactive or not approved and can't be chosen.");
         }
     }
 

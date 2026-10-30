@@ -3085,6 +3085,20 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ReviewNote")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<DateTime?>("ReviewedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("ReviewedBy")
+                        .HasColumnType("int");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -3096,6 +3110,11 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .HasMaxLength(30)
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
+
+                    b.Property<string>("SuppliedItems")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<string>("TaxNumber")
                         .HasMaxLength(30)
@@ -3118,6 +3137,8 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .IsUnique()
                         .HasDatabaseName("UX_Supplier_NameEn");
 
+                    b.HasIndex("ProjectId");
+
                     b.HasIndex("TaxNumber")
                         .IsUnique()
                         .HasDatabaseName("UX_Supplier_TaxNumber")
@@ -3127,7 +3148,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_Supplier_Kind", "[Kind] IN ('Materials', 'Equipment', 'Services', 'Fuel', 'Other')");
 
-                            t.HasCheckConstraint("CK_Supplier_Status", "[Status] IN ('Active', 'Inactive')");
+                            t.HasCheckConstraint("CK_Supplier_Status", "[Status] IN ('Active', 'Inactive', 'PendingReview', 'Rejected')");
                         });
                 });
 
@@ -3826,6 +3847,16 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.NoAction)
                         .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.Supplier", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Projects.Data.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Project");
                 });

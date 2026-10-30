@@ -27,7 +27,9 @@ internal static class UpdateSupplier
         string? TaxNumber,
         string? Notes,
         string? Status,
-        string? RowVersion) : ISupplierFieldsRequest;
+        string? RowVersion,
+        string? SuppliedItems = null,
+        int? ProjectId = null) : ISupplierFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPut("/suppliers/{supplierId:int}", HandleAsync)
@@ -71,6 +73,21 @@ internal static class UpdateSupplier
         }
 
         var oldStatus = supplier.Status;
+
+        // A registration waiting for review, or rejected, changes status only through its review: an edit can't
+        // approve it (or reopen a rejected one) by sending Active.
+        if (!SupplierFields.IsFormStatus(oldStatus))
+        {
+            return WorkspaceProblems.WrongStatus("This supplier is decided by its review, not by an edit.");
+        }
+
+        if (fields.ProjectId is { } projectId && projectId != supplier.ProjectId
+            && !await db.Projects.AnyAsync(project => project.Id == projectId, cancellationToken))
+        {
+            errors.Add("projectId", "This project was not found.");
+            return ProjectProblems.Validation(errors);
+        }
+
         fields.ApplyTo(supplier);
         supplier.UpdatedAt = clock.UtcNow;
         supplier.UpdatedBy = caller.UserId;
