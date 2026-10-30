@@ -242,11 +242,13 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         });
         Assert.Equal(HttpStatusCode.Forbidden, engineerAsks.StatusCode);
 
-        // The Executive may ask, but then can't approve their own request.
-        var own = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Executive, TreasuryFunding(account.Id(), 100m, Guid.NewGuid())));
-        Assert.Equal("own_record", await CodeOf(await Step(api, cast.Executive, own, "approve")));
+        // Only an Executive decides a transfer, and the requester never decides their own (the Executive's own transfer
+        // needs no decision at all: ExecutiveTransferTests).
+        var own = await Json(await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 100m, Guid.NewGuid())));
+        Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Accountant, own, "approve")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Engineer, own, "approve")).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await Step(api, cast.Manager, own, "approve")).StatusCode);
+        await Stepped(api, cast.Accountant, own, "cancel", new { reason = "Asked twice" });
 
         // A funding the Accountant asked for: someone who is neither a party nor a reviewer doesn't even see it (404), so can't
         // hand out or receive its cash; the Executive (a reviewer, finance Edit) could, the Accountant does.
