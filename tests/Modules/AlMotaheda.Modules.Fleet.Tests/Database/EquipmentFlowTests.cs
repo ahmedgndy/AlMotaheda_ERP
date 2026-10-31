@@ -317,9 +317,10 @@ public sealed class EquipmentFlowTests(SqlServerFixture database)
         Assert.Equal(1, (await api.ListCostsAsync(cast.Manager, cast.ProjectA)).GetProperty("totalCount").GetInt32());
         Assert.Equal(2, (await api.ListCostsAsync(cast.Accountant, cast.ProjectA)).GetProperty("totalCount").GetInt32());
 
-        // The site engineer has equipment View only: they see the machines, and record nothing.
+        // The site engineer (equipment View and Create, no See money) records the fuel they used and lists only that.
         Assert.Single(await api.ProjectEquipmentAsync(cast.Engineer, cast.ProjectA));
-        var engineerRecords = await api.RecordCostAsync(cast.Engineer, cast.ProjectA, FleetApi.FuelBody(machine.Id(), 10m, 15m));
-        Assert.Equal(HttpStatusCode.Forbidden, engineerRecords.StatusCode);
+        await api.RecordedCostAsync(cast.Engineer, cast.ProjectA, FleetApi.FuelBody(machine.Id(), 10m, 15m));
+        Assert.Equal(1, (await api.ListCostsAsync(cast.Engineer, cast.ProjectA)).GetProperty("totalCount").GetInt32());
+        Assert.Equal(3, (await api.ListCostsAsync(cast.Accountant, cast.ProjectA)).GetProperty("totalCount").GetInt32());
     }
 }

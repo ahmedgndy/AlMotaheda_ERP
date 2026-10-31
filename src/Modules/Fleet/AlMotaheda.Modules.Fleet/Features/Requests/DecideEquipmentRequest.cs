@@ -88,11 +88,6 @@ internal static class DecideEquipmentRequest
             return ApiProblem.ForbiddenResult();
         }
 
-        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
-        {
-            return OnlyTheExecutive();
-        }
-
         var errors = new ValidationErrors();
         var rowVersion = RowVersions.Parse(body.RowVersion, errors);
         var note = Input.OptionalText(body.Note, EquipmentRequestConfiguration.NoteMaxLength, errors, "note", "The note");
@@ -105,6 +100,12 @@ internal static class DecideEquipmentRequest
         if (problem is not null)
         {
             return problem;
+        }
+
+        // After the project lookup: a project the caller can't see answers 404 before anything is decided.
+        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
+        {
+            return OnlyTheExecutive();
         }
 
         if (request!.RequestedBy == caller.UserId)
@@ -289,11 +290,6 @@ internal static class DecideEquipmentRequest
             return ApiProblem.ForbiddenResult();
         }
 
-        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
-        {
-            return OnlyTheExecutive();
-        }
-
         var errors = new ValidationErrors();
         var rowVersion = RowVersions.Parse(body.RowVersion, errors);
         var note = Input.RequiredText(body.Note, EquipmentRequestConfiguration.NoteMaxLength, errors, "note", "The reason");
@@ -306,6 +302,12 @@ internal static class DecideEquipmentRequest
         if (problem is not null)
         {
             return problem;
+        }
+
+        // After the project lookup: a project the caller can't see answers 404 before anything is decided.
+        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
+        {
+            return OnlyTheExecutive();
         }
 
         if (request!.RequestedBy == caller.UserId)

@@ -140,7 +140,7 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         Assert.Equal((HttpStatusCode.Conflict, "request_starts_later"), (early.StatusCode, await CodeOf(early)));
 
         // Started on its day (moved back here, as the test can't wait five days): one register row, owned, on site.
-        await api.FleetQueryAsync(db => db.Database.ExecuteSqlRawAsync($"UPDATE fleet.EquipmentRequest SET StartDate = '{Day(0)}', ExpectedEndDate = NULL WHERE Id = {request.Id()}"));
+        await api.FleetQueryAsync(db => db.Database.ExecuteSqlAsync($"UPDATE fleet.EquipmentRequest SET StartDate = {Day(0)}, ExpectedEndDate = NULL WHERE Id = {request.Id()}"));
         var current = await Ok(await api.SendAsync(HttpMethod.Get, $"{Requests(cast.ProjectA)}/{request.Id()}", cast.Engineer));
         var started = await Ok(await api.SendAsync(HttpMethod.Post, $"{Requests(cast.ProjectA)}/{request.Id()}/start", cast.Engineer, new { rowVersion = current.GetProperty("rowVersion").GetString() }));
         Assert.Equal("Started", started.GetProperty("status").GetString());
