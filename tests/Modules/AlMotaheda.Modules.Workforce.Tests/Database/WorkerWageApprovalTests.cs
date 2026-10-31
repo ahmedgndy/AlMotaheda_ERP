@@ -50,6 +50,7 @@ public sealed class WorkerWageApprovalTests(SqlServerFixture database)
         Assert.Equal((800m, JsonValueKind.Null, JsonValueKind.Null), (pending.GetProperty("proposedDailyRate").GetDecimal(),
             pending.GetProperty("dailyRate").ValueKind, pending.GetProperty("effectiveDailyRate").ValueKind));
         var caseId = pending.GetProperty("priceExceptionId").GetInt32();
+        Assert.False(await OnProjectAsync(api, cast, aboveId));
 
         // Nobody activates or prices the worker from the worker form; the engineer can't decide the case.
         Assert.Equal((HttpStatusCode.Conflict, "worker_wage_pending"),
@@ -61,6 +62,7 @@ public sealed class WorkerWageApprovalTests(SqlServerFixture database)
         var approved = await WorkerAsync(api, cast.Executive, aboveId);
         Assert.Equal(("Active", 800m, 800m), (approved.GetProperty("status").GetString(), approved.GetProperty("dailyRate").GetDecimal(),
             approved.GetProperty("proposedDailyRate").GetDecimal()));
+        Assert.True(await OnProjectAsync(api, cast, aboveId));
 
         // Below the range, refused: kept, never active.
         var below = await RegisterAsync(api, cast, "بناء رخيص", 400m, "Apprentice");
@@ -137,4 +139,13 @@ public sealed class WorkerWageApprovalTests(SqlServerFixture database)
 
     private static async Task<(HttpStatusCode, string?)> StatusAndCodeAsync(HttpResponseMessage response) =>
         (response.StatusCode, (await Json(response)).TryGetProperty("code", out var code) ? code.GetString() : null);
+
+    /// <summary>Whether the worker is on the project's team (an open assignment).</summary>
+    private static async Task<bool> OnProjectAsync(ProjectsApi api, Cast cast, int workerId)
+    {
+        var response = await api.SendAsync(HttpMethod.Get, $"/api/workers/{workerId}", cast.Executive);
+        await EnsureStatus(response, HttpStatusCode.OK);
+        return (await Json(response)).GetProperty("assignments").EnumerateArray()
+            .Any(row => row.GetProperty("projectId").GetInt32() == cast.ProjectId && row.GetProperty("endDate").ValueKind == JsonValueKind.Null);
+    }
 }

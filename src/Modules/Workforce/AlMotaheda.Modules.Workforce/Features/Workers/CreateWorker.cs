@@ -155,7 +155,8 @@ internal static class CreateWorker
             RateHistory.Add(db, worker, 0, null, rate, new DateOnly(2000, 1, 1), "Agreed at registration", caller.UserId, now);
         }
 
-        if (request.ProjectId is { } joining)
+        // A worker whose wage waits for the Executive joins the project only once approved (the case keeps the project).
+        if (request.ProjectId is { } joining && !needsApproval)
         {
             db.WorkerAssignments.Add(new WorkerAssignment
             {

@@ -9,7 +9,8 @@ namespace AlMotaheda.Modules.Workforce.Integration;
 
 /// <summary>
 /// The Executive decided the price case of a new worker's wage in Price Control (in Projects' transaction). Approved
-/// (once, or with a new central range): the worker becomes active and the proposed wage starts their rate history.
+/// (once, or with a new central range): the worker becomes active, the proposed wage starts their rate history, and a
+/// worker registered for a project joins it.
 /// Rejected: the worker is kept as refused with the case's note and is never active. The proposed wage stays on the
 /// worker and the case either way.
 /// </summary>
@@ -34,6 +35,20 @@ internal sealed class WorkerRatePriceExceptionSource(DbContextOptions<WorkforceD
             worker.Status = WorkerStatus.Active;
             worker.DailyRate = rate;
             RateHistory.Add(joined, worker, worker.Id, null, rate, new DateOnly(2000, 1, 1), $"Approved in Price Control (case #{decision.ExceptionId})", decision.DecidedBy, now);
+
+            // Registered for a project: the worker joins it now, from the same day a registration would have.
+            if (decision.ProjectId is { } projectId
+                && !await joined.WorkerAssignments.AnyAsync(assignment => assignment.WorkerId == worker.Id && assignment.ProjectId == projectId && assignment.EndDate == null, cancellationToken))
+            {
+                joined.WorkerAssignments.Add(new WorkerAssignment
+                {
+                    WorkerId = worker.Id,
+                    ProjectId = projectId,
+                    StartDate = clock.Today.AddDays(-Features.Sheets.SheetForm.DaysBack),
+                    AssignedAt = now,
+                    AssignedBy = decision.DecidedBy,
+                });
+            }
         }
         else
         {
