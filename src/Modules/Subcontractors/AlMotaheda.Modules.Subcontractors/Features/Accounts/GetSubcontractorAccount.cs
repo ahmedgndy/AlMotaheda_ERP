@@ -1,5 +1,7 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Subcontractors.Common;
 using AlMotaheda.Modules.Subcontractors.Data;
@@ -56,7 +58,24 @@ internal sealed record SubLedgerEntry(
     int SourceId,
     int? RecordedBy);
 
+/// <summary>
+/// Whether an engagement is a current dealing or history. Current while the contract is not completed, while any
+/// approved work is unpaid (retention included), while work waits for review, or while a payment request or custody
+/// cash payment waits: finished but unpaid work stays current. History once all of that is closed; every record
+/// stays, and each contract is classified on its own.
+/// </summary>
+internal static class SubDealings
+{
+    public const string Current = "Current";
+    public const string Historical = "Historical";
+
+    public static string Of(ContractStatus status, ContractAccount account, decimal pendingPayments) =>
+        status != ContractStatus.Completed || account.OutstandingWork > 0 || account.PendingRecords > 0 || pendingPayments > 0 ? Current : Historical;
+}
+
 /// <summary>One engagement of the company on one project, with the figures of its contract account.</summary>
+/// <param name="PendingPayments">Held by payment requests not paid yet and by custody cash payments waiting for
+/// review: planned, not paid, so never part of <c>paidTotal</c>.</param>
 internal sealed record SubEngagementView(
     int ContractId,
     string? ContractNo,
@@ -70,7 +89,9 @@ internal sealed record SubEngagementView(
     string Status,
     decimal SignedValue,
     decimal ApprovedVariations,
-    ContractAccount Account);
+    ContractAccount Account,
+    decimal PendingPayments = 0,
+    string Dealing = SubDealings.Current);
 
 /// <summary>The company's figures on one project: the sum of its engagements there.</summary>
 internal sealed record SubProjectTotals(int ProjectId, string? ProjectCode, string? ProjectNameAr, string? ProjectNameEn, ContractTotals Totals);
@@ -140,6 +161,7 @@ internal static class GetSubcontractorAccount
         SubcontractorsDbContext db,
         IVisibleProjects visibleProjects,
         IProjectDirectory directory,
+        IPaymentRequests requests,
         CancellationToken cancellationToken,
         int? projectId = null,
         int page = 1,
@@ -193,6 +215,24 @@ internal static class GetSubcontractorAccount
         var itemIds = contracts.Select(contract => contract.ProjectItemId).Concat(work.Select(row => row.ProjectItemId)).OfType<int>().Distinct().ToList();
         var items = await directory.ItemsAsync(itemIds, cancellationToken);
 
+        // What open payment requests hold on these contracts: on its way, not paid yet. Finance reads it in a transaction
+        // shared with this module (a read only: nothing is written or locked here).
+        IReadOnlyDictionary<int, decimal> reserved = new Dictionary<int, decimal>();
+        if (ids.Length > 0)
+        {
+            await using (await db.Database.BeginTransactionAsync(cancellationToken))
+            {
+                reserved = await requests.ReservedAsync(PaidRecordTypes.SubContract, ids, SharedTransaction.Of(db), cancellationToken);
+            }
+        }
+
+        var pendingCash = (await db.SubCashPayments.AsNoTracking()
+                .Where(payment => ids.Contains(payment.ContractId) && payment.Status == CashPaymentStatus.Pending)
+                .Select(payment => new { payment.ContractId, payment.Amount })
+                .ToListAsync(cancellationToken))
+            .GroupBy(payment => payment.ContractId)
+            .ToDictionary(group => group.Key, group => group.Sum(payment => payment.Amount));
+
         var workByContract = work.ToLookup(row => row.ContractId);
         var paymentsByContract = payments.ToLookup(row => row.ContractId);
         var engagements = contracts
@@ -205,9 +245,14 @@ internal static class GetSubcontractorAccount
                     paymentsByContract[contract.Id].Select(row => new PaymentRow(row.Id, row.ContractId, row.PaymentDate, row.Amount, row.VoidedAt != null, row.Applied)));
                 var project = projects.GetValueOrDefault(contract.ProjectId);
                 var item = contract.ProjectItemId is { } itemId ? items.GetValueOrDefault(itemId) : null;
+                var pending = reserved.GetValueOrDefault(contract.Id) + pendingCash.GetValueOrDefault(contract.Id);
                 return new SubEngagementView(
                     contract.Id, contract.ContractNo, contract.ProjectId, project?.Code, project?.NameAr, project?.NameEn,
-                    contract.ProjectItemId, item?.NameAr, item?.NameEn, contract.Status.ToString(), contract.Value, contract.ApprovedVariations, account);
+                    contract.ProjectItemId, item?.NameAr, item?.NameEn, contract.Status.ToString(), contract.Value, contract.ApprovedVariations, account)
+                {
+                    PendingPayments = pending,
+                    Dealing = SubDealings.Of(contract.Status, account, pending),
+                };
             })
             .OrderBy(engagement => engagement.ProjectCode)
             .ThenBy(engagement => engagement.ContractId)

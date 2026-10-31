@@ -78,6 +78,50 @@ public sealed class EngagementTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task A_finished_engagement_stays_current_until_paid_and_a_waiting_payment_shows_apart_from_paid()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync("BDR-ENG-DEAL");
+        var delta = await api.CreateCompanyAsync(cast.Executive, "Delta Finishing");
+        var finishing = await api.CreateProjectItemAsync(cast.Executive, cast.ProjectId, "Finishing works");
+        var contractId = (await api.CreateContractAsync(cast.Manager, cast.ProjectId,
+            SubcontractsApi.ContractBody(delta, "UnitRate", 100_000m, new() { ["projectItemId"] = finishing.Id() }))).ContractId();
+        await ApprovedWorkAsync(api, cast.Manager, cast.Executive, cast.ProjectId, contractId, 100_000m);
+
+        // The work is finished, but nothing is paid: still a current dealing.
+        var rowVersion = (await api.ContractAsync(cast.Manager, cast.ProjectId, contractId)).GetProperty("contract").GetProperty("rowVersion").GetString();
+        await EnsureStatus(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}", cast.Manager,
+            SubcontractsApi.ContractBody(delta, "UnitRate", 100_000m, new() { ["rowVersion"] = rowVersion, ["status"] = "Completed", ["projectItemId"] = finishing.Id() })),
+            HttpStatusCode.OK);
+        var engagement = await EngagementAsync(api, cast.Accountant, delta, contractId);
+        Assert.Equal(("Completed", "Current"), (engagement.GetProperty("status").GetString(), engagement.GetProperty("dealing").GetString()));
+
+        // A 40k request waits for the Executive: pending, not paid.
+        var requested = await api.PayAsync(cast.Accountant, cast.ProjectId, contractId, SubcontractsApi.PaymentBody(40_000m));
+        await EnsureStatus(requested, HttpStatusCode.Created);
+        engagement = await EngagementAsync(api, cast.Accountant, delta, contractId);
+        Assert.Equal((40_000m, 0m, 100_000m), (engagement.Money("pendingPayments"), engagement.GetProperty("account").Money("paidTotal"),
+            engagement.GetProperty("account").Money("outstandingWork")));
+
+        // Paid: no longer pending, counted once in paid; 60k still owed, so still current.
+        await api.SettleAsync(cast.Accountant, await Json(requested));
+        engagement = await EngagementAsync(api, cast.Accountant, delta, contractId);
+        Assert.Equal((0m, 40_000m, 60_000m, "Current"), (engagement.Money("pendingPayments"), engagement.GetProperty("account").Money("paidTotal"),
+            engagement.GetProperty("account").Money("outstandingWork"), engagement.GetProperty("dealing").GetString()));
+
+        // The rest paid: the engagement becomes history; its records stay.
+        await api.PaidAsync(cast.Accountant, cast.ProjectId, contractId, 60_000m);
+        var account = await AccountAsync(api, cast.Accountant, delta);
+        engagement = account.GetProperty("engagements").EnumerateArray().Single(row => row.GetProperty("contractId").GetInt32() == contractId);
+        Assert.Equal((0m, "Historical"), (engagement.GetProperty("account").Money("outstandingWork"), engagement.GetProperty("dealing").GetString()));
+        Assert.Equal(2, account.GetProperty("ledger").EnumerateArray().Count(line => line.GetProperty("type").GetString() == "Payment"));
+    }
+
+    private static async Task<JsonElement> EngagementAsync(ProjectsApi api, Session session, int subcontractorId, int contractId) =>
+        (await AccountAsync(api, session, subcontractorId)).GetProperty("engagements").EnumerateArray()
+            .Single(row => row.GetProperty("contractId").GetInt32() == contractId);
+
+    [DatabaseFact]
     public async Task An_engagement_is_for_a_main_work_item_of_its_project_and_its_lines_stay_inside_that_item()
     {
         await using var api = await ProjectsApi.StartAsync(database);
