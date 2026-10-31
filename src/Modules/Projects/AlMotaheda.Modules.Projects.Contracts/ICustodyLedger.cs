@@ -44,6 +44,12 @@ public static class CustodySourceTypes
 
     /// <summary>Cash a site engineer paid a subcontractor from their custody (Subcontractors, 17-engineer-workspace.md).</summary>
     public const string SubcontractCashPayment = "SubcontractCashPayment";
+
+    /// <summary>
+    /// A rental the Executive approved to be paid from the requester's custody (Fleet equipment request): its total is
+    /// held when approved, released if the request is cancelled before it starts, and final when the machine is returned.
+    /// </summary>
+    public const string EquipmentRental = "EquipmentRental";
 }
 
 /// <summary>What happens when an outflow is more than the custody holds. Configured in <c>Projects:CustodyBalanceCheck</c>.</summary>

@@ -19,6 +19,12 @@ namespace AlMotaheda.Modules.Fleet.Features.Register;
 /// <c>POST /api/equipment</c>: add a machine to the company register, once for its whole life. A rented machine is
 /// registered with its first rental terms (lessor, rate and start date).
 /// </summary>
+/// <remarks>
+/// Registering a permanent machine directly is a decision: it needs equipment Create <b>and</b> Approve. Someone with
+/// Create only (a site engineer) asks for it with an equipment request, registered when someone else approves it
+/// (16-project-equipment.md, section 8). A serial number already in the register is refused (409
+/// <c>serial_no_taken</c>), so one physical machine is never registered twice.
+/// </remarks>
 internal static class CreateEquipment
 {
     internal sealed record Request(
@@ -37,8 +43,9 @@ internal static class CreateEquipment
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/equipment", HandleAsync)
             .RequirePermission(FleetPermissions.Module, PermissionAction.Create)
+            .RequirePermission(FleetPermissions.Module, PermissionAction.Approve)
             .WithName("CreateEquipment")
-            .WithSummary("Register a machine (a rented one with its first rental terms). 409 asset_no_taken");
+            .WithSummary("Register a machine (a rented one with its first rental terms); equipment Create and Approve. 409 asset_no_taken, serial_no_taken");
 
     internal static async Task<Results<Created<EquipmentDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         Request request,
@@ -82,6 +89,11 @@ internal static class CreateEquipment
         if (await db.Equipment.AnyAsync(equipment => equipment.AssetNo == fields.AssetNo, cancellationToken))
         {
             return FleetProblems.AssetNoAlreadyUsed();
+        }
+
+        if (await EquipmentQueries.WithSerialNo(db, fields.SerialNo).Select(equipment => equipment.AssetNo).FirstOrDefaultAsync(cancellationToken) is { } sameMachine)
+        {
+            return FleetProblems.SerialNoAlreadyUsed(sameMachine);
         }
 
         var now = clock.UtcNow;

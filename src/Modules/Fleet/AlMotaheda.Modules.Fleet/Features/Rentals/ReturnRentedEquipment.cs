@@ -154,6 +154,13 @@ internal static class ReturnRentedEquipment
             return ApiProblem.ConcurrencyConflictResult();
         }
 
+        // A rental an equipment request paid from custody: returned, its held total is final.
+        var fromCustody = await db.EquipmentRequests.SingleOrDefaultAsync(request => request.ResultAgreementId == agreementId, cancellationToken);
+        if (fromCustody is not null && Requests.RentalCustodyHold.Applies(fromCustody))
+        {
+            await Requests.RentalCustodyHold.PostAsync(httpContext, db, fromCustody, cancellationToken);
+        }
+
         await transaction.CommitAsync(cancellationToken);
         log.RentalReturned(caller.UserId, projectId, agreementId, condition.Value.ToString(), ended);
         if (ended is { } endedId)

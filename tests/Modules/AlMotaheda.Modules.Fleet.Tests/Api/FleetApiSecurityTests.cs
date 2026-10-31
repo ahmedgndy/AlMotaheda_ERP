@@ -23,7 +23,7 @@ public sealed class FleetApiSecurityTests
     {
         { "GET", "/api/equipment", "equipment:V" },
         { "GET", "/api/equipment/1", "equipment:V" },
-        { "POST", "/api/equipment", "equipment:C" },
+        { "POST", "/api/equipment", "equipment:CA" },
         { "PUT", "/api/equipment/1", "equipment:E" },
         { "POST", "/api/equipment/1/rentals", "equipment:E" },
         { "GET", "/api/projects/1/equipment", "equipment:V" },
@@ -51,6 +51,16 @@ public sealed class FleetApiSecurityTests
         { "POST", "/api/projects/1/equipment-rentals/2/changes/3/approve", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/changes/3/reject", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/return", "equipment:E" },
+        { "GET", "/api/equipment-requests", "equipment:V" },
+        { "GET", "/api/projects/1/equipment-requests", "equipment:V" },
+        { "GET", "/api/projects/1/equipment-requests/2", "equipment:V" },
+        { "POST", "/api/projects/1/equipment-requests", "equipment:C" },
+        { "PUT", "/api/projects/1/equipment-requests/2", "equipment:C" },
+        { "POST", "/api/projects/1/equipment-requests/2/cancel", "equipment:C" },
+        { "POST", "/api/projects/1/equipment-requests/2/start", "equipment:C" },
+        { "POST", "/api/projects/1/equipment-requests/2/approve", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-requests/2/return", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-requests/2/reject", "equipment:A" },
     };
 
     [Theory]
@@ -497,6 +507,20 @@ public sealed class FleetApiSecurityTests
         if (path.EndsWith("/item", StringComparison.Ordinal))
         {
             return new { projectItemId = 5, rowVersion = RowVersion };
+        }
+
+        if (path.Contains("/equipment-requests", StringComparison.Ordinal))
+        {
+            if (path.EndsWith("/equipment-requests", StringComparison.Ordinal) || method == "PUT")
+            {
+                return new
+                {
+                    idempotencyKey = Guid.NewGuid(), kind = "CompanyEquipment", equipmentId = 3, projectItemId = 5,
+                    startDate = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"), rowVersion = RowVersion,
+                };
+            }
+
+            return new { note = "Agreed", assetNo = "EX-1", rowVersion = RowVersion };
         }
 
         if (path.Contains("/equipment-rentals", StringComparison.Ordinal))

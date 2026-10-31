@@ -158,10 +158,73 @@ reconciliation, move, return; owned machine across projects; Price Control gate 
 
 - No allocation of one cost over several items (F1 stands); no hours/meter readings; one payment per credit cost (F2).
 - Rental agreements can't be edited after creation (contract number, notes); correct by a charge or a new agreement.
-- Price items per hour or month need those units in the price catalog (`MeasurementUnits` has `Day` and `Liter`).
+- (Closed) Price items per hour and month: the price units `Hour` and `Month` are seeded (`PriceControlSeed`), so an hourly or monthly rate is compared with a price of the same unit.
 - Depreciation of owned machines is not modelled: the company has no policy (owner question).
 - The Projects supplier account (`/api/suppliers/{id}/account`) does not list equipment costs owed to a lessor; they
   are owed and paid through Finance payment requests and shown on the agreement.
 - Item-level commitment (the items screen) does not include rental commitments; the project's Equipment group does.
 - Equipment photos are project documents linked to the machine (Archive type `Equipment`), so a photo belongs to the
   project it was taken on; there is no company-wide machine photo.
+
+## 8. Equipment requests (engineer asks, manager decides)
+
+**Why.** The engineer role had equipment View only, and sending or renting a machine were direct actions (equipment
+Edit), so a site engineer could not ask for a machine at all. A request records what is needed; nothing is on site and
+nothing is cost until a manager approves it. It reuses the register, the stay (`EquipmentAssignment`) and the rental
+agreement: approving runs `AssignEquipment` / `CreateRentalAgreement` inside the request's transaction (`OwnedTransaction`),
+so the request and what it creates are saved together or not at all. There is no second equipment register.
+
+**Table.** `fleet.EquipmentRequest` (`ER-000001`): project, required work item (composite FK to `projects.ProjectItem`),
+`Kind`, the machine (`EquipmentId`) or the new machine's names/category/type/serial, start date and optional time,
+expected end date and time, responsible person, operator, and for a rental the lessor, contract no., `RateBasis`
+(Hour/Day/Month), `Rate`, `AgreedQuantity` (typed in the basis, never derived from dates), `EstimatedAmount`
+(= quantity × rate, CHECKed), Price Control columns, `EstimatedFuelCost`, notes, status, round, decision, result ids,
+`IdempotencyKey` (unique), `RowVersion`. `CK_EquipmentRequest_KindColumns` enforces which columns each kind needs.
+
+**Kinds.**
+- `CompanyEquipment`: an owned register machine, in service, on no project, not a vehicle.
+- `NewCompanyEquipment`: a machine not yet in the register; the approver gives its asset number and the approval
+  registers it once (owned, good, in service). A serial number already in the register is refused (`serial_no_taken`).
+- `Rental`: a rented register machine without an active agreement, or a new rented machine (registered on approval).
+
+**Flow.** Submitted → Approved (start later) → Started; Submitted → Returned → Submitted (same request, next round);
+Submitted → Rejected (final; nothing created); Submitted/Returned/Approved → Cancelled (by the requester).
+- A start in the future (up to any day; not more than 30 days back) is approved and waits; `POST …/start` (requester,
+  or Edit/Approve) creates the stay on or after the day (`request_starts_later` before).
+- The machine must still be free at approval/start; the same machine can't be asked for twice over overlapping days
+  (`equipment_requested`).
+- The approver is never the requester (`own_record`); stale `rowVersion` → 409.
+
+**Permissions.** Engineer default `equipment` = `VC` (was `V`); migration `EngineerEquipmentRequests` adds it only if
+absent. Submit/resubmit/cancel/start: equipment Create (project scope). Approve/return/reject: equipment Approve.
+Direct register entry (`POST /api/equipment`) now needs Create **and** Approve: adding a company asset is a decision.
+Non-approvers without See money see only their own requests; money (rate, estimate, reference, fuel estimate) is shown
+with See money or to the requester.
+
+**Price Control.** Only a rental with a price item is compared, in the same unit (`EquipmentPricing.UnitOf`); a unit
+mismatch is a field error, never a conversion. Above the range: a justification is required; under ExecutiveApproval a
+case opens (source `EquipmentRequest`, added to `CK_PriceException_SourceType`) and the request can't be approved while it
+is pending or rejected (`price_exception_pending` / `price_exception_rejected`); under Block it is refused (`price_above_range`),
+checked again at approval. No price item: stored as `NoReference` and shown to the approver, never "within range". The
+approved rate is the requested one; approval never changes it. No second price catalog.
+
+**Cost.** A request is never cost. The agreement it opens is the commitment (as in §3); invoices remain equipment costs
+with their own approval. Pending, returned, rejected and cancelled requests count nowhere.
+
+**Fuel.** The request may carry a fuel estimate (EGP), copied to the stay (`EquipmentAssignment.EstimatedFuelCost`).
+The project's equipment list returns `fuel` per stay: `estimated`, `approved` and `pending` sums of the machine's Fuel
+equipment costs on the project within the stay, and their counts. With none recorded the sums are `null` ("not recorded
+yet"), never 0. Actual fuel is recorded only through equipment costs (or the fleet fuel claims for vehicles); nothing new
+is posted.
+
+**Times.** Rental agreements keep optional `StartTime` / `ExpectedEndTime` (from the request or the direct form); on the
+same day the end must be after the start.
+
+**Inbox and notices.** Waiting requests go to equipment approvers of the project (never the requester); returned ones to
+their requester. Managers are notified on submit; the requester on approval, return and rejection (Platform rules).
+
+**Endpoints.** `GET /api/equipment-requests` (company queue, default Submitted), `GET|POST /api/projects/{pid}/equipment-requests`,
+`GET|PUT …/{id}`, `POST …/{id}/approve|return|reject|cancel|start`.
+
+**Tests.** `ProjectEquipmentRequestTests` (DB) and the security matrix in `FleetApiSecurityTests`.
+

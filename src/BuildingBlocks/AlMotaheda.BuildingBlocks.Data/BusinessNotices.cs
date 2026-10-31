@@ -77,6 +77,7 @@ public static class NoticeTypes
     public const string PriceProposalSubmitted = "PriceProposalSubmitted";
     public const string ProjectMemberAdded = "ProjectMemberAdded";
     public const string EquipmentCostRecorded = "EquipmentCostRecorded";
+    public const string EquipmentRequestSubmitted = "EquipmentRequestSubmitted";
     public const string MeasurementRecorded = "MeasurementRecorded";
     public const string ManpowerRecorded = "ManpowerRecorded";
     public const string HrReferralReceived = "HrReferralReceived";

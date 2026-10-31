@@ -88,6 +88,9 @@ public static class WorkInboxRecordTypes
 
     /// <summary>An extension or extra charge of a machine's rental waiting for a decision (Fleet); the record is the agreement.</summary>
     public const string EquipmentRental = "EquipmentRental";
+
+    /// <summary>A request for a machine on a project waiting for a decision, or returned to its requester (Fleet).</summary>
+    public const string EquipmentRequest = "EquipmentRequest";
 }
 
 /// <param name="Reason">One of <see cref="WorkInboxReasons"/>.</param>

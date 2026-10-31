@@ -48,6 +48,8 @@ internal sealed class RentalAgreementRow
     public decimal Rate { get; init; }
     public DateOnly StartDate { get; init; }
     public DateOnly ExpectedEndDate { get; init; }
+    public TimeOnly? StartTime { get; init; }
+    public TimeOnly? ExpectedEndTime { get; init; }
     public decimal AgreedQuantity { get; init; }
     public decimal OriginalAmount { get; init; }
     public int? PriceItemId { get; init; }
@@ -178,6 +180,8 @@ internal static class RentalAgreementQueries
             Rate = agreement.Rate,
             StartDate = agreement.StartDate,
             ExpectedEndDate = agreement.ExpectedEndDate,
+            StartTime = agreement.StartTime,
+            ExpectedEndTime = agreement.ExpectedEndTime,
             AgreedQuantity = agreement.AgreedQuantity,
             OriginalAmount = agreement.OriginalAmount,
             PriceItemId = agreement.PriceItemId,
