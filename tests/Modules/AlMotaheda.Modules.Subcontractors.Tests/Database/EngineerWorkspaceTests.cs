@@ -51,18 +51,21 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         Assert.Equal("Draft", contract.GetProperty("contract").GetProperty("review").GetString());
 
         // A draft takes no work and no payment.
-        var line = await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 100m, 500m, projectItemId: cast.MainItemId);
+        var line = await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 99m, 500m, projectItemId: cast.MainItemId);
         Assert.Equal("contract_not_approved", await CodeAsync(await api.MeasureAsync(cast.Engineer, cast.ProjectId, contractId, line.Id(), 10m)));
         Assert.Equal("contract_not_approved", await CodeAsync(await RequestPaymentAsync(api, cast.Engineer, cast.ProjectId, contractId, "Company", 100m)));
 
-        // A line not linked to a work item can't go for review.
+        // A line not linked to a work item can't go for review; its author (subcontractors Create, not Edit) links it
+        // and submits, once, with no second contract.
         var loose = await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 1m, 10m);
         var refused = await SubmitAsync(api, cast.Engineer, cast.ProjectId, contractId);
         Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
-        await EnsureStatus(await api.SendAsync(HttpMethod.Delete, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items/{loose.Id()}", cast.Executive),
-            HttpStatusCode.NoContent);
+        Assert.Contains($"Not linked: {loose.Id()}", (await Json(refused)).GetProperty("errors").GetProperty("items")[0].GetString());
+        await EnsureStatus(await api.LinkItemAsync(cast.Engineer, cast.ProjectId, contractId, loose, cast.MainItemId), HttpStatusCode.OK);
 
         await EnsureStatus(await SubmitAsync(api, cast.Engineer, cast.ProjectId, contractId), HttpStatusCode.OK);
+        Assert.Equal(1, await api.QuerySubAsync(db => db.SubContracts.CountAsync(row => row.ProjectId == cast.ProjectId)));
+        Assert.Equal("invalid_status", await CodeAsync(await SubmitAsync(api, cast.Engineer, cast.ProjectId, contractId)));
 
         // While it waits for review nothing changes; the engineer has no Approve; the manager has no Approve either.
         Assert.Equal("invalid_status", await CodeAsync(await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items", cast.Engineer,
@@ -83,7 +86,7 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
                 ["rowVersion"] = current.GetProperty("rowVersion").GetString(),
             });
         Assert.Equal("contract_locked", await CodeAsync(edit));
-        var item = approved.GetProperty("items").EnumerateArray().Single();
+        var item = approved.GetProperty("items").EnumerateArray().Single(row => row.Id() == line.Id());
         Assert.Equal("contract_locked", await CodeAsync(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items/{item.Id()}",
             cast.Executive, new { name = "Line", workType = "Concrete", unit = "M3", quantity = 200m, unitPrice = 900m, rowVersion = item.GetProperty("rowVersion").GetString() })));
         await EnsureStatus(await api.MeasureAsync(cast.Engineer, cast.ProjectId, contractId, line.Id(), 10m), HttpStatusCode.Created);
@@ -113,6 +116,10 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
             new { name = "Extra", workType = "Concrete", unit = "M3", quantity = 1m, unitPrice = 99_999m, projectItemId = cast.MainItemId });
         Assert.Equal(HttpStatusCode.Forbidden, added.StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await SubmitAsync(api, colleague, cast.ProjectId, contractId)).StatusCode);
+        var authorsLine = (await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 1m, 1m));
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.LinkItemAsync(colleague, cast.ProjectId, contractId, authorsLine, cast.MainItemId)).StatusCode);
+        await EnsureStatus(await api.SendAsync(HttpMethod.Delete, $"/api/projects/{cast.ProjectId}/subcontracts/{contractId}/items/{authorsLine.Id()}", cast.Manager),
+            HttpStatusCode.NoContent);
 
         // The author may add lines, but not lines worth more than the contract: it can't go for review that way.
         var extra = await api.AddItemAsync(cast.Engineer, cast.ProjectId, contractId, 1m, 5_000m, projectItemId: cast.MainItemId);

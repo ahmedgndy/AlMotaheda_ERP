@@ -35,7 +35,7 @@ internal static class PersonalOverview
 
     internal sealed record PendingExpenseRow(int ProjectId, int ExpenseId, string Kind, DateOnly ExpenseDate, decimal Amount, string Status, string? Description, string? ReviewNote);
 
-    internal sealed record MovementRow(int ProjectId, DateOnly Date, string Type, decimal Amount, bool Pending, string Status, string SourceType, int SourceId, string? Description);
+    internal sealed record MovementRow(int ProjectId, DateOnly Date, string Type, decimal Amount, bool Pending, string Status, string SourceType, int SourceId, string? Description, DateTime RecordedAt);
 
     internal sealed record SectionView(string Section, IReadOnlyDictionary<string, decimal> Figures, IReadOnlyList<PersonalOverviewItem> Items);
 
@@ -106,7 +106,7 @@ internal static class PersonalOverview
 
             var figures = CustodyBalance.Compute(rows);
             custody.Add(new CustodyRow(projectId, codes[projectId], figures.Received, figures.Returned, figures.SpentApproved, figures.SpentPending, figures.Adjusted, figures.Balance, figures.PendingCount, rows.Max(row => row.Date), figures.ConfirmedBalance));
-            movements.AddRange(rows.Select(row => new MovementRow(projectId, row.Date, row.Type, row.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? row.Amount : -row.Amount, row.Pending, row.Status, row.SourceType, row.SourceId, row.Description)));
+            movements.AddRange(rows.Select(row => new MovementRow(projectId, row.Date, row.Type, row.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? row.Amount : -row.Amount, row.Pending, row.Status, row.SourceType, row.SourceId, row.Description, row.RecordedAt)));
         }
 
         var pending = await db.ProjectExpenses.AsNoTracking()
@@ -144,10 +144,10 @@ internal static class PersonalOverview
 
         // Cash already paid out that waits for its review (weekly pay, subcontractor cash, purchases on custody): it is
         // out of the balance now, and listed apart so it is never mistaken for money approved or still in hand.
-        var waiting = movements.Where(row => row.Pending).OrderBy(row => row.Date).ThenBy(row => row.SourceId).ToList();
+        var waiting = movements.Where(row => row.Pending).OrderBy(row => row.Date).ThenBy(row => row.RecordedAt).ThenBy(row => row.SourceId).ToList();
 
         return TypedResults.Ok(new Response(
             me, clock.Today, memberships, custody, custody.Sum(row => row.Balance), custody.Sum(row => row.SpentPending), pending,
-            movements.OrderByDescending(row => row.Date).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting, rejectedRows));
+            movements.OrderByDescending(row => row.Date).ThenByDescending(row => row.RecordedAt).ThenByDescending(row => row.SourceType).ThenByDescending(row => row.SourceId).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting, rejectedRows));
     }
 }
