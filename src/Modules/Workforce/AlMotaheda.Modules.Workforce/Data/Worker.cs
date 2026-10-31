@@ -29,6 +29,15 @@ internal sealed class Worker
 
     public WorkerStatus Status { get; set; } = WorkerStatus.Active;
 
+    /// <summary>
+    /// The daily wage proposed at registration, kept as it was entered. While it is outside the trade's price range
+    /// the worker is <see cref="WorkerStatus.PendingApproval"/> and has no rate of their own yet.
+    /// </summary>
+    public decimal? ProposedDailyRate { get; set; }
+
+    /// <summary>The price case of an out-of-range proposed wage (Projects' Price Control), when there is one.</summary>
+    public int? PriceExceptionId { get; set; }
+
     public string? Notes { get; set; }
 
     public DateTime CreatedAt { get; set; }
@@ -44,6 +53,12 @@ internal enum WorkerStatus
 {
     Active,
     Inactive,
+
+    /// <summary>Registered with a wage outside the trade's range: waits for the Executive; can't be recorded on a sheet.</summary>
+    PendingApproval,
+
+    /// <summary>The Executive refused the proposed wage: kept with its history, never active.</summary>
+    Rejected,
 }
 
 /// <summary>

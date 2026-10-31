@@ -49,9 +49,11 @@ internal sealed class PriceExceptionCases(ProjectsDbContext db, CostAlerts alert
             UnitPrice = price.ComparedPrice,
             ReferenceMinPrice = price.Range?.MinPrice,
             ReferenceMaxPrice = price.Range?.MaxPrice,
-            VariancePerUnit = variance.DifferencePerUnit,
-            VarianceTotal = variance.TotalDifference,
-            VariancePercent = variance.PercentAbove(price.Range?.MaxPrice),
+            // A case below the range (a worker's wage under its minimum) records no overspend: the summaries add up money
+            // paid above the reference, and the case still shows the unit price against both ends of the range.
+            VariancePerUnit = Math.Max(0, variance.DifferencePerUnit),
+            VarianceTotal = Math.Max(0, variance.TotalDifference),
+            VariancePercent = Math.Max(0, variance.PercentAbove(price.Range?.MaxPrice)),
             Reason = null,
             Summary = summary.Length > Data.Configurations.PriceExceptionConfiguration.SummaryMaxLength ? summary[..Data.Configurations.PriceExceptionConfiguration.SummaryMaxLength] : summary,
             TransactionDate = transactionDate,

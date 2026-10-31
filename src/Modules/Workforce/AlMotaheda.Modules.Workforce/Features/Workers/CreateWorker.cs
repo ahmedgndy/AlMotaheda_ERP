@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -38,7 +39,8 @@ internal static class CreateWorker
         decimal? DailyRate,
         string? Notes,
         int? ProjectId = null,
-        bool? ConfirmNotDuplicate = null) : IWorkerFieldsRequest;
+        bool? ConfirmNotDuplicate = null,
+        string? RateJustification = null) : IWorkerFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/workers", HandleAsync)
@@ -52,6 +54,7 @@ internal static class CreateWorker
         WorkforceDbContext db,
         IProjectAccess access,
         IUserDirectory users,
+        IPriceControl prices,
         CompanyClock clock,
         WorkforceLog log,
         CancellationToken cancellationToken)
@@ -91,7 +94,7 @@ internal static class CreateWorker
 
         var trade = await db.Trades.AsNoTracking()
             .Where(candidate => candidate.Id == fields!.TradeId)
-            .Select(candidate => new { candidate.IsActive, candidate.DefaultDailyRate })
+            .Select(candidate => new { candidate.IsActive, candidate.DefaultDailyRate, candidate.PriceItemId, candidate.NameAr })
             .SingleOrDefaultAsync(cancellationToken);
         if (trade is null || !trade.IsActive)
         {
@@ -99,7 +102,22 @@ internal static class CreateWorker
             return WorkforceProblems.Validation(errors);
         }
 
-        if (fields!.NationalId is { } nationalId && await db.Workers.AnyAsync(worker => worker.NationalId == nationalId, cancellationToken))
+        // Labor Price Control: outside the trade's range the wage needs a reason and the Executive's decision.
+        var rate = fields!.DailyRate!.Value;
+        var verdict = await WorkerWages.CheckAsync(prices, trade.PriceItemId, rate, clock.Today, cancellationToken);
+        var needsApproval = WorkerWages.NeedsApproval(verdict);
+        var justification = Input.OptionalText(request.RateJustification, WorkerConfiguration.NotesMaxLength, errors, "rateJustification", "The reason");
+        if (needsApproval && justification is null)
+        {
+            errors.Add("rateJustification", $"The daily wage {rate:0.00} is outside the trade's range {verdict!.MinPrice:0.00}–{verdict.MaxPrice:0.00}: say why. The worker waits for the Executive's approval.");
+        }
+
+        if (errors.HasErrors)
+        {
+            return WorkforceProblems.Validation(errors);
+        }
+
+        if (fields.NationalId is { } nationalId && await db.Workers.AnyAsync(worker => worker.NationalId == nationalId, cancellationToken))
         {
             return WorkforceProblems.NationalIdUsed();
         }
@@ -118,16 +136,24 @@ internal static class CreateWorker
         var now = clock.UtcNow;
         var worker = new Worker
         {
-            Status = WorkerStatus.Active,
+            Status = needsApproval ? WorkerStatus.PendingApproval : WorkerStatus.Active,
             CreatedAt = now,
             CreatedBy = caller.UserId,
         };
         fields.ApplyTo(worker);
+        worker.ProposedDailyRate = rate;
         db.Workers.Add(worker);
 
-        // The agreed rate starts the history (the trade's default when none was agreed), so a later change of the
-        // trade's default never moves this worker's past days.
-        RateHistory.Add(db, worker, 0, null, fields.DailyRate ?? trade.DefaultDailyRate, new DateOnly(2000, 1, 1), "Agreed at registration", caller.UserId, now);
+        if (needsApproval)
+        {
+            // No rate of their own until the Executive decides: the proposal stays on ProposedDailyRate and the case.
+            worker.DailyRate = null;
+        }
+        else
+        {
+            // The agreed rate starts the history, so a later change of the trade's default never moves past days.
+            RateHistory.Add(db, worker, 0, null, rate, new DateOnly(2000, 1, 1), "Agreed at registration", caller.UserId, now);
+        }
 
         if (request.ProjectId is { } joining)
         {
@@ -150,13 +176,29 @@ internal static class CreateWorker
             CreatedAt = now,
         }));
 
-        try
+        // The worker and its price case commit together.
+        await using (var transaction = await db.Database.BeginTransactionAsync(cancellationToken))
         {
-            await db.SaveChangesAsync(cancellationToken);
-        }
-        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, WorkerConfiguration.NationalIdIndex))
-        {
-            return WorkforceProblems.NationalIdUsed();
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, WorkerConfiguration.NationalIdIndex))
+            {
+                return WorkforceProblems.NationalIdUsed();
+            }
+
+            if (needsApproval)
+            {
+                worker.PriceExceptionId = await prices.OpenExceptionAsync(
+                    new PriceExceptionDraft(
+                        PriceExceptionSources.WorkerRate, worker.Id, request.ProjectId, null, trade.PriceItemId!.Value, verdict!, MeasurementUnits.Day, 1m, rate,
+                        justification, $"{worker.NameAr} · {trade.NameAr}", clock.Today, caller.UserId),
+                    SharedTransaction.Of(db), cancellationToken);
+                await db.SaveChangesAsync(cancellationToken);
+            }
+
+            await transaction.CommitAsync(cancellationToken);
         }
 
         log.WorkerCreated(caller.UserId, worker.Id);

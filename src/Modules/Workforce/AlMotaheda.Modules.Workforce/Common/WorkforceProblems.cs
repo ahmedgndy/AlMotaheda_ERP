@@ -36,6 +36,12 @@ internal static class WorkforceProblems
     public const string LineNotApproved = "line_not_approved";
     public const string CorrectionUnchanged = "correction_unchanged";
 
+    public const string WagePending = "worker_wage_pending";
+
+    public static ProblemHttpResult WageDecidedInPriceControl() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, WagePending,
+            "This worker's wage is decided by the Executive in Price Control: the worker becomes active only through that decision.");
+
     public static ProblemHttpResult LooksLikeDuplicate(IEnumerable<string> names) =>
         ApiProblem.Create(StatusCodes.Status409Conflict, PossibleDuplicate,
             $"A worker with this phone number or name is already registered ({string.Join(", ", names)}). Use that worker, or confirm this is another person.");

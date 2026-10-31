@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialWorkforce", "PayrollSettlements", "WorkerRatesAndCorrections"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialWorkforce", "PayrollSettlements", "WorkerRatesAndCorrections", "WorkerWageApproval"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -87,6 +87,8 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_WorkerPayment_Void] CHECK (([VoidedAt] IS NULL AND [VoidedBy] IS NULL AND [VoidReason] IS NULL) OR ([VoidedAt] IS NOT NULL AND [VoidedBy] IS NOT NULL AND [VoidReason] IS NOT NULL))")]
     [InlineData("CONSTRAINT [CK_WorkerAssignment_Ending] CHECK (([EndDate] IS NULL AND [EndedAt] IS NULL AND [EndedBy] IS NULL) OR ([EndDate] IS NOT NULL AND [EndedAt] IS NOT NULL AND [EndedBy] IS NOT NULL))")]
     [InlineData("CONSTRAINT [CK_Worker_DailyRate] CHECK ([DailyRate] IS NULL OR [DailyRate] > 0)")]
+    [InlineData("CONSTRAINT [CK_Worker_ProposedDailyRate] CHECK ([ProposedDailyRate] IS NULL OR [ProposedDailyRate] > 0)")]
+    [InlineData("CONSTRAINT [CK_Worker_Status] CHECK ([Status] IN ('Active', 'Inactive', 'PendingApproval', 'Rejected'))")]
     [InlineData("CONSTRAINT [CK_Worker_NationalId] CHECK ([NationalId] IS NULL OR (LEN([NationalId]) = 14 AND [NationalId] NOT LIKE '%[^0-9]%'))")]
     [InlineData("CONSTRAINT [CK_DailySheet_Submitted] CHECK ([Status] = 'Draft' OR [SubmittedAt] IS NOT NULL)")]
     public void Checks_on_nullable_columns_test_null_explicitly(string expected)

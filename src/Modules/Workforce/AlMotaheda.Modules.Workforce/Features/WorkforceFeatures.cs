@@ -30,6 +30,7 @@ internal static class WorkforceFeatures
         ListWorkers.Map(api);
         GetWorker.Map(api);
         CreateWorker.Map(api);
+        WorkerWages.Map(api);
         UpdateWorker.Map(api);
         WorkerRateEndpoints.Map(api);
 

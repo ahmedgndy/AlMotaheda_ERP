@@ -74,7 +74,10 @@ public static class PriceExceptionSources
     /// <summary>A request to hire a machine for a project, at a quoted rate above its reference price (Fleet).</summary>
     public const string EquipmentRequest = "EquipmentRequest";
 
-    public static IReadOnlyList<string> All { get; } = [ProjectExpense, SupplierInvoiceLine, VehicleExpense, OfficeExpense, EquipmentCost, EquipmentRequest];
+    /// <summary>A new worker's agreed daily wage outside its trade's labor price range (Workforce).</summary>
+    public const string WorkerRate = "WorkerRate";
+
+    public static IReadOnlyList<string> All { get; } = [ProjectExpense, SupplierInvoiceLine, VehicleExpense, OfficeExpense, EquipmentCost, EquipmentRequest, WorkerRate];
 }
 
 public sealed record PriceItemRef(int Id, string NameAr, string NameEn, string Unit, string CategoryCode, bool IsActive);

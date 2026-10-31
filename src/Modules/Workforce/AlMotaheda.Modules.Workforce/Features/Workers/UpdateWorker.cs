@@ -91,6 +91,15 @@ internal static class UpdateWorker
             return WorkforceProblems.NationalIdUsed();
         }
 
+        // A wage waiting for the Executive (or refused) is decided in Price Control only: the form can't activate the
+        // worker, give them a rate, nor put anyone into those states.
+        var decidedElsewhere = worker.Status is WorkerStatus.PendingApproval or WorkerStatus.Rejected;
+        if ((status != worker.Status && (decidedElsewhere || status is WorkerStatus.PendingApproval or WorkerStatus.Rejected))
+            || (decidedElsewhere && fields.DailyRate != worker.DailyRate))
+        {
+            return WorkforceProblems.WageDecidedInPriceControl();
+        }
+
         // A changed rate is a new agreement from today: it goes into the history, and earlier days keep theirs.
         var now = clock.UtcNow;
         if (fields.DailyRate != worker.DailyRate)

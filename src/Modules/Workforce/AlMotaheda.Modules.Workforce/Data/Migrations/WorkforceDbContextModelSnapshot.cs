@@ -746,6 +746,9 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int?>("PriceItemId")
+                        .HasColumnType("int");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -994,6 +997,13 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(20)");
 
+                    b.Property<int?>("PriceExceptionId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("ProposedDailyRate")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -1035,7 +1045,9 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
 
                             t.HasCheckConstraint("CK_Worker_NationalId", "[NationalId] IS NULL OR (LEN([NationalId]) = 14 AND [NationalId] NOT LIKE '%[^0-9]%')");
 
-                            t.HasCheckConstraint("CK_Worker_Status", "[Status] IN ('Active', 'Inactive')");
+                            t.HasCheckConstraint("CK_Worker_ProposedDailyRate", "[ProposedDailyRate] IS NULL OR [ProposedDailyRate] > 0");
+
+                            t.HasCheckConstraint("CK_Worker_Status", "[Status] IN ('Active', 'Inactive', 'PendingApproval', 'Rejected')");
                         });
                 });
 

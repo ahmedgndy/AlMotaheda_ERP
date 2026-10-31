@@ -50,6 +50,7 @@ internal sealed class WorkerConfiguration : IEntityTypeConfiguration<Worker>
 
             // Every nullable column is tested with IS NULL first: a CHECK passes when its result is unknown.
             table.HasCheckConstraint("CK_Worker_DailyRate", "[DailyRate] IS NULL OR [DailyRate] > 0");
+            table.HasCheckConstraint("CK_Worker_ProposedDailyRate", "[ProposedDailyRate] IS NULL OR [ProposedDailyRate] > 0");
             table.HasCheckConstraint(
                 "CK_Worker_NationalId",
                 "[NationalId] IS NULL OR (LEN([NationalId]) = 14 AND [NationalId] NOT LIKE '%[^0-9]%')");

@@ -112,6 +112,8 @@ internal sealed class WorkerRow
     public string TradeNameEn { get; init; } = "";
     public decimal TradeDefaultRate { get; init; }
     public decimal? DailyRate { get; init; }
+    public decimal? ProposedDailyRate { get; init; }
+    public int? PriceExceptionId { get; init; }
     public WorkerStatus Status { get; init; }
     public string? Notes { get; init; }
     public DateTime CreatedAt { get; init; }
@@ -126,7 +128,10 @@ internal sealed class WorkerRow
 /// without workers See money.
 /// </summary>
 /// <param name="DailyRate">The worker's own rate; <c>null</c> when they use the trade's default.</param>
-/// <param name="EffectiveDailyRate">The rate a normal day in their own trade gets, before any project rate.</param>
+/// <param name="EffectiveDailyRate">The rate a normal day in their own trade gets, before any project rate; <c>null</c>
+/// while the worker waits for the wage decision or was refused (no day is recorded for them).</param>
+/// <param name="ProposedDailyRate">The wage proposed at registration, as entered.</param>
+/// <param name="PriceExceptionId">The price case of an out-of-range wage, for the Executive's link.</param>
 internal sealed record WorkerView(
     int Id,
     string NameAr,
@@ -144,7 +149,9 @@ internal sealed record WorkerView(
     int CreatedBy,
     DateTime? UpdatedAt,
     int? UpdatedBy,
-    string RowVersion)
+    string RowVersion,
+    decimal? ProposedDailyRate = null,
+    int? PriceExceptionId = null)
 {
     public static WorkerView From(WorkerRow row, bool fullNationalId, bool seesMoney) => new(
         row.Id,
@@ -156,14 +163,16 @@ internal sealed record WorkerView(
         row.TradeNameAr,
         row.TradeNameEn,
         seesMoney ? row.DailyRate : null,
-        seesMoney ? row.DailyRate ?? row.TradeDefaultRate : null,
+        seesMoney && row.Status is WorkerStatus.Active or WorkerStatus.Inactive ? row.DailyRate ?? row.TradeDefaultRate : null,
         row.Status.ToString(),
         row.Notes,
         row.CreatedAt,
         row.CreatedBy,
         row.UpdatedAt,
         row.UpdatedBy,
-        RowVersions.Format(row.RowVersion));
+        RowVersions.Format(row.RowVersion),
+        seesMoney ? row.ProposedDailyRate : null,
+        row.PriceExceptionId);
 }
 
 /// <summary>The filters of <c>GET /api/workers</c>, after validation.</summary>
@@ -224,6 +233,8 @@ internal static class WorkerQueries
             TradeNameEn = worker.Trade.NameEn,
             TradeDefaultRate = worker.Trade.DefaultDailyRate,
             DailyRate = worker.DailyRate,
+            ProposedDailyRate = worker.ProposedDailyRate,
+            PriceExceptionId = worker.PriceExceptionId,
             Status = worker.Status,
             Notes = worker.Notes,
             CreatedAt = worker.CreatedAt,

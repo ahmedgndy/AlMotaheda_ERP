@@ -15,10 +15,13 @@ internal interface ITradeFieldsRequest
     string? NameEn { get; }
     decimal? DefaultDailyRate { get; }
     string? DefaultWorkType { get; }
+
+    /// <summary>The trade's day rate in the central price list (optional; priced per <c>Day</c>).</summary>
+    int? PriceItemId { get; }
 }
 
 /// <summary>A trade form after validation.</summary>
-internal sealed record TradeFields(string Code, string NameAr, string NameEn, decimal DefaultDailyRate, string DefaultWorkType)
+internal sealed record TradeFields(string Code, string NameAr, string NameEn, decimal DefaultDailyRate, string DefaultWorkType, int? PriceItemId = null)
 {
     public void ApplyTo(Trade trade)
     {
@@ -27,6 +30,7 @@ internal sealed record TradeFields(string Code, string NameAr, string NameEn, de
         trade.NameEn = NameEn;
         trade.DefaultDailyRate = DefaultDailyRate;
         trade.DefaultWorkType = DefaultWorkType;
+        trade.PriceItemId = PriceItemId;
     }
 }
 
@@ -63,7 +67,12 @@ internal static partial class TradeForm
             errors.Add("defaultWorkType", $"defaultWorkType must be one of: {string.Join(", ", WorkTypes.All)}.");
         }
 
-        return errors.HasErrors ? null : new TradeFields(code!, nameAr!, nameEn!, rate!.Value, workType!);
+        if (request.PriceItemId is < 1)
+        {
+            errors.Add("priceItemId", "priceItemId is not valid.");
+        }
+
+        return errors.HasErrors ? null : new TradeFields(code!, nameAr!, nameEn!, rate!.Value, workType!, request.PriceItemId);
     }
 
     [GeneratedRegex("^[a-z0-9_-]{2,30}$")]
@@ -79,7 +88,8 @@ internal sealed record TradeView(
     decimal? DefaultDailyRate,
     string DefaultWorkType,
     bool IsActive,
-    string RowVersion)
+    string RowVersion,
+    int? PriceItemId = null)
 {
     public static TradeView From(Trade trade, bool seesMoney) => new(
         trade.Id,
@@ -89,7 +99,8 @@ internal sealed record TradeView(
         seesMoney ? trade.DefaultDailyRate : null,
         trade.DefaultWorkType,
         trade.IsActive,
-        RowVersions.Format(trade.RowVersion));
+        RowVersions.Format(trade.RowVersion),
+        trade.PriceItemId);
 }
 
 /// <summary>The trade queries, as <see cref="IQueryable{T}"/> so tests can prove they translate to SQL.</summary>

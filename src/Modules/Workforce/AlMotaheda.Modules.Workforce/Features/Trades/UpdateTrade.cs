@@ -1,8 +1,10 @@
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
-using AlMotaheda.Modules.Workforce.Data;
 using AlMotaheda.Modules.Workforce.Data.Configurations;
+using AlMotaheda.Modules.Workforce.Data;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -22,7 +24,8 @@ internal static class UpdateTrade
         decimal? DefaultDailyRate,
         string? DefaultWorkType,
         bool? IsActive,
-        string? RowVersion) : ITradeFieldsRequest;
+        string? RowVersion,
+        int? PriceItemId = null) : ITradeFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPut("/trades/{tradeId:int}", HandleAsync)
@@ -35,6 +38,7 @@ internal static class UpdateTrade
         Request request,
         HttpContext httpContext,
         WorkforceDbContext db,
+        IPriceControl prices,
         WorkforceLog log,
         CancellationToken cancellationToken)
     {
@@ -45,6 +49,10 @@ internal static class UpdateTrade
 
         var errors = new ValidationErrors();
         var fields = TradeForm.Validate(request, errors);
+        if (fields?.PriceItemId is { } priceItemId)
+        {
+            await WorkerWages.CheckTradeLinkAsync(prices, priceItemId, errors, cancellationToken);
+        }
         if (request.IsActive is null)
         {
             errors.Add("isActive", "isActive is required.");

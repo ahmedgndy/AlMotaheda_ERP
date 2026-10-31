@@ -1,8 +1,10 @@
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
-using AlMotaheda.Modules.Workforce.Data;
 using AlMotaheda.Modules.Workforce.Data.Configurations;
+using AlMotaheda.Modules.Workforce.Data;
+using AlMotaheda.Modules.Workforce.Features.Workers;
 using AlMotaheda.Modules.Workforce.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -15,7 +17,7 @@ namespace AlMotaheda.Modules.Workforce.Features.Trades;
 /// <summary><c>POST /api/trades</c>: add a trade to the company list.</summary>
 internal static class CreateTrade
 {
-    internal sealed record Request(string? Code, string? NameAr, string? NameEn, decimal? DefaultDailyRate, string? DefaultWorkType)
+    internal sealed record Request(string? Code, string? NameAr, string? NameEn, decimal? DefaultDailyRate, string? DefaultWorkType, int? PriceItemId = null)
         : ITradeFieldsRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
@@ -28,6 +30,7 @@ internal static class CreateTrade
         Request request,
         HttpContext httpContext,
         WorkforceDbContext db,
+        IPriceControl prices,
         WorkforceLog log,
         CancellationToken cancellationToken)
     {
@@ -38,6 +41,10 @@ internal static class CreateTrade
 
         var errors = new ValidationErrors();
         var fields = TradeForm.Validate(request, errors);
+        if (fields?.PriceItemId is { } priceItemId)
+        {
+            await WorkerWages.CheckTradeLinkAsync(prices, priceItemId, errors, cancellationToken);
+        }
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);
