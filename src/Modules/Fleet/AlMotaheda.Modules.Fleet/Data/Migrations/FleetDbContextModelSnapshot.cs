@@ -861,6 +861,14 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                     b.Property<TimeOnly?>("ExpectedEndTime")
                         .HasColumnType("time");
 
+                    b.Property<string>("Funding")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Credit");
+
                     b.Property<Guid>("IdempotencyKey")
                         .HasColumnType("uniqueidentifier");
 

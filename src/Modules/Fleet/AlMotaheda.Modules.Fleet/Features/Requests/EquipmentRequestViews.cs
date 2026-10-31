@@ -74,7 +74,9 @@ internal sealed record EquipmentRequestView(
     bool CanResubmit,
     bool CanCancel,
     bool CanStart,
-    string RowVersion);
+    string RowVersion,
+    string Funding = nameof(RequestFunding.Credit),
+    decimal? EstimatedTotal = null);
 
 internal static class EquipmentRequestViews
 {
@@ -169,12 +171,16 @@ internal static class EquipmentRequestViews
                 request.DecisionNote,
                 request.ResultAssignmentId is { } assignmentId ? new RequestResult(request.ResultEquipmentId!.Value, assignmentId, request.ResultAgreementId) : null,
                 request.StartedAt,
-                CanDecide: approver && !mine && request.Status == EquipmentRequestStatus.Submitted,
+                // Only the Executive Manager decides (the server re-checks it against the database on the decision).
+                CanDecide: approver && caller.IsExecutive && !mine && request.Status == EquipmentRequestStatus.Submitted,
                 CanResubmit: mine && request.Status == EquipmentRequestStatus.Returned,
                 CanCancel: mine && request.Status is EquipmentRequestStatus.Submitted or EquipmentRequestStatus.Returned or EquipmentRequestStatus.Approved,
                 CanStart: request.Status == EquipmentRequestStatus.Approved && request.StartDate <= today
                           && (mine || caller.Can(PermissionAction.Edit) || caller.Can(PermissionAction.Approve)),
-                RowVersions.Format(request.RowVersion));
+                RowVersions.Format(request.RowVersion),
+                request.Funding.ToString(),
+                // Rental total + fuel estimate: what the Executive weighs. An estimate, never a cost or a payment.
+                money && request.EstimatedAmount is { } rental ? rental + (request.EstimatedFuelCost ?? 0) : null);
         }).ToList();
     }
 

@@ -76,6 +76,7 @@ internal sealed class EquipmentRequestConfiguration : IEntityTypeConfiguration<E
         builder.Property(request => request.EstimatedAmount).HasPrecision(18, 2);
         builder.Property(request => request.ReferenceMaxPrice).HasPrecision(18, 2);
         builder.Property(request => request.EstimatedFuelCost).HasPrecision(18, 2);
+        builder.Property(request => request.Funding).HasConversion<string>().HasMaxLength(20).IsUnicode(false).HasDefaultValue(RequestFunding.Credit).HasSentinel(RequestFunding.Credit);
         builder.Property(request => request.PriceCheck).HasMaxLength(30).IsUnicode(false);
         builder.Property(request => request.PriceJustification).HasMaxLength(NoteMaxLength).IsUnicode();
         builder.Property(request => request.Notes).HasMaxLength(NotesMaxLength).IsUnicode();

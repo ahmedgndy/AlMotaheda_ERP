@@ -23,19 +23,19 @@ public sealed class PermissionCatalogTests
     }
 
     [Fact]
-    public void Eight_roles_are_seeded_with_234_role_permissions()
+    public void Eight_roles_are_seeded_with_237_role_permissions()
     {
         var roles = PermissionCatalog.SeedRoles().ToList();
         var links = PermissionCatalog.SeedRolePermissions().ToList();
 
         Assert.Equal(["executive", "manager", "engineer", "office_admin", "accountant", "staff", "hr", "purchasing"], roles.Select(role => role.Code));
-        Assert.Equal(236, links.Count);
-        Assert.Equal(236, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
+        Assert.Equal(237, links.Count);
+        Assert.Equal(237, links.Select(link => (link.RoleId, link.PermissionId)).Distinct().Count());
 
         var countsByRole = links.GroupBy(link => link.RoleId).ToDictionary(group => group.Key, group => group.Count());
         Assert.Equal(92, countsByRole[PermissionCatalog.RoleId("executive")]);
         Assert.Equal(42, countsByRole[PermissionCatalog.RoleId("manager")]);
-        Assert.Equal(21, countsByRole[PermissionCatalog.RoleId("engineer")]);
+        Assert.Equal(22, countsByRole[PermissionCatalog.RoleId("engineer")]);
         Assert.Equal(8, countsByRole[PermissionCatalog.RoleId("office_admin")]);
         Assert.Equal(56, countsByRole[PermissionCatalog.RoleId("accountant")]);
         Assert.Equal(9, countsByRole[PermissionCatalog.RoleId("staff")]);

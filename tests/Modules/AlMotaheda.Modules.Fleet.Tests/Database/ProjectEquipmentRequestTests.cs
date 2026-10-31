@@ -10,7 +10,7 @@ namespace AlMotaheda.Modules.Fleet.Tests.Database;
 
 /// <summary>
 /// Equipment requests on SQL Server (16-project-equipment.md §8): the site engineer asks for a company machine, a new
-/// company machine or a rental on a work item; the manager approves, returns or rejects; only an approval creates the
+/// company machine or a rental on a work item; the Executive Manager approves, returns or rejects; only an approval creates the
 /// stay (and the agreement), so a pending or rejected request never shows as equipment on site nor as cost. Dates are
 /// relative to today because a request may not start more than 30 days back.
 /// </summary>
@@ -53,11 +53,13 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         Assert.Empty((await Ok(await api.SendAsync(HttpMethod.Get, "/api/equipment-requests", cast.OtherManager))).GetProperty("items").EnumerateArray());
         Assert.Equal(HttpStatusCode.NotFound, (await api.SendAsync(HttpMethod.Get, $"{Requests(cast.ProjectA)}/{request.Id()}", cast.OtherManager)).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await DecideAsync(api, cast.Engineer, cast.ProjectA, request, "approve")).StatusCode);
+        // The manager may see the queue but only the Executive Manager decides (owner, 2026-10-30).
+        Assert.Equal(HttpStatusCode.Forbidden, (await DecideAsync(api, cast.Manager, cast.ProjectA, request, "approve")).StatusCode);
         // A manipulated id under another project finds nothing.
-        Assert.Equal(HttpStatusCode.NotFound, (await DecideAsync(api, cast.OtherManager, cast.ProjectB, request, "approve")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await DecideAsync(api, cast.Executive, cast.ProjectB, request, "approve")).StatusCode);
 
         // Approved: started at once (its day has come), on the requested work item, with the fuel estimate.
-        var approved = await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, request, "approve", "Go ahead"));
+        var approved = await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, request, "approve", "Go ahead"));
         Assert.Equal("Started", approved.GetProperty("status").GetString());
         var stay = (await api.ProjectEquipmentAsync(cast.Accountant, cast.ProjectA)).Single();
         Assert.Equal((excavator.Id(), concrete, Day(-1)), (stay.GetProperty("equipmentId").GetInt32(), stay.GetProperty("projectItem").Id(), stay.GetProperty("startDate").GetString()));
@@ -76,7 +78,7 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         Assert.Equal(JsonValueKind.Null, (await api.ProjectEquipmentAsync(cast.Manager, cast.ProjectA)).Single().GetProperty("fuel").GetProperty("estimated").ValueKind);
 
         // A started request is closed for good.
-        var late = await DecideAsync(api, cast.Manager, cast.ProjectA, approved, "reject", "Too late");
+        var late = await DecideAsync(api, cast.Executive, cast.ProjectA, approved, "reject", "Too late");
         Assert.Equal(HttpStatusCode.Conflict, late.StatusCode);
     }
 
@@ -89,15 +91,15 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         var excavator = await api.RegisterAsync(cast.Executive, FleetApi.EquipmentBody("EX-802"));
 
         var first = await CreatedAsync(api, cast.Engineer, Requests(cast.ProjectA), CompanyBody(excavator.Id(), concrete, Day(-2)));
-        Assert.Equal(["note"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await DecideAsync(api, cast.Manager, cast.ProjectA, first, "reject")));
-        var rejected = await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, first, "reject", "Use the small one"));
+        Assert.Equal(["note"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await DecideAsync(api, cast.Executive, cast.ProjectA, first, "reject")));
+        var rejected = await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, first, "reject", "Use the small one"));
         Assert.Equal(("Rejected", "Use the small one"), (rejected.GetProperty("status").GetString(), rejected.GetProperty("decisionNote").GetString()));
         Assert.Equal(0, await api.FleetQueryAsync(db => db.EquipmentAssignments.CountAsync()));
         Assert.Empty(await api.ProjectEquipmentAsync(cast.Manager, cast.ProjectA));
 
         // A new request; returned for correction; only its requester corrects it; then approved.
         var second = await CreatedAsync(api, cast.Engineer, Requests(cast.ProjectA), CompanyBody(excavator.Id(), concrete, Day(-2)));
-        var returned = await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, second, "return", "Name the operator"));
+        var returned = await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, second, "return", "Name the operator"));
         Assert.Equal("Returned", returned.GetProperty("status").GetString());
         Assert.Equal(0, await api.FleetQueryAsync(db => db.EquipmentAssignments.CountAsync()));
         var corrected = Body(CompanyBody(excavator.Id(), concrete, Day(-2)), ("operatorName", "Hany Wagdy"), ("rowVersion", returned.GetProperty("rowVersion").GetString()));
@@ -105,8 +107,8 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         var resent = await Ok(await api.SendAsync(HttpMethod.Put, $"{Requests(cast.ProjectA)}/{second.Id()}", cast.Engineer, corrected));
         Assert.Equal(("Submitted", 2, "Hany Wagdy"), (resent.GetProperty("status").GetString(), resent.GetProperty("round").GetInt32(), resent.GetProperty("operatorName").GetString()));
         // A stale row version is refused.
-        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(api, cast.Manager, cast.ProjectA, returned, "approve")).StatusCode);
-        await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, resent, "approve"));
+        Assert.Equal(HttpStatusCode.Conflict, (await DecideAsync(api, cast.Executive, cast.ProjectA, returned, "approve")).StatusCode);
+        await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, resent, "approve"));
         Assert.Equal("Hany Wagdy", (await api.ProjectEquipmentAsync(cast.Manager, cast.ProjectA)).Single().GetProperty("operatorName").GetString());
 
         // A request can be withdrawn by its requester only while not started.
@@ -128,8 +130,8 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         var body = NewCompanyBody(concrete, Day(5));
         var request = await CreatedAsync(api, cast.Engineer, Requests(cast.ProjectA), body);
         // The new machine needs its asset number from the approver.
-        Assert.Equal(["assetNo"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await DecideAsync(api, cast.Manager, cast.ProjectA, request, "approve")));
-        var approved = await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, request, "approve", assetNo: "cm-950"));
+        Assert.Equal(["assetNo"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await DecideAsync(api, cast.Executive, cast.ProjectA, request, "approve")));
+        var approved = await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, request, "approve", assetNo: "cm-950"));
         Assert.Equal("Approved", approved.GetProperty("status").GetString());
         Assert.Equal(0, await api.FleetQueryAsync(db => db.Equipment.CountAsync()));
 
@@ -178,13 +180,13 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         var above = await CreatedAsync(api, cast.Engineer, Requests(cast.ProjectA),
             Body(RentalBody(lessor, concrete, perHour, 700m), ("priceJustification", "Only crane free this week")));
         Assert.Equal(("AboveRange", 600m, 5_600m), (above.GetProperty("priceCheck").GetString(), above.Money("referenceMaxPrice"), above.Money("estimatedAmount")));
-        var waiting = await DecideAsync(api, cast.Manager, cast.ProjectA, above, "approve", assetNo: "CR-301");
+        var waiting = await DecideAsync(api, cast.Executive, cast.ProjectA, above, "approve", assetNo: "CR-301");
         Assert.Equal((HttpStatusCode.Conflict, "price_exception_pending"), (waiting.StatusCode, await CodeOf(waiting)));
         Assert.Equal(0, await api.FleetQueryAsync(db => db.EquipmentRentalAgreements.CountAsync()));
 
         await EnsureStatus(await DecideCaseAsync(api, cast.Executive, above.GetProperty("priceExceptionId").GetInt32(), "Accepted for this week"), HttpStatusCode.OK);
         var current = await Ok(await api.SendAsync(HttpMethod.Get, $"{Requests(cast.ProjectA)}/{above.Id()}", cast.Manager));
-        var approved = await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, current, "approve", assetNo: "CR-301"));
+        var approved = await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, current, "approve", assetNo: "CR-301"));
         Assert.Equal("Started", approved.GetProperty("status").GetString());
 
         // One rented machine, one agreement per hour at the requested rate (approval never changes it), with times.
@@ -218,7 +220,7 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         Assert.Equal("NoReference", noReference.GetProperty("priceCheck").GetString());
 
         // Pending and rejected requests are never cost: the project's equipment group and the item stay at zero.
-        await Ok(await DecideAsync(api, cast.Manager, cast.ProjectA, noReference, "reject", "Too expensive"));
+        await Ok(await DecideAsync(api, cast.Executive, cast.ProjectA, noReference, "reject", "Too expensive"));
         var group = (await Ok(await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectA}/overview", cast.Executive)))
             .GetProperty("groups").EnumerateArray().Single(row => row.GetProperty("costGroup").GetString() == "Equipment");
         Assert.Equal((0m, 0m), (group.Money("recognized"), group.Money("committed")));

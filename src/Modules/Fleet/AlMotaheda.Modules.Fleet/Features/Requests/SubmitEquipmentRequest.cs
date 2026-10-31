@@ -81,6 +81,12 @@ internal static class SubmitEquipmentRequest
         }
 
         var fields = EquipmentRequestFields.Validate(form, clock.Today, errors);
+        // Paid from custody: only by someone who may hold a custody on the project (an active member).
+        if (fields is { Funding: RequestFunding.Custody } && !await RentalCustodyHold.CanHoldAsync(httpContext, projectId, caller.UserId, cancellationToken))
+        {
+            errors.Add("funding", "You hold no custody on this project. Choose payment on the lessor's account.");
+        }
+
         if (errors.HasErrors)
         {
             return FleetProblems.Validation(errors);
@@ -128,7 +134,7 @@ internal static class SubmitEquipmentRequest
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.EquipmentRequests.Add(request);
-        NotifyReviewers(db, await projects.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, request, resubmitted: false);
+        NotifyReviewers(db, await ExecutivesAsync(users, cancellationToken), caller.UserId, request, resubmitted: false);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -185,6 +191,12 @@ internal static class SubmitEquipmentRequest
         var errors = new ValidationErrors();
         var rowVersion = RowVersions.Parse(form.RowVersion, errors);
         var fields = EquipmentRequestFields.Validate(form, clock.Today, errors);
+        // Paid from custody: only by someone who may hold a custody on the project (an active member).
+        if (fields is { Funding: RequestFunding.Custody } && !await RentalCustodyHold.CanHoldAsync(httpContext, projectId, caller.UserId, cancellationToken))
+        {
+            errors.Add("funding", "You hold no custody on this project. Choose payment on the lessor's account.");
+        }
+
         if (errors.HasErrors)
         {
             return FleetProblems.Validation(errors);
@@ -243,7 +255,7 @@ internal static class SubmitEquipmentRequest
         fields.ApplyTo(request);
         EquipmentRequestPriceControl.Apply(request, check);
         request.Resubmit(now);
-        NotifyReviewers(db, await projects.ManagerIdsAsync(projectId, cancellationToken), caller.UserId, request, resubmitted: true);
+        NotifyReviewers(db, await ExecutivesAsync(users, cancellationToken), caller.UserId, request, resubmitted: true);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -322,6 +334,12 @@ internal static class SubmitEquipmentRequest
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.Entry(request).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
         await priceControl.WithdrawExceptionsAsync(PriceExceptionSources.EquipmentRequest, request.Id, caller.UserId, SharedTransaction.Of(db), cancellationToken);
+        // An approved rental from custody held its total: cancelling gives it back, once.
+        if (request.Status == EquipmentRequestStatus.Approved && RentalCustodyHold.Applies(request))
+        {
+            await RentalCustodyHold.ReleaseAsync(httpContext, db, request, cancellationToken);
+        }
+
         request.Cancel(clock.UtcNow, note);
         try
         {
@@ -479,10 +497,14 @@ internal static class SubmitEquipmentRequest
             : TypedResults.Ok((await EquipmentRequestViews.BuildAsync(db, [first], caller, projects, projectItems, users, suppliers, priceControl, clock.Today, cancellationToken))[0]);
     }
 
-    private static void NotifyReviewers(FleetDbContext db, IReadOnlyList<int> managers, int actorId, EquipmentRequest request, bool resubmitted) =>
+    /// <summary>Who decides an equipment request: the active Executives (owner, 2026-10-30).</summary>
+    private static async Task<IReadOnlyList<int>> ExecutivesAsync(IUserDirectory users, CancellationToken cancellationToken) =>
+        (await users.ListActiveAsync([AccessRoles.Executive], cancellationToken)).Select(user => user.Id).ToList();
+
+    private static void NotifyReviewers(FleetDbContext db, IReadOnlyList<int> executives, int actorId, EquipmentRequest request, bool resubmitted) =>
         db.Notify(
-            managers, actorId, NoticeTypes.EquipmentRequestSubmitted, request, request.ProjectId,
-            resubmitted ? "أعاد {actor} إرسال طلب معدة بعد التصحيح — في انتظار القرار." : "طلب {actor} معدة للمشروع — في انتظار القرار.",
+            executives, actorId, NoticeTypes.EquipmentRequestSubmitted, request, request.ProjectId,
+            resubmitted ? "أعاد {actor} إرسال طلب معدة بعد التصحيح — في انتظار القرار." : "طلب {actor} معدة للمشروع — في انتظار اعتماد المدير التنفيذي.",
             resubmitted ? "{actor} corrected and resent an equipment request — waiting for a decision." : "{actor} asked for a machine on the project — waiting for a decision.");
 
     /// <summary>What the request is for, for the Executive's price case.</summary>

@@ -16,6 +16,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AlMotaheda.Modules.Fleet.Features.Requests;
 
@@ -87,6 +88,11 @@ internal static class DecideEquipmentRequest
             return ApiProblem.ForbiddenResult();
         }
 
+        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
+        {
+            return OnlyTheExecutive();
+        }
+
         var errors = new ValidationErrors();
         var rowVersion = RowVersions.Parse(body.RowVersion, errors);
         var note = Input.OptionalText(body.Note, EquipmentRequestConfiguration.NoteMaxLength, errors, "note", "The note");
@@ -134,6 +140,21 @@ internal static class DecideEquipmentRequest
         catch (DbUpdateConcurrencyException)
         {
             return ApiProblem.ConcurrencyConflictResult();
+        }
+
+        // A rental paid from the requester's custody: its total is held there now, with the approval, once.
+        if (RentalCustodyHold.Applies(request))
+        {
+            try
+            {
+                await RentalCustodyHold.HoldAsync(httpContext, db, request, clock.Today, caller.UserId, cancellationToken);
+            }
+            catch (CustodyRefusedException refused)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                db.ChangeTracker.Clear();
+                return ApiProblem.Create(StatusCodes.Status409Conflict, refused.Code, refused.Message);
+            }
         }
 
         if (request.StartDate <= clock.Today)
@@ -266,6 +287,11 @@ internal static class DecideEquipmentRequest
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
+        }
+
+        if (!await ExecutiveDecidesAsync(httpContext, caller, cancellationToken))
+        {
+            return OnlyTheExecutive();
         }
 
         var errors = new ValidationErrors();
@@ -473,6 +499,18 @@ internal static class DecideEquipmentRequest
     /// A rental's rate as the approver sees it: refused under the Block policy, waiting while its case is pending or
     /// rejected. A rental without a reference passes (the approver sees "no reference" on the request).
     /// </summary>
+    /// <summary>
+    /// Every equipment request is decided by the Executive Manager (owner, 2026-10-30): equipment Approve is not enough.
+    /// The token's role is checked against the database (an active Executive on a live session), never the request.
+    /// </summary>
+    private static async Task<bool> ExecutiveDecidesAsync(HttpContext httpContext, FleetCaller caller, CancellationToken cancellationToken) =>
+        caller.IsExecutive
+        && httpContext.User.GetSessionId() is { } session
+        && await httpContext.RequestServices.GetRequiredService<IExecutiveCheck>().IsActiveExecutiveAsync(caller.UserId, session, cancellationToken);
+
+    private static ProblemHttpResult OnlyTheExecutive() =>
+        ApiProblem.ForbiddenResult("Only the Executive Manager approves, returns or rejects an equipment request.");
+
     private static async Task<ProblemHttpResult?> PriceGateAsync(IPriceControl priceControl, EquipmentRequest request, CancellationToken cancellationToken)
     {
         if (request.Kind != EquipmentRequestKind.Rental || request.PriceItemId is not { } priceItemId)

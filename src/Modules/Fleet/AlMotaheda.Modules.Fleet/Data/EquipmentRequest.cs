@@ -78,6 +78,12 @@ internal sealed class EquipmentRequest
     /// </summary>
     public decimal? EstimatedFuelCost { get; set; }
 
+    /// <summary>
+    /// How a rental is paid: on the lessor's account (Credit, the default: the agreement's invoices are paid through
+    /// payment requests) or from the requester's project custody (Custody: the approval holds the rental total in it).
+    /// </summary>
+    public RequestFunding Funding { get; set; } = RequestFunding.Credit;
+
     public string? Notes { get; set; }
 
     private EquipmentRequestStatus _status = EquipmentRequestStatus.Submitted;
@@ -166,6 +172,13 @@ internal sealed class EquipmentRequest
 }
 
 /// <summary>Stored by name.</summary>
+/// <summary>Stored by name.</summary>
+internal enum RequestFunding
+{
+    Credit,
+    Custody,
+}
+
 internal enum EquipmentRequestKind
 {
     CompanyEquipment,

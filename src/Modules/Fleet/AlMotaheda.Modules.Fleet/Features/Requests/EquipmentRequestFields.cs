@@ -34,7 +34,8 @@ internal sealed record EquipmentRequestForm(
     decimal? EstimatedFuelCost,
     string? Notes,
     Guid? IdempotencyKey = null,
-    string? RowVersion = null);
+    string? RowVersion = null,
+    string? Funding = null);
 
 /// <summary>The form after validation. Only the columns of its kind are set.</summary>
 internal sealed record EquipmentRequestFields(
@@ -61,7 +62,8 @@ internal sealed record EquipmentRequestFields(
     int? PriceItemId,
     string? PriceJustification,
     decimal? EstimatedFuelCost,
-    string? Notes)
+    string? Notes,
+    RequestFunding Funding = RequestFunding.Credit)
 {
     /// <summary>
     /// Checks the form on its own (no database). The start may be in the future (a machine needed next week); an
@@ -108,6 +110,11 @@ internal sealed record EquipmentRequestFields(
         var notes = Input.OptionalText(form.Notes, EquipmentRequestConfiguration.NotesMaxLength, errors, "notes", "Notes");
         var fuelEstimate = NumberInput.OptionalMoney(form.EstimatedFuelCost, errors, "estimatedFuelCost", "The fuel estimate");
         var justification = Input.OptionalText(form.PriceJustification, EquipmentRequestConfiguration.NoteMaxLength, errors, "priceJustification", "The justification");
+        var funding = RequestFunding.Credit;
+        if (Input.Clean(form.Funding) is { } fundingText && !Input.TryParseName(fundingText, out funding))
+        {
+            errors.Add("funding", "funding must be Credit or Custody.");
+        }
 
         int? equipmentId = null;
         string? nameAr = null, nameEn = null, typeName = null, serialNo = null;
@@ -192,7 +199,8 @@ internal sealed record EquipmentRequestFields(
             : new EquipmentRequestFields(
                 kind!.Value, equipmentId, nameAr, nameEn, category, typeName, serialNo, form.ProjectItemId!.Value, startDate!.Value, startTime, expectedEnd,
                 expectedEndTime, form.ResponsibleUserId, operatorName, supplierId, contractNo, basis, rate, quantity, estimatedAmount,
-                kind == EquipmentRequestKind.Rental ? form.PriceItemId : null, justification, fuelEstimate, notes);
+                kind == EquipmentRequestKind.Rental ? form.PriceItemId : null, justification, fuelEstimate, notes,
+                kind == EquipmentRequestKind.Rental ? funding : RequestFunding.Credit);
     }
 
     public void ApplyTo(EquipmentRequest request)
@@ -221,6 +229,7 @@ internal sealed record EquipmentRequestFields(
         request.PriceJustification = PriceJustification;
         request.EstimatedFuelCost = EstimatedFuelCost;
         request.Notes = Notes;
+        request.Funding = Funding;
     }
 }
 

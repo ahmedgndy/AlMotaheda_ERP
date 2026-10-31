@@ -20,7 +20,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialAccess", "AddHrRole", "AddPurchasingRole", "EngineerSubcontractRequests", "EngineerCustodyDefaults", "EngineerSeesOwnCustody", "EngineersAndManagersRequestPayments"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialAccess", "AddHrRole", "AddPurchasingRole", "EngineerSubcontractRequests", "EngineerCustodyDefaults", "EngineerEquipmentRequests", "EngineerSeesOwnCustody", "EngineersAndManagersRequestPayments"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -82,6 +82,6 @@ public sealed class DatabaseSchemaTests
 
         Assert.Equal(8, model.FindEntityType(typeof(Role))!.GetSeedData().Count());
         Assert.Equal(95, model.FindEntityType(typeof(Permission))!.GetSeedData().Count());
-        Assert.Equal(236, model.FindEntityType(typeof(RolePermission))!.GetSeedData().Count());
+        Assert.Equal(237, model.FindEntityType(typeof(RolePermission))!.GetSeedData().Count());
     }
 }
