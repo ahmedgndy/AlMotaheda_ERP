@@ -123,8 +123,8 @@ public sealed class WorkforceApiSecurityTests
     [Theory]
     [InlineData("POST", "/api/trades", "code,defaultDailyRate,defaultWorkType,nameAr,nameEn")]
     [InlineData("PUT", "/api/trades/1", "code,defaultDailyRate,defaultWorkType,isActive,nameAr,nameEn,rowVersion")]
-    [InlineData("POST", "/api/workers", "nameAr,nameEn,tradeId")]
-    [InlineData("PUT", "/api/workers/1", "nameAr,nameEn,rowVersion,status,tradeId")]
+    [InlineData("POST", "/api/workers", "dailyRate,nameAr,phone,tradeId")]
+    [InlineData("PUT", "/api/workers/1", "nameAr,rowVersion,status,tradeId")]
     [InlineData("POST", "/api/workers/1/payments", "amount,idempotencyKey,method,paymentDate")]
     [InlineData("POST", "/api/worker-payments/1/void", "reason,rowVersion")]
     [InlineData("POST", "/api/projects/1/workers", "workerId")]
@@ -410,7 +410,7 @@ public sealed class WorkforceApiSecurityTests
             _ when path.EndsWith("/rates", StringComparison.Ordinal) => new { dailyRate = 500, reason = "New agreement" },
             _ when path.EndsWith("/corrections", StringComparison.Ordinal) => new { days = 1, overtimeHours = 2, dailyRate = 500, reason = "Two hours were left out" },
             _ when path.StartsWith("/api/workers", StringComparison.Ordinal) =>
-                new { nameAr = "أحمد علي", nameEn = "Ahmed Ali", nationalId = "29304120137073", tradeId = 3, status = "Active", rowVersion = RowVersion },
+                new { nameAr = "أحمد علي", nameEn = "Ahmed Ali", nationalId = "29304120137073", phone = "01001234567", tradeId = 3, dailyRate = 450, status = "Active", rowVersion = RowVersion },
             _ when path.EndsWith("/end", StringComparison.Ordinal) => new { rowVersion = RowVersion },
             _ when path.EndsWith("/workers", StringComparison.Ordinal) => new { workerId = 9, dailyRate = 450 },
             _ when path.Contains("/lines/", StringComparison.Ordinal) => new { allocations = new[] { new { itemId = 4, portion = 1 } } },

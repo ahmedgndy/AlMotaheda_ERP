@@ -62,7 +62,7 @@ internal static class CreateWorker
         }
 
         var errors = new ValidationErrors();
-        var fields = WorkerForm.Validate(request, errors);
+        var fields = WorkerForm.Validate(request, errors, registering: true);
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);

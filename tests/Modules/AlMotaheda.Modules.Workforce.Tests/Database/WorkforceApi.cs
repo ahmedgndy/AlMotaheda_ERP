@@ -60,10 +60,14 @@ internal static class WorkforceApi
     /// <summary>A new worker of <paramref name="tradeId"/>, assigned to <paramref name="projectId"/> from 10 days ago.</summary>
     public static async Task<int> HireAsync(this ProjectsApi api, Session executive, int projectId, int tradeId, string nameEn, decimal? dailyRate = null)
     {
+        // A registration needs a phone and the agreed rate: the trade's default when the test names none.
+        dailyRate ??= (await Json(await api.SendAsync(HttpMethod.Get, "/api/trades", executive))).GetProperty("items").EnumerateArray()
+            .Single(trade => trade.Id() == tradeId).GetProperty("defaultDailyRate").GetDecimal();
         var created = await api.SendAsync(HttpMethod.Post, "/api/workers", executive, new
         {
             nameAr = $"عامل {nameEn}",
             nameEn,
+            phone = UniquePhone(),
             tradeId,
             dailyRate,
         });
@@ -190,4 +194,7 @@ internal static class WorkforceApi
         sheet.GetProperty("lines").EnumerateArray().ToDictionary(line => line.GetProperty("workerId").GetInt32());
 
     internal sealed record Cast(Session Executive, Session Manager, Session Engineer, int EngineerId, Session Accountant, int ProjectId, int ManagerId);
+
+    /// <summary>A phone no other test worker has, so the duplicate check never mistakes two test workers for one.</summary>
+    public static string UniquePhone() => "010" + Random.Shared.NextInt64(10_000_000, 99_999_999).ToString(System.Globalization.CultureInfo.InvariantCulture);
 }

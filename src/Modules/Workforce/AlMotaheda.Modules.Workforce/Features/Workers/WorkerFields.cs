@@ -44,10 +44,14 @@ internal sealed record WorkerFields(
 /// <summary>The input rules of the worker form. Every failing field is reported at once.</summary>
 internal static partial class WorkerForm
 {
-    public static WorkerFields? Validate(IWorkerFieldsRequest request, ValidationErrors errors)
+    /// <param name="registering">A new worker: the phone and the agreed daily rate are required (an engineer registers
+    /// a worker with the name, phone, trade and rate; the rest is optional). An edit keeps them optional, so an older
+    /// worker without a phone can still be corrected.</param>
+    public static WorkerFields? Validate(IWorkerFieldsRequest request, ValidationErrors errors, bool registering = false)
     {
         var nameAr = Input.RequiredText(request.NameAr, WorkerConfiguration.NameMaxLength, errors, "nameAr", "The Arabic name");
-        var nameEn = Input.RequiredText(request.NameEn, WorkerConfiguration.NameMaxLength, errors, "nameEn", "The English name");
+        // The English name is optional: the Arabic one stands in for it.
+        var nameEn = Input.OptionalText(request.NameEn, WorkerConfiguration.NameMaxLength, errors, "nameEn", "The English name") ?? nameAr;
 
         var nationalId = Input.Clean(request.NationalId);
         if (nationalId is not null && !NationalIdPattern().IsMatch(nationalId))
@@ -56,7 +60,11 @@ internal static partial class WorkerForm
         }
 
         var phone = Input.Clean(request.Phone);
-        if (phone is not null && !PhonePattern().IsMatch(phone))
+        if (phone is null && registering)
+        {
+            errors.Add("phone", "The phone number is required.");
+        }
+        else if (phone is not null && !PhonePattern().IsMatch(phone))
         {
             errors.Add("phone", $"The phone number may have digits, spaces, '+', '-' and brackets, at most {WorkerConfiguration.PhoneMaxLength} characters.");
         }
@@ -66,7 +74,9 @@ internal static partial class WorkerForm
             errors.Add("tradeId", "tradeId is required.");
         }
 
-        var rate = NumberInput.OptionalMoney(request.DailyRate, errors, "dailyRate", "The daily rate");
+        var rate = registering
+            ? NumberInput.RequiredMoney(request.DailyRate, errors, "dailyRate", "The daily rate")
+            : NumberInput.OptionalMoney(request.DailyRate, errors, "dailyRate", "The daily rate");
         var notes = Input.OptionalText(request.Notes, WorkerConfiguration.NotesMaxLength, errors, "notes", "Notes");
 
         return errors.HasErrors ? null : new WorkerFields(nameAr!, nameEn!, nationalId, phone, request.TradeId!.Value, rate, notes);

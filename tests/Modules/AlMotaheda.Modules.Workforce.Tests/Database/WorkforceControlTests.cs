@@ -44,12 +44,12 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
         Assert.Equal((ahmed, true, "567"), (candidate.Id(), candidate.GetProperty("samePhone").GetBoolean(), candidate.GetProperty("phoneEnding").GetString()));
         var twice = await api.SendAsync(HttpMethod.Post, "/api/workers", cast.Engineer, new
         {
-            nameAr = "أحمد سيد علي", nameEn = "Ahmed Sayed Ali", phone = "0020 100 123 4567", tradeId = Mason, projectId = cast.ProjectId,
+            nameAr = "أحمد سيد علي", nameEn = "Ahmed Sayed Ali", phone = "0020 100 123 4567", tradeId = Mason, dailyRate = 500m, projectId = cast.ProjectId,
         });
         Assert.Equal((HttpStatusCode.Conflict, "possible_duplicate"), (twice.StatusCode, await CodeOf(twice)));
         var sharedPhone = await api.SendAsync(HttpMethod.Post, "/api/workers", cast.Engineer, new
         {
-            nameAr = "محمود سيد", nameEn = "Mahmoud Sayed", phone = "01001234567", tradeId = Guard, projectId = cast.ProjectId, confirmNotDuplicate = true,
+            nameAr = "محمود سيد", nameEn = "Mahmoud Sayed", phone = "01001234567", tradeId = Guard, dailyRate = 400m, projectId = cast.ProjectId, confirmNotDuplicate = true,
         });
         await EnsureStatus(sharedPhone, HttpStatusCode.Created);
 
@@ -376,7 +376,7 @@ public sealed class WorkforceControlTests(SqlServerFixture database)
             new { days = 0.5m, dailyRate = 500m, reason = "Half day" })).StatusCode);
 
         // A worker registered by an outsider can't be put on a project they don't see.
-        var hidden = await api.SendAsync(HttpMethod.Post, "/api/workers", outsider, new { nameAr = "خفي", nameEn = "Hidden", tradeId = Mason, projectId = cast.ProjectId });
+        var hidden = await api.SendAsync(HttpMethod.Post, "/api/workers", outsider, new { nameAr = "خفي", nameEn = "Hidden", phone = "01009998887", tradeId = Mason, dailyRate = 500m, projectId = cast.ProjectId });
         Assert.Equal(HttpStatusCode.NotFound, hidden.StatusCode);
     }
 

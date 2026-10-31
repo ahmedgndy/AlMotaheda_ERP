@@ -227,7 +227,7 @@ public sealed class ProjectReconciliationTests(SqlServerFixture database)
     private static async Task<int> HireAsync(ProjectsApi api, Session executive, int projectId, string nameEn)
     {
         var worker = await OkAsync(api, executive, HttpMethod.Post, "/api/workers",
-            new { nameAr = $"عامل {nameEn}", nameEn, tradeId = PlumberTrade, dailyRate = 500m }, HttpStatusCode.Created);
+            new { nameAr = $"عامل {nameEn}", nameEn, phone = "010" + Random.Shared.Next(10_000_000, 99_999_999), tradeId = PlumberTrade, dailyRate = 500m }, HttpStatusCode.Created);
         await OkAsync(api, executive, HttpMethod.Post, $"/api/projects/{projectId}/workers",
             new { workerId = worker.Id(), dailyRate = (decimal?)null, startDate = Iso(Today(api).AddDays(-10)) }, HttpStatusCode.Created);
         return worker.Id();
