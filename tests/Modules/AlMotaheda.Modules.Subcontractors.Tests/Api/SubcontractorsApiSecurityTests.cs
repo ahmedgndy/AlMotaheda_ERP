@@ -35,7 +35,7 @@ public sealed class SubcontractorsApiSecurityTests
         { "POST", "/api/projects/1/subcontracts/2/items", "subcontractors:CE" },
         { "PUT", "/api/projects/1/subcontracts/2/items/3", "subcontractors:CE" },
         { "DELETE", "/api/projects/1/subcontracts/2/items/3", "subcontractors:E" },
-        { "PUT", "/api/projects/1/subcontracts/2/items/3/project-item", "subcontractors:E" },
+        { "PUT", "/api/projects/1/subcontracts/2/items/3/project-item", "subcontractors:CE" },
         { "POST", "/api/projects/1/subcontracts/2/measurements", "subcontractors:CE" },
         { "POST", "/api/projects/1/subcontract-measurements/4/approve", "subcontractors:A" },
         { "POST", "/api/projects/1/subcontract-measurements/4/reject", "subcontractors:A" },
@@ -160,6 +160,8 @@ public sealed class SubcontractorsApiSecurityTests
     [InlineData("POST", "/api/projects/1/subcontracts/2/items", "E")]
     [InlineData("PUT", "/api/projects/1/subcontracts/2/items/3", "C")]
     [InlineData("PUT", "/api/projects/1/subcontracts/2/items/3", "E")]
+    [InlineData("PUT", "/api/projects/1/subcontracts/2/items/3/project-item", "C")]
+    [InlineData("PUT", "/api/projects/1/subcontracts/2/items/3/project-item", "E")]
     [InlineData("POST", "/api/projects/1/subcontracts/2/measurements", "C")]
     [InlineData("POST", "/api/projects/1/subcontracts/2/measurements", "E")]
     public async Task Items_and_measurements_take_subcontractors_create_or_edit(string method, string path, string letter)

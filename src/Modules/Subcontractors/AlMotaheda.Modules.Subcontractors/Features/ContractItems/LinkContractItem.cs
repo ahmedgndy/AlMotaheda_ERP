@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Subcontractors.Common;
 using AlMotaheda.Modules.Subcontractors.Data;
 using AlMotaheda.Modules.Subcontractors.Features.Contracts;
+using AlMotaheda.Modules.Subcontractors.Features.Review;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -19,8 +20,9 @@ namespace AlMotaheda.Modules.Subcontractors.Features.ContractItems;
 /// </summary>
 /// <remarks>
 /// Every approved measurement of the contract item then counts on that project item. Only the link changes: no
-/// amount is copied and no row is created, so the same work is never counted twice. Allowed on a completed
-/// contract too, because it changes no money.
+/// amount is copied and no row is created, so the same work is never counted twice. With subcontractors Edit it is
+/// allowed on any contract, a completed one too, because it changes no money. With Create only, like the other line
+/// writes, the author links the lines of their own draft or returned contract, which submitting requires.
 /// </remarks>
 internal static class LinkContractItem
 {
@@ -28,9 +30,8 @@ internal static class LinkContractItem
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPut("/projects/{projectId:int}/subcontracts/{contractId:int}/items/{itemId:int}/project-item", HandleAsync)
-            .RequirePermission(SubPermissions.Module, PermissionAction.Edit)
             .WithName("LinkContractItemToProjectItem")
-            .WithSummary("Link a contract item to a project item, move it, or remove the link");
+            .WithSummary("Link a contract item to a project item, move it, or remove the link (subcontractors Edit, or Create on the author's own draft)");
 
     internal static async Task<Results<Ok<ContractItemView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
@@ -44,9 +45,10 @@ internal static class LinkContractItem
         ContractDetails details,
         CompanyClock clock,
         SubcontractorsLog log,
+        ContractGate gate,
         CancellationToken cancellationToken)
     {
-        if (SubCaller.From(httpContext.User) is not { } caller)
+        if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
         {
             return ApiProblem.ForbiddenResult();
         }
@@ -72,6 +74,12 @@ internal static class LinkContractItem
         if (project.WritesBlocked)
         {
             return SubcontractorsProblems.CompletedProject();
+        }
+
+        if (!caller.Can(PermissionAction.Edit)
+            && await gate.LinesEditableAsync(projectId, contractId, caller.UserId, callerCanEdit: false, cancellationToken) is { } gated)
+        {
+            return gated;
         }
 
         var item = await db.ContractItems.Include(candidate => candidate.Contract).SingleOrDefaultAsync(
