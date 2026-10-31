@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
@@ -46,6 +47,11 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
         Assert.Equal(0, await api.FleetQueryAsync(db => db.EquipmentAssignments.CountAsync()));
         var twice = await api.SendAsync(HttpMethod.Post, Requests(cast.ProjectA), cast.Engineer, CompanyBody(excavator.Id(), concrete, Day(0)));
         Assert.Equal((HttpStatusCode.Conflict, "equipment_requested"), (twice.StatusCode, await CodeOf(twice)));
+
+        // The project's manager is told (the Executive decides); another project's manager is not.
+        await WaitForNoticeAsync(api, cast.Manager, "EquipmentRequestSubmitted");
+        await WaitForNoticeAsync(api, cast.Executive, "EquipmentRequestSubmitted");
+        Assert.Empty(await NoticesAsync(api, cast.OtherManager, "EquipmentRequestSubmitted"));
 
         // The manager sees it in the queue; another project's manager does not; the engineer can't decide.
         var queue = await Ok(await api.SendAsync(HttpMethod.Get, "/api/equipment-requests", cast.Manager));
@@ -323,5 +329,22 @@ public sealed class ProjectEquipmentRequestTests(SqlServerFixture database)
     {
         await EnsureStatus(response, HttpStatusCode.OK);
         return await Json(response);
+    }
+
+    private static async Task<List<JsonElement>> NoticesAsync(ProjectsApi api, Session session, string type)
+    {
+        var response = await api.SendAsync(HttpMethod.Get, "/api/notifications?pageSize=50", session);
+        await EnsureStatus(response, HttpStatusCode.OK);
+        return (await Json(response)).GetProperty("items").EnumerateArray().Where(item => item.GetProperty("type").GetString() == type).ToList();
+    }
+
+    private static async Task WaitForNoticeAsync(ProjectsApi api, Session session, string type)
+    {
+        var timer = Stopwatch.StartNew();
+        while ((await NoticesAsync(api, session, type)).Count == 0)
+        {
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), $"No {type} notification within 30 s.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
     }
 }

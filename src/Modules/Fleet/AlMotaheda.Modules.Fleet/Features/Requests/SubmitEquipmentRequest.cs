@@ -134,7 +134,7 @@ internal static class SubmitEquipmentRequest
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
         db.EquipmentRequests.Add(request);
-        NotifyReviewers(db, await ExecutivesAsync(users, cancellationToken), caller.UserId, request, resubmitted: false);
+        NotifyReviewers(db, await ToldAsync(users, projects, request.ProjectId, cancellationToken), caller.UserId, request, resubmitted: false);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -255,7 +255,7 @@ internal static class SubmitEquipmentRequest
         fields.ApplyTo(request);
         EquipmentRequestPriceControl.Apply(request, check);
         request.Resubmit(now);
-        NotifyReviewers(db, await ExecutivesAsync(users, cancellationToken), caller.UserId, request, resubmitted: true);
+        NotifyReviewers(db, await ToldAsync(users, projects, request.ProjectId, cancellationToken), caller.UserId, request, resubmitted: true);
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -500,6 +500,13 @@ internal static class SubmitEquipmentRequest
     /// <summary>Who decides an equipment request: the active Executives (owner, 2026-10-30).</summary>
     private static async Task<IReadOnlyList<int>> ExecutivesAsync(IUserDirectory users, CancellationToken cancellationToken) =>
         (await users.ListActiveAsync([AccessRoles.Executive], cancellationToken)).Select(user => user.Id).ToList();
+
+    /// <summary>
+    /// Who hears of a new or resent request: the Executives, who decide, and the project's managers, who are told and
+    /// decide nothing (one decision closes it).
+    /// </summary>
+    private static async Task<IReadOnlyList<int>> ToldAsync(IUserDirectory users, IProjectDirectory projects, int projectId, CancellationToken cancellationToken) =>
+        (await ExecutivesAsync(users, cancellationToken)).Concat(await projects.ManagerIdsAsync(projectId, cancellationToken)).Distinct().ToList();
 
     private static void NotifyReviewers(FleetDbContext db, IReadOnlyList<int> executives, int actorId, EquipmentRequest request, bool resubmitted) =>
         db.Notify(
