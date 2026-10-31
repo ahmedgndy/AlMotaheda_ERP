@@ -167,4 +167,27 @@ public sealed class EngineerCustodyBalanceTests(SqlServerFixture database)
         await api.RecordAsync(team.Engineer, team.ProjectId, Expense(100_000m));
         Assert.Equal(0m, (await MyCustodyAsync(api, team.Engineer, team.ProjectId)).Money("balance"));
     }
+
+    [DatabaseFact]
+    public async Task Movements_on_the_same_date_come_newest_first_with_the_time_they_were_recorded()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var team = await FundedTeamAsync(api, "BDR-ECB-006");
+
+        var ids = new List<int>();
+        foreach (var amount in new[] { 10m, 20m, 30m })
+        {
+            ids.Add((await api.RecordAsync(team.Engineer, team.ProjectId, Expense(amount))).Id());
+        }
+
+        for (var read = 0; read < 2; read++)
+        {
+            var sameDay = (await OverviewAsync(api, team.Engineer)).GetProperty("recentMovements").EnumerateArray()
+                .Where(row => row.GetProperty("sourceType").GetString() == "ProjectExpense").ToList();
+            Assert.Equal(ids.AsEnumerable().Reverse(), sameDay.Select(row => row.GetProperty("sourceId").GetInt32()));
+            var times = sameDay.Select(row => row.GetProperty("recordedAt").GetDateTime()).ToList();
+            Assert.All(times, time => Assert.Equal(DateTimeKind.Utc, time.Kind));
+            Assert.Equal(times.OrderByDescending(time => time), times);
+        }
+    }
 }
