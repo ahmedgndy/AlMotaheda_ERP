@@ -41,6 +41,19 @@ internal interface IExpenseFieldsRequest
     string? PayeeName => null;
 }
 
+/// <summary>Rules on the form that depend on the company's settings rather than on the form alone.</summary>
+internal static class ExpenseCatalogRule
+{
+    /// <summary>A supply names its material from the price list when <see cref="ProjectsOptions.SupplyNeedsCatalogItem"/> is on.</summary>
+    public static void Check(ExpenseFields? fields, ProjectsOptions options, ValidationErrors errors)
+    {
+        if (options.SupplyNeedsCatalogItem && fields is { Kind: ExpenseKind.Supply, PriceItemId: null })
+        {
+            errors.Add("priceItemId", "Choose the material from the price list: a supply records only registered materials, in their registered unit.");
+        }
+    }
+}
+
 /// <summary>
 /// The form after validation. A supply has a supplier, an item name, a unit, a quantity and a unit price, and its
 /// amount is their product, computed here: the client's amount is never trusted. A site expense has a category, a

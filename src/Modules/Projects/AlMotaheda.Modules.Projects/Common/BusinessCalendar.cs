@@ -26,6 +26,13 @@ internal sealed class ProjectsOptions
     /// </summary>
     public string CustodyBalanceCheck { get; set; } = Contracts.CustodyBalancePolicies.Warn;
 
+    /// <summary>
+    /// Whether a supply must name its material from the central price list (<c>priceItemId</c>), so its unit and price
+    /// are checked against the catalog and no material bypasses price control. Shipped on; off by default only so
+    /// older callers that never named one keep working where the setting is absent.
+    /// </summary>
+    public bool SupplyNeedsCatalogItem { get; set; }
+
     public bool BlocksCustodyOverdraft => CustodyBalanceCheck == Contracts.CustodyBalancePolicies.Block;
 }
 

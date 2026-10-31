@@ -76,6 +76,7 @@ internal static class UpdateExpense
 
         var errors = new ValidationErrors();
         var fields = ExpenseFields.Validate(request, clock.Today, errors);
+        ExpenseCatalogRule.Check(fields, options.Value, errors);
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
         if (errors.HasErrors)
         {

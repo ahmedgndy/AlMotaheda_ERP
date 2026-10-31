@@ -84,6 +84,7 @@ internal static class CreateExpense
 
         var errors = new ValidationErrors();
         var fields = ExpenseFields.Validate(request, clock.Today, errors);
+        ExpenseCatalogRule.Check(fields, options.Value, errors);
         Guid? idempotencyKey = null;
         if (Input.Clean(request.IdempotencyKey) is { } keyText)
         {
