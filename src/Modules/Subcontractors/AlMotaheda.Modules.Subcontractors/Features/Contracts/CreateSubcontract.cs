@@ -83,6 +83,14 @@ internal static class CreateSubcontract
             return SubcontractorsProblems.CompletedProject();
         }
 
+        // Under review a draft is submitted only with its main work item, and its author without subcontractors Edit
+        // can't add the item later: without it now the draft could never be submitted.
+        if (gate.ReviewRequired && fields!.ProjectItemId is null && !caller.Can(PermissionAction.Edit))
+        {
+            errors.Add("projectItemId", "Choose the main work item of the contract: it can't be submitted for review without one.");
+            return SubcontractorsProblems.Validation(errors);
+        }
+
         var subcontractorId = request.SubcontractorId!.Value;
         var companyStatus = await db.Subcontractors.AsNoTracking()
             .Where(company => company.Id == subcontractorId)

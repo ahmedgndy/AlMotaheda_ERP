@@ -40,6 +40,20 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task An_engineer_cannot_start_a_draft_without_its_main_work_item_since_they_could_never_submit_it()
+    {
+        await using var api = await ProjectsApi.StartAsync(database, Review);
+        var cast = await CastAsync(api, "ENG-WS-N");
+
+        var refused = await api.PostContractAsync(cast.Engineer, cast.ProjectId, SubcontractsApi.ContractBody(cast.CompanyId, "UnitRate", 10_000m));
+        Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        Assert.Contains("projectItemId", await refused.Content.ReadAsStringAsync());
+        var listed = await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/subcontracts", cast.Engineer);
+        using var page = JsonDocument.Parse(await listed.Content.ReadAsStringAsync());
+        Assert.Equal(0, page.RootElement.GetProperty("items").GetArrayLength());
+    }
+
+    [DatabaseFact]
     public async Task A_contract_is_a_draft_until_someone_else_approves_it_and_then_its_terms_are_frozen()
     {
         await using var api = await ProjectsApi.StartAsync(database, Review);
