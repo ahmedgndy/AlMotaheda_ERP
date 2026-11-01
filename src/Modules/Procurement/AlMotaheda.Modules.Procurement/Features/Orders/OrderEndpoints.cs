@@ -15,7 +15,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Procurement.Features.Orders;
 
-internal sealed record OrderSummary(int Id, string Number, int RequisitionId, int ProjectId, int SupplierId, string Status, int Revision, DateTime CreatedAt);
+internal sealed record OrderSummary(int Id, string Number, int RequisitionId, int ProjectId, int SupplierId, OrderingSupplier? Supplier, string Status, int Revision, DateTime CreatedAt);
 
 /// <summary><c>GET /api/procurement/purchase-orders</c> and <c>GET /api/procurement/purchase-orders/{id}</c> (procurement View).</summary>
 internal static class ReadOrders
@@ -36,7 +36,7 @@ internal static class ReadOrders
     }
 
     internal static async Task<Results<Ok<Response>, ValidationProblem, ProblemHttpResult>> ListAsync(
-        HttpContext httpContext, ProcurementDbContext db, IVisibleProjects projects, CancellationToken cancellationToken,
+        HttpContext httpContext, ProcurementDbContext db, IVisibleProjects projects, ISupplierDirectory suppliers, CancellationToken cancellationToken,
         string? status = null, int? projectId = null, int? supplierId = null, int page = 1, int pageSize = Paging.DefaultPageSize)
     {
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
@@ -75,8 +75,11 @@ internal static class ReadOrders
 
         var total = await query.CountAsync(cancellationToken);
         var rows = await query.OrderByDescending(order => order.Id).Skip((page - 1) * pageSize).Take(pageSize)
-            .Select(order => new OrderSummary(order.Id, order.Number, order.RequisitionId, order.ProjectId, order.SupplierId, order.Status.ToString(), order.Revision, order.CreatedAt))
+            .Select(order => new OrderSummary(order.Id, order.Number, order.RequisitionId, order.ProjectId, order.SupplierId, null, order.Status.ToString(), order.Revision, order.CreatedAt))
             .ToListAsync(cancellationToken);
+        // Each row names its supplier, as one order does: the lists showed "PO-000001 · " with no name.
+        var names = await suppliers.FindAsync(rows.Select(row => row.SupplierId).Distinct().ToList(), cancellationToken);
+        rows = [.. rows.Select(row => row with { Supplier = ProcurementViews.Supplier(row.SupplierId, names) })];
         return TypedResults.Ok(new Response(rows, page, pageSize, total));
     }
 

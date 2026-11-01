@@ -247,6 +247,6 @@ internal sealed class ProcurementViews(ProcurementDbContext db, IUserDirectory u
             RowVersions.Format(invoice.RowVersion));
     }
 
-    private static OrderingSupplier Supplier(int id, IReadOnlyDictionary<int, SupplierRef> names) =>
+    internal static OrderingSupplier Supplier(int id, IReadOnlyDictionary<int, SupplierRef> names) =>
         names.TryGetValue(id, out var supplier) ? new OrderingSupplier(id, supplier.NameAr, supplier.NameEn) : new OrderingSupplier(id, $"#{id}", $"#{id}");
 }

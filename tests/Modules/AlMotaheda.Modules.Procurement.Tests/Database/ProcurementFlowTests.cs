@@ -76,6 +76,10 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         var order = await Ok(api, purchasing, HttpMethod.Post, "/api/procurement/purchase-orders",
             new { requisitionId = prId, supplierId = suez, lines = new[] { new { requisitionLineId = prLine, quantity = 100m, unitPrice = 1m } } }, HttpStatusCode.Created);
         Assert.Equal((cemex, 148m, 14_800m), (order.GetProperty("supplier").Id(), order.GetProperty("lines")[0].Money("unitPrice"), order.Money("total")));
+        // The orders list names each order's supplier too.
+        var listed = (await Ok(api, purchasing, HttpMethod.Get, "/api/procurement/purchase-orders")).GetProperty("items")[0].GetProperty("supplier");
+        Assert.Equal(cemex, listed.Id());
+        Assert.False(string.IsNullOrEmpty(listed.GetProperty("nameEn").GetString()));
         var orderLine = order.GetProperty("lines")[0].Id();
         Assert.Equal("Ordered", (await Ok(api, cast.Executive, HttpMethod.Get, $"/api/procurement/requisitions/{prId}")).GetProperty("status").GetString());
         Assert.Equal(14_800m, await MaterialsCommittedAsync(api, cast));
