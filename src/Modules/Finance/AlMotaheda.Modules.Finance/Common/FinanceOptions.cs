@@ -17,6 +17,13 @@ internal sealed class FinanceOptions
     public string CustodyPeriodCarryForward { get; set; } = CarryForwardPolicies.CarryForward;
 
     public bool RequiresZeroBalanceAtClose => CustodyPeriodCarryForward == CarryForwardPolicies.RequireZeroBalance;
+
+    /// <summary>
+    /// Whether a supplier, subcontractor or equipment payment needs its proof (a receipt, a transfer screenshot or a
+    /// cheque photo in the Archive, linked to the request) before it is marked paid, by an Accountant or by an
+    /// Executive paying directly. Shipped on; off by default only where the setting is absent.
+    /// </summary>
+    public bool PaymentEvidenceRequired { get; set; }
 }
 
 internal static class CarryForwardPolicies

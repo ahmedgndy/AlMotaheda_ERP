@@ -30,6 +30,14 @@ internal sealed class ArchiveCaller
     public bool CanUpload => Can(PermissionAction.Create) || Can(PermissionAction.Edit);
 
     /// <summary>
+    /// Filing the proof of a payment (linked to its payment request): whoever asks for or pays out payments, an
+    /// accountant included, without projects Create.
+    /// </summary>
+    public bool CanFilePaymentProof =>
+        _principal.HasPermission("payments", PermissionAction.Create) || _principal.HasPermission("payments", PermissionAction.Approve)
+        || _principal.HasPermission("finance", PermissionAction.Edit);
+
+    /// <summary>
     /// Changing or deleting a document: anyone with projects Edit, or the person who uploaded it while they still
     /// may upload. Someone whose upload permission was taken away can no longer change what they uploaded.
     /// </summary>

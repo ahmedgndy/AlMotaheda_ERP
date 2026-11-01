@@ -11,6 +11,7 @@ using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 
 namespace AlMotaheda.Modules.Finance.Requests;
 
@@ -42,9 +43,14 @@ internal sealed class PaymentRequestWorkflow(
     IPermissionCheck permissions,
     PaymentRequestViews views,
     Features.Custody.CustodyLedgers custody,
+    IEnumerable<IRecordDocuments> documents,
+    IOptions<FinanceOptions> options,
     CompanyClock clock,
     FinanceLog log)
 {
+    /// <summary>Payments to an outside party that need their proof before they are paid (<see cref="FinanceOptions.PaymentEvidenceRequired"/>).</summary>
+    private static readonly string[] EvidencedSources = [PaymentSourceTypes.SupplierPayment, PaymentSourceTypes.SubcontractPayment, PaymentSourceTypes.EquipmentCostPayment];
+
     public static string LockName(int requestId) => $"AlMotaheda.Finance.Request.{requestId}";
 
     public async Task<Results<Ok<PaymentRequestDetails>, ValidationProblem, ProblemHttpResult>> RunAsync(
@@ -138,6 +144,20 @@ internal sealed class PaymentRequestWorkflow(
     /// The money left: the source module writes its payment row (in this transaction), the request becomes Paid,
     /// and the ledger entries are added. Anything the source refuses rolls the whole step back.
     /// </summary>
+    /// <summary>A live Archive document linked to the request (the Archive answers; without it nothing counts).</summary>
+    private async Task<bool> HasEvidenceAsync(int requestId, CancellationToken cancellationToken)
+    {
+        foreach (var archive in documents)
+        {
+            if ((await archive.CountAsync(ProjectRecordKinds.PaymentRequest, [requestId], cancellationToken)).GetValueOrDefault(requestId) > 0)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     public async Task<StepOutcome> PayAsync(PaymentRequest request, int userId, DateOnly paidOn, string? reference, CancellationToken cancellationToken)
     {
         var check = StepOutcome.From(
@@ -145,6 +165,14 @@ internal sealed class PaymentRequestWorkflow(
         if (check.Problem is not null)
         {
             return check;
+        }
+
+        // Proof of payment: a supplier, subcontractor or equipment payment is paid only with its receipt, transfer
+        // screenshot or cheque photo linked to the request in the Archive, whoever pays it (an Executive too).
+        if (options.Value.PaymentEvidenceRequired && EvidencedSources.Contains(request.SourceType)
+            && !await HasEvidenceAsync(request.Id, cancellationToken))
+        {
+            return new StepOutcome(FinanceProblems.NoEvidence());
         }
 
         // Paid from the treasury: a bank account or cash box never goes below zero (custody payments follow the policy below).

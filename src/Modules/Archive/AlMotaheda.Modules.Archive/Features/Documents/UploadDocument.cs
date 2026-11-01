@@ -70,7 +70,7 @@ internal static class UploadDocument
             return ApiProblem.ForbiddenResult();
         }
 
-        if (!caller.CanUpload)
+        if (!caller.CanUpload && !caller.CanFilePaymentProof)
         {
             log.ActionRefused(caller.UserId, nameof(UploadDocument), "no projects Create or Edit");
             return ApiProblem.ForbiddenResult();
@@ -176,6 +176,13 @@ internal static class UploadDocument
             if (errors.HasErrors)
             {
                 return ArchiveProblems.Validation(errors);
+            }
+
+            // Without projects Create or Edit, only a payment's proof, linked to its payment request.
+            if (!caller.CanUpload && link is not { Type: LinkedEntityType.PaymentRequest })
+            {
+                log.ActionRefused(caller.UserId, nameof(UploadDocument), "no projects Create or Edit, and not a payment's proof");
+                return ApiProblem.ForbiddenResult();
             }
 
             if (!caller.MayHold(fields!.Category, link is { } certificateLink ? [certificateLink.Type] : []))

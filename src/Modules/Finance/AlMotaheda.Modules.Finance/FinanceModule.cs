@@ -54,6 +54,7 @@ public sealed class FinanceModule : IModule
         services.AddScoped<PaymentRequestViews>();
         services.AddScoped<PaymentRequestWorkflow>();
         services.AddScoped<IPaymentRequests, PaymentRequestsContract>();
+        services.AddScoped<Projects.Contracts.IProjectRecordOwnership, FinanceRecordOwnership>();
         services.AddScoped<INoticeDetails, FinanceNoticeDetails>();
         services.AddScoped<IReportSource, FinanceReports>();
 

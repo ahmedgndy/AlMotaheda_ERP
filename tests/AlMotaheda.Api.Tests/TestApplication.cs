@@ -89,6 +89,12 @@ internal sealed class TestApplication : IAsyncDisposable
             // appsettings.json ships contract review on (17-engineer-workspace.md). The older subcontract tests use a
             // contract as soon as it is saved; the review tests set "Required" again.
             ["Subcontractors:ContractReview"] = "Off",
+
+            // appsettings.json ships these on as well: a supply names its catalog material, and a supplier,
+            // subcontractor or equipment payment is paid only with its proof. Older tests record supplies and pay
+            // without them; SupplyCatalogTests and the proof-of-payment test set them again.
+            ["Projects:SupplyNeedsCatalogItem"] = "false",
+            ["Finance:PaymentEvidenceRequired"] = "false",
         });
 
         if (configuration is not null)

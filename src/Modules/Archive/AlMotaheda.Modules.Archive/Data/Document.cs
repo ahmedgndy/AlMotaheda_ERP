@@ -129,4 +129,7 @@ internal enum LinkedEntityType
 
     /// <summary>A client payment certificate (Projects): only callers with income See money see these documents.</summary>
     ClientCertificate,
+
+    /// <summary>A Finance payment request: the proof of payment (receipt, transfer screenshot, cheque photo).</summary>
+    PaymentRequest,
 }

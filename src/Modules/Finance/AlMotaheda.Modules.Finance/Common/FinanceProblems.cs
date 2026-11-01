@@ -82,6 +82,11 @@ internal static class FinanceProblems
     public static ProblemHttpResult NotEnoughCustody(decimal available, decimal amount) =>
         Conflict(CustodyInsufficient, $"The custody has {Math.Max(available, 0):0.00} available, less than {amount:0.00}.");
 
+    public const string EvidenceRequired = "payment_evidence_required";
+
+    public static ProblemHttpResult NoEvidence() =>
+        Conflict(EvidenceRequired, "Attach the proof of payment (a receipt, a transfer screenshot or a cheque photo) to the request before it is marked paid.");
+
     public static ProblemHttpResult NotEnoughTreasury(decimal available, decimal amount) =>
         // Never the figure: whoever asks or pays out may not see what the Executive holds (issue 2).
         Conflict(TreasuryInsufficient, $"The treasury account doesn't have {amount:0.00} available.");

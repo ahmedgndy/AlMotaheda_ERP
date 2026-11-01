@@ -117,6 +117,68 @@ public sealed class EngagementTests(SqlServerFixture database)
         Assert.Equal(2, account.GetProperty("ledger").EnumerateArray().Count(line => line.GetProperty("type").GetString() == "Payment"));
     }
 
+    [DatabaseFact]
+    public async Task A_subcontractor_payment_is_paid_only_with_its_proof_attached_even_by_the_executive()
+    {
+        await using var api = await ProjectsApi.StartAsync(database, new Dictionary<string, string?> { ["Finance:PaymentEvidenceRequired"] = "true" });
+        var cast = await api.CastAsync("BDR-ENG-PROOF");
+        var delta = await api.CreateCompanyAsync(cast.Executive, "Delta Proof");
+        var item = await api.CreateProjectItemAsync(cast.Executive, cast.ProjectId, "Finishing works");
+        var contractId = (await api.CreateContractAsync(cast.Manager, cast.ProjectId,
+            SubcontractsApi.ContractBody(delta, "UnitRate", 100_000m, new() { ["projectItemId"] = item.Id() }))).ContractId();
+        await ApprovedWorkAsync(api, cast.Manager, cast.Executive, cast.ProjectId, contractId, 100_000m);
+
+        var requested = await api.PayAsync(cast.Accountant, cast.ProjectId, contractId, SubcontractsApi.PaymentBody(40_000m));
+        await EnsureStatus(requested, HttpStatusCode.Created);
+        var requestId = (await Json(requested)).Id();
+
+        // Without a receipt, transfer screenshot or cheque photo nothing is paid, whoever pays (the Executive here).
+        var refused = await PayOutAsync(api, cast, requestId);
+        Assert.Equal((HttpStatusCode.Conflict, "payment_evidence_required"), (refused.StatusCode, await AlMotaheda.Api.Tests.ApiCalls.CodeOf(refused)));
+        Assert.Equal(0m, (await EngagementAsync(api, cast.Accountant, delta, contractId)).GetProperty("account").Money("paidTotal"));
+
+        // The accountant attaches the cheque photo to the request; the payment goes through once.
+        await AttachProofAsync(api, cast.Accountant, cast.ProjectId, requestId);
+        await EnsureStatus(await PayOutAsync(api, cast, requestId), HttpStatusCode.OK);
+        var engagement = await EngagementAsync(api, cast.Accountant, delta, contractId);
+        Assert.Equal((40_000m, 0m), (engagement.GetProperty("account").Money("paidTotal"), engagement.Money("pendingPayments")));
+    }
+
+    /// <summary>The Executive approves and pays; a request that went to the bank is then confirmed by the accountant.</summary>
+    private static async Task<HttpResponseMessage> PayOutAsync(ProjectsApi api, SubcontractsApi.Cast cast, int requestId)
+    {
+        var current = await Json(await api.SendAsync(HttpMethod.Get, $"/api/payment-requests/{requestId}", cast.Executive));
+        if (current.GetProperty("request").GetProperty("status").GetString() == "Submitted")
+        {
+            var decided = await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{requestId}/approve-and-pay", cast.Executive,
+                new { paidOn = "2026-03-10", rowVersion = current.GetProperty("rowVersion").GetString() });
+            if (decided.StatusCode != HttpStatusCode.OK || (await Json(decided)).GetProperty("request").GetProperty("status").GetString() == "Paid")
+            {
+                return decided;
+            }
+
+            current = await Json(await api.SendAsync(HttpMethod.Get, $"/api/payment-requests/{requestId}", cast.Executive));
+        }
+
+        return await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{requestId}/confirm-payment", cast.Accountant,
+            new { paidOn = "2026-03-10", reference = "CHQ-1", rowVersion = current.GetProperty("rowVersion").GetString() });
+    }
+
+    private static async Task AttachProofAsync(ProjectsApi api, Session session, int projectId, int requestId)
+    {
+        using var content = new MultipartFormDataContent();
+        content.Add(new StringContent("Cheque photo"), "title");
+        content.Add(new StringContent("Receipt"), "category");
+        content.Add(new StringContent("PaymentRequest"), "entityType");
+        content.Add(new StringContent(requestId.ToString(System.Globalization.CultureInfo.InvariantCulture)), "entityId");
+        var file = new ByteArrayContent([0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x10, 0x4A, 0x46, 0x49, 0x46, 0x00, 0x01, .. new byte[64], .. Guid.NewGuid().ToByteArray(), 0xFF, 0xD9]);
+        file.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("image/jpeg");
+        content.Add(file, "file", "cheque.jpg");
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"/api/projects/{projectId}/documents") { Content = content };
+        request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", session.AccessToken);
+        await EnsureStatus(await api.Access.App.Client.SendAsync(request), HttpStatusCode.Created);
+    }
+
     private static async Task<JsonElement> EngagementAsync(ProjectsApi api, Session session, int subcontractorId, int contractId) =>
         (await AccountAsync(api, session, subcontractorId)).GetProperty("engagements").EnumerateArray()
             .Single(row => row.GetProperty("contractId").GetInt32() == contractId);

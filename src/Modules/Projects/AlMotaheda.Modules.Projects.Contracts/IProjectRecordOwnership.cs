@@ -34,6 +34,9 @@ public static class ProjectRecordKinds
 
     /// <summary>A client payment certificate (the signed certificate, the supervisor's approval). Income See money only.</summary>
     public const string ClientCertificate = "ClientCertificate";
+
+    /// <summary>A Finance payment request on a project (Finance): its proof of payment.</summary>
+    public const string PaymentRequest = "PaymentRequest";
 }
 
 /// <summary>
