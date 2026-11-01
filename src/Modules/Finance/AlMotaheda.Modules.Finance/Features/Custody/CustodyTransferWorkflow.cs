@@ -245,6 +245,11 @@ internal sealed class CustodyTransferWorkflow(
                 return new TransferOutcome(ApiProblem.ForbiddenResult("Paying cash out of the treasury needs finance Edit."));
             }
 
+            if (!await TreasuryQueries.TryLockAsync(db, transfer.SourceTreasuryAccount!.Value, cancellationToken))
+            {
+                return new TransferOutcome(FinanceProblems.TryAgainLater());
+            }
+
             // What the treasury can give, with this transfer's own reservation counted as available to it.
             var available = await AvailableOnSourceAsync(transfer, null, cancellationToken);
             if (transfer.Amount > available)
@@ -456,6 +461,11 @@ internal sealed class CustodyTransferWorkflow(
         if (source is not null && !policy.Blocks)
         {
             return null;
+        }
+
+        if (source is null && treasuryAccount is { } account && !await TreasuryQueries.TryLockAsync(db, account, cancellationToken))
+        {
+            return FinanceProblems.TryAgainLater();
         }
 
         var available = await AvailableOnSourceAsync(treasuryAccount, source, reservedByIt, cancellationToken);

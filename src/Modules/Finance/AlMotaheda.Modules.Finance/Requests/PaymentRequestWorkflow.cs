@@ -151,6 +151,11 @@ internal sealed class PaymentRequestWorkflow(
         if (request.SourceCustodyAccountId is null)
         {
             var account = PaymentMethods.GoesThroughBank(request.Method) ? LedgerAccount.Bank : LedgerAccount.Cash;
+            if (!await Features.Custody.TreasuryQueries.TryLockAsync(db, account, cancellationToken))
+            {
+                return new StepOutcome(FinanceProblems.TryAgainLater());
+            }
+
             if (await db.TreasuryAccounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Account == account, cancellationToken) is { OpeningSetAt: not null } treasury
                 && (await Features.Custody.TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Available is var available && request.Amount > available)
             {

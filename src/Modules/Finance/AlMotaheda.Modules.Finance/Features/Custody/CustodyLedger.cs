@@ -55,6 +55,15 @@ internal static class CustodyArithmetic
 /// <summary>The treasury queries, as <see cref="IQueryable{T}"/> so tests can prove they translate.</summary>
 internal static class TreasuryQueries
 {
+    public static string LockName(LedgerAccount account) => $"AlMotaheda.Finance.Treasury.{account}";
+
+    /// <summary>
+    /// Money out of a bank account or cash box runs one at a time per account, like a custody: two payments can't both
+    /// pass the "never below zero" check and both save. Must run inside a transaction. Taken after any custody lock.
+    /// </summary>
+    public static Task<bool> TryLockAsync(DbContext db, LedgerAccount account, CancellationToken cancellationToken) =>
+        SqlAppLock.TryAcquireAsync(db, LockName(account), cancellationToken);
+
     /// <summary>The ledger entries that move the treasury: Bank and Cash only, never a custody's own payments.</summary>
     public static IQueryable<LedgerEntry> Entries(FinanceDbContext db, LedgerAccount account, DateOnly from) =>
         db.LedgerEntries.AsNoTracking().Where(entry => entry.Account == account && entry.EntryDate >= from);
