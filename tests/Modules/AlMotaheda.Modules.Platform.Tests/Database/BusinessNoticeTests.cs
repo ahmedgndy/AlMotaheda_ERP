@@ -78,6 +78,10 @@ public sealed class BusinessNoticeTests(SqlServerFixture database)
             Assert.Contains("BDR-NOTE-SUP", titleAr);
             Assert.Contains("بانتظار المراجعة", titleAr);
             Assert.DoesNotContain("{actor}", titleAr);
+            // The actor already reads "role name": the text must not add the role again ("Engineer Engineer …").
+            var titleEn = told.Select(item => item.GetProperty("titleEn").GetString()!).Single(title => title.Contains("Nile Rebar"));
+            Assert.DoesNotContain("Engineer Engineer", titleEn);
+            Assert.DoesNotContain("المهندس المهندس", titleAr);
         }
 
         Assert.Empty(await ListAsync(api, cast.Engineer, "SupplierSubmitted"));

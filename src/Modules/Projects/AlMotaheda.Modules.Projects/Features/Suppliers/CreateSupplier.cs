@@ -167,7 +167,7 @@ internal static class CreateSupplier
         }
 
         db.Notify(recipients, actorUserId, NoticeTypes.SupplierSubmitted, supplier, supplier.ProjectId,
-            $"سجّل المهندس {{actor}} المورد «{supplier.NameAr}» (يورّد: {supplier.SuppliedItems}){projectAr} — بانتظار المراجعة.",
-            $"Engineer {{actor}} registered the supplier \"{supplier.NameEn}\" (supplies: {supplier.SuppliedItems}){projectEn} — waiting for review.");
+            $"سجّل {{actor}} المورد «{supplier.NameAr}» (يورّد: {supplier.SuppliedItems}){projectAr} — بانتظار المراجعة.",
+            $"{{actor}} registered the supplier \"{supplier.NameEn}\" (supplies: {supplier.SuppliedItems}){projectEn} — waiting for review.");
     }
 }
