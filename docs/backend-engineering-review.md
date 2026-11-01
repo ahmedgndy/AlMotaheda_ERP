@@ -278,7 +278,45 @@ anonymous only for login/refresh/logout/app-updates/health.
 **Rules followed:** one test project at a time (8 GB machine); SQL Server tests use Testcontainers-style disposable
 databases; nothing ran against production or a non-disposable database.
 
-TEST_RESULTS_PLACEHOLDER
+All runs were on 2026-11-01, one after another, on branches cut from `development` @ `8d156ca`. Logs were kept
+outside the repo. Every result below was actually executed; nothing here is assumed.
+
+| Run | Branch @ commit | Command | Result |
+|---|---|---|---|
+| Finance (regression and new test) | `fix/treasury-outflow-lock` @ `f9c287d` | `dotnet test tests/Modules/AlMotaheda.Modules.Finance.Tests` | 195 passed, **4 failed**, 199 total (5 m 17 s); the 4 failures are pre-existing, see below |
+| Procurement (regression and new test) | `fix/invoice-price-hold-race` @ `5562055` | `dotnet test tests/Modules/AlMotaheda.Modules.Procurement.Tests` | **97 / 97 passed** (2 m 30 s) |
+| Subcontractors (regression and extended test) | `fix/subcontract-void-cash-payment` @ `84ff4e7` | `dotnet test tests/Modules/AlMotaheda.Modules.Subcontractors.Tests` | 323 passed, **1 failed**, 324 total (11 m 24 s); the failure is pre-existing, see below |
+| Api.Tests (baseline) | `review/backend-engineering-review` @ `291d4eb` (`8d156ca` plus this doc) | `dotnet test tests/AlMotaheda.Api.Tests` | **34 / 34 passed** (14 s) |
+
+**The 5 failures are pre-existing and unrelated to the fixes.**
+- **The failing tests:**
+  - `PaymentRequestFlowTests` ×4 in Finance.
+  - `ProjectReconciliationTests.Suppliers_subcontracts_and_labor_reconcile…` in Subcontractors.
+- **The cause:** all five fail in setup. Recording a supply returns 400 `priceItemId`, "Choose the material from the price list".
+  - `appsettings.json` ships `Projects:SupplyNeedsCatalogItem: true` (commit `06d2138`).
+  - At `8d156ca` the test host did not turn it off for older tests.
+- **Already fixed on `development`:** `e81006d` adds `["Projects:SupplyNeedsCatalogItem"] = "false"` to `tests/AlMotaheda.Api.Tests/TestApplication.cs`.
+- **Verified both ways:**
+  - The same four `PaymentRequestFlowTests` **pass 4/4 on clean `development` @ `e81006d`**.
+  - Re-run on the fix branches with the same setting supplied as `Projects__SupplyNeedsCatalogItem=false`:
+    - Finance, `PaymentRequestFlowTests` plus the new treasury race test: **5/5 passed**.
+    - Subcontractors, `ProjectReconciliationTests` plus the extended custody-cash test: **2/2 passed**.
+
+**The new or extended tests pass:**
+- `TreasuryCustodyTests.Requests_racing_for_the_same_cash_box_never_hold_more_than_it_has` (Finance).
+- `ProcurementFlowTests.Two_held_lines_approved_at_the_same_moment_post_the_invoice` (Procurement).
+- `EngineerWorkspaceTests.Cash_paid_from_the_engineers_custody_is_held_then_posted_once_by_someone_else` (Subcontractors).
+
+**The full suite, reported by the coordinating session** (not re-run here): 3,376 of 3,379 pass on `development`.
+- The 2 remaining failures fail on clean `development` too, and also at `4cea5ef` before that session's work:
+  - `WorkforceControlTests.Outsiders_and_engineers_cant_approve_pay…`
+  - `WeeklyStatementTests.A_worker_approved_120_and_paid_100…`
+- In both, an engineer is able to pay a worker. This is an open authorization gap for the owner to decide.
+- The Workforce module was not changed by this review.
+
+**Not run here:**
+- The other module test projects and `AlMotaheda.Integration.Tests`. The fixes don't touch those modules, and the coordinating session's full run covers them on `development`.
+- The fix branches have not been run as one merged build.
 
 ---
 
