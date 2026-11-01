@@ -120,6 +120,15 @@ internal sealed class InvoicePriceExceptionSource(
             return;
         }
 
+        // Decisions on lines of the same invoice run one at a time: each reads the others' states only after the earlier
+        // decision committed, so the last approval always posts (under read-committed snapshot, two at once each saw the
+        // other still pending and the invoice stayed held).
+        var projectId = await joined.SupplierInvoices.AsNoTracking().Where(candidate => candidate.Id == invoiceId).Select(candidate => candidate.ProjectId).SingleAsync(cancellationToken);
+        if (!await AppLock.TryAcquireAsync(joined, AppLock.Project(projectId), cancellationToken))
+        {
+            throw new InvalidOperationException("The project's procurement documents are busy. Try again in a moment.");
+        }
+
         var invoice = await joined.SupplierInvoices.Include(candidate => candidate.Lines).SingleAsync(candidate => candidate.Id == invoiceId, cancellationToken);
         if (invoice.Status != SupplierInvoiceStatus.PriceHold)
         {
