@@ -23,7 +23,8 @@ namespace AlMotaheda.Modules.Workforce.Features.Payments;
 /// </summary>
 /// <remarks>
 /// <list type="bullet">
-///   <item>Needs payments Create. More than what the worker is owed answers 409 <c>over_payment</c> (no advances, decision W2).</item>
+///   <item>Needs payments Create and workers Approve: a site engineer (workers View and Create) pays a worker only from
+///   their custody, through a weekly settlement, never through a Finance request. More than what the worker is owed answers 409 <c>over_payment</c> (no advances, decision W2).</item>
 ///   <item>The same <c>idempotencyKey</c> with the same content returns the first request with 200 and creates nothing;
 ///   anything different answers 409 <c>idempotency_key_reused</c>.</item>
 ///   <item>The request shows only the days on projects the caller may see (QA fix B4).</item>
@@ -38,6 +39,11 @@ internal static class RecordWorkerPayment
         string? Reference,
         string? Notes,
         string? IdempotencyKey);
+
+    /// <summary>Who may ask Finance to pay a worker: payments Create alone is also an engineer's (supplier requests).</summary>
+    internal static bool CanAskFinance(System.Security.Claims.ClaimsPrincipal user) =>
+        user.HasPermission(WorkforcePermissions.Payments, PermissionAction.Create)
+        && user.HasPermission(WorkforcePermissions.Workers, PermissionAction.Approve);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/workers/{workerId:int}/payments", HandleAsync)
@@ -56,7 +62,7 @@ internal static class RecordWorkerPayment
         WorkforceLog log,
         CancellationToken cancellationToken)
     {
-        if (WorkforceCaller.From(httpContext.User) is not { } caller)
+        if (WorkforceCaller.From(httpContext.User) is not { } caller || !CanAskFinance(httpContext.User))
         {
             return ApiProblem.ForbiddenResult();
         }
