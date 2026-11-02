@@ -31,6 +31,12 @@ internal static class ProcurementProblems
     public const string PriceAboveRange = "price_above_range";
     public const string PriceExceptionPending = "price_exception_pending";
     public const string PriceExceptionRejected = "price_exception_rejected";
+    public const string ReceiptExists = "receipt_exists";
+    public const string NotInspector = "not_inspector";
+    public const string IdempotencyKeyReused = "idempotency_key_reused";
+    public const string SupplyReviewer = "supply_reviewer_required";
+    public const string FundingLocked = "funding_locked";
+    public const string UnitNotSupplied = "unit_not_supplied";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -99,7 +105,7 @@ internal static class ProcurementProblems
         Conflict(ExceedsOrdered, $"Line {line}: more than is still due on the order.");
 
     public static ProblemHttpResult MoreThanReceived(string line) =>
-        Conflict(ExceedsReceived, $"Line {line}: more than was received and not invoiced yet.");
+        Conflict(ExceedsReceived, $"Line {line}: more than was accepted on site and not invoiced yet.");
 
     public static ProblemHttpResult DuplicateInvoice() =>
         Conflict(InvoiceExists, "This supplier invoice number is already recorded.");
@@ -131,6 +137,27 @@ internal static class ProcurementProblems
 
     public static ProblemHttpResult TryAgainLater() =>
         ApiProblem.Create(StatusCodes.Status503ServiceUnavailable, Busy, "The project's purchasing is being changed by someone else. Try again in a moment.");
+
+    public static ProblemHttpResult DuplicateReceipt(string deliveryNote) =>
+        Conflict(ReceiptExists, $"Delivery note {deliveryNote} is already recorded on this order.");
+
+    public static ProblemHttpResult NotAnInspector() =>
+        ApiProblem.Create(StatusCodes.Status403Forbidden, NotInspector, "A delivery is inspected by the project's manager, an Accountant or an Executive.");
+
+    public static ProblemHttpResult OwnReceipt() =>
+        Conflict(OwnRecord, "You recorded this delivery, so someone else inspects it.");
+
+    public static ProblemHttpResult KeyUsedElsewhere() =>
+        Conflict(IdempotencyKeyReused, "This idempotencyKey was already used for a different document.");
+
+    public static ProblemHttpResult OwnSupplyRequest() =>
+        Conflict(OwnRecord, "You made this supply request, so someone else reviews it.");
+
+    public static ProblemHttpResult NotASupplyReviewer() =>
+        ApiProblem.Create(StatusCodes.Status403Forbidden, SupplyReviewer, "A supply request is decided by an Accountant or an Executive, who also chooses who pays it.");
+
+    public static ProblemHttpResult FundingIsLocked() =>
+        Conflict(FundingLocked, "Money is already paid or asked for on this order from the current source: its funding can't change now.");
 
     private static ProblemHttpResult Conflict(string code, string title) => ApiProblem.Create(StatusCodes.Status409Conflict, code, title);
 }

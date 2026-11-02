@@ -52,11 +52,46 @@ internal sealed class PurchaseOrder
     public int? CancelledBy { get; private set; }
     public string? CancelReason { get; private set; }
 
+    /// <summary>Who is meant to pay this order (chosen by the reviewer of a supply request); <c>null</c> for a purchase order.</summary>
+    public FundingSourceKind? FundingKind { get; private set; }
+
+    /// <summary>The holder of the paying custody (project custody or a Finance custody account).</summary>
+    public int? FundingHolderUserId { get; private set; }
+
+    /// <summary>The Finance custody account (<c>finance.CustodyAccount</c>) for <see cref="FundingSourceKind.FinanceCustody"/>.</summary>
+    public int? FundingCustodyAccountId { get; private set; }
+
+    public DateTime? FundingSetAt { get; private set; }
+    public int? FundingSetBy { get; private set; }
+
     public byte[] RowVersion { get; set; } = [];
 
     public List<PurchaseOrderLine> Lines { get; } = [];
 
     public List<PurchaseOrderRevision> Revisions { get; } = [];
+
+    public List<PurchaseOrderFundingChange> FundingChanges { get; } = [];
+
+    public FundingSource? Funding => FundingKind is { } kind ? new FundingSource(kind, FundingHolderUserId, FundingCustodyAccountId) : null;
+
+    /// <summary>Sets (or corrects, with a reason) the intended funding source; every setting is kept in <see cref="FundingChanges"/>.</summary>
+    public void SetFunding(FundingSource source, string? reason, int userId, DateTime now)
+    {
+        FundingKind = source.Kind;
+        FundingHolderUserId = source.HolderUserId;
+        FundingCustodyAccountId = source.CustodyAccountId;
+        FundingSetAt = now;
+        FundingSetBy = userId;
+        FundingChanges.Add(new PurchaseOrderFundingChange
+        {
+            Kind = source.Kind,
+            HolderUserId = source.HolderUserId,
+            CustodyAccountId = source.CustodyAccountId,
+            Reason = reason,
+            ChangedAt = now,
+            ChangedBy = userId,
+        });
+    }
 
     public bool IsOpen => Status is PurchaseOrderStatus.Issued or PurchaseOrderStatus.PartiallyReceived;
 
@@ -93,6 +128,35 @@ internal sealed class PurchaseOrder
         CancelledBy = userId;
         CancelReason = reason;
     }
+}
+
+/// <summary>Stored by name. Who pays an approved supply order.</summary>
+internal enum FundingSourceKind
+{
+    /// <summary>A project custody (عهدة المشروع) held by a member of the project, usually the site engineer: paid in cash from it.</summary>
+    ProjectCustody,
+
+    /// <summary>A custody account Finance ledgers, held by an Accountant or the Executive: paid in cash from it.</summary>
+    FinanceCustody,
+
+    /// <summary>The company treasury (bank or cash), paid by a payment request the Executive decides.</summary>
+    Treasury,
+}
+
+/// <summary>A validated funding source.</summary>
+internal sealed record FundingSource(FundingSourceKind Kind, int? HolderUserId, int? CustodyAccountId);
+
+/// <summary>One setting of an order's funding source: the first at approval, then each authorized correction with its reason.</summary>
+internal sealed class PurchaseOrderFundingChange
+{
+    public int Id { get; set; }
+    public int OrderId { get; set; }
+    public FundingSourceKind Kind { get; set; }
+    public int? HolderUserId { get; set; }
+    public int? CustodyAccountId { get; set; }
+    public string? Reason { get; set; }
+    public DateTime ChangedAt { get; set; }
+    public int ChangedBy { get; set; }
 }
 
 /// <summary>Stored by name.</summary>

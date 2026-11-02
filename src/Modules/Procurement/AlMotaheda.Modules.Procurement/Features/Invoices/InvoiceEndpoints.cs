@@ -204,7 +204,8 @@ internal static class InvoiceEndpoints
         }
 
         var lineIds = order.Lines.Select(line => line.Id).ToList();
-        var received = await ChainQuantities.ReceivedAsync(db, lineIds, cancellationToken);
+        // Only what was accepted at inspection can be owed: a delivery waiting for inspection or rejected is not invoiced.
+        var received = await ChainQuantities.AcceptedAsync(db, lineIds, cancellationToken);
         var invoiced = await ChainQuantities.InvoicedAsync(db, lineIds, cancellationToken);
         var policy = await db.Policies.AsNoTracking().SingleAsync(cancellationToken);
 

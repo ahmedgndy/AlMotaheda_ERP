@@ -23,7 +23,44 @@ internal sealed class GoodsReceipt
     public DateTime CreatedAt { get; set; }
     public int CreatedBy { get; set; }
 
+    /// <summary>Waits for inspection; only accepted quantities can be invoiced (owed).</summary>
+    public ReceiptStatus Status { get; private set; } = ReceiptStatus.PendingInspection;
+
+    public DateTime? InspectedAt { get; private set; }
+    public int? InspectedBy { get; private set; }
+    public string? InspectionNote { get; private set; }
+
+    /// <summary>Made by the client for each receipt form. The same key twice returns the same receipt.</summary>
+    public Guid? IdempotencyKey { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+
     public List<GoodsReceiptLine> Lines { get; } = [];
+
+    /// <summary>The inspection: each line's accepted quantity is set first, then the status follows from them.</summary>
+    public void Inspect(int userId, DateTime now, string? note)
+    {
+        if (Status != ReceiptStatus.PendingInspection)
+        {
+            throw new InvalidOperationException("A receipt is inspected once.");
+        }
+
+        var accepted = Lines.Sum(line => line.AcceptedQuantity ?? 0);
+        var delivered = Lines.Sum(line => line.Quantity);
+        Status = accepted == 0 ? ReceiptStatus.Rejected : accepted >= delivered ? ReceiptStatus.Accepted : ReceiptStatus.PartiallyAccepted;
+        InspectedAt = now;
+        InspectedBy = userId;
+        InspectionNote = note;
+    }
+}
+
+/// <summary>Stored by name.</summary>
+internal enum ReceiptStatus
+{
+    PendingInspection,
+    Accepted,
+    PartiallyAccepted,
+    Rejected,
 }
 
 internal sealed class GoodsReceiptLine
@@ -34,7 +71,11 @@ internal sealed class GoodsReceiptLine
 
     public int OrderLineId { get; set; }
 
+    /// <summary>Delivered (arrived on site).</summary>
     public decimal Quantity { get; set; }
+
+    /// <summary>Accepted at inspection (≤ delivered); <c>null</c> until inspected. The rest is rejected and may be delivered again.</summary>
+    public decimal? AcceptedQuantity { get; set; }
 }
 
 /// <summary>

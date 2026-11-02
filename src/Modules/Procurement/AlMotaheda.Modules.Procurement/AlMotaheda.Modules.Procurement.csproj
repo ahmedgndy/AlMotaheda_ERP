@@ -29,6 +29,7 @@
     <ProjectReference Include="..\..\Access\AlMotaheda.Modules.Access.Contracts\AlMotaheda.Modules.Access.Contracts.csproj" />
     <!-- Projects, cost items, the price catalog and the one supplier list; who may see which project. -->
     <ProjectReference Include="..\..\Projects\AlMotaheda.Modules.Projects.Contracts\AlMotaheda.Modules.Projects.Contracts.csproj" />
+    <ProjectReference Include="..\..\Finance\AlMotaheda.Modules.Finance.Contracts\AlMotaheda.Modules.Finance.Contracts.csproj" />
     <!-- Posting matched invoices into the project's supplier cost (implemented by Projects). -->
     <ProjectReference Include="..\AlMotaheda.Modules.Procurement.Contracts\AlMotaheda.Modules.Procurement.Contracts.csproj" />
   </ItemGroup>

@@ -163,7 +163,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_BudgetLine_Pricing", "([Quantity] IS NULL AND [UnitPrice] IS NULL) OR ([Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [Quantity] > 0 AND [UnitPrice] > 0 AND ABS([Amount] - ROUND([Quantity] * [UnitPrice], 2)) < 0.01)");
 
-                            t.HasCheckConstraint("CK_BudgetLine_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_BudgetLine_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -253,7 +253,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_CatalogItem_Status", "[Status] IN ('Active', 'Inactive')");
 
-                            t.HasCheckConstraint("CK_CatalogItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_CatalogItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -830,7 +830,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_DailyReportLine_Subcontractor", "([PerformedBy] = 'Internal' AND [SubcontractorName] IS NULL AND [SubContractId] IS NULL) OR ([PerformedBy] = 'Subcontractor' AND ([SubcontractorName] IS NOT NULL OR [SubContractId] IS NOT NULL))");
 
-                            t.HasCheckConstraint("CK_DailyReportLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_DailyReportLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
 
                             t.HasCheckConstraint("CK_DailyReportLine_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
 
@@ -873,7 +873,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_DailyReportMaterial_Quantity", "[Quantity] > 0");
 
-                            t.HasCheckConstraint("CK_DailyReportMaterial_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_DailyReportMaterial_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -1681,7 +1681,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_PriceException_NewRange", "[NewRangeId] IS NULL OR [Status] = 'ApprovedWithPriceChange'");
 
-                            t.HasCheckConstraint("CK_PriceException_SourceType", "[SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate')");
+                            t.HasCheckConstraint("CK_PriceException_SourceType", "[SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate', 'SupplyRequestLine')");
 
                             t.HasCheckConstraint("CK_PriceException_Status", "[Status] IN ('Pending', 'ApprovedOnce', 'ApprovedWithPriceChange', 'Rejected', 'Withdrawn')");
                         });
@@ -2208,6 +2208,28 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             RowVersion = new byte[0],
                             SortOrder = 22,
                             UpdatedAt = new DateTime(2026, 10, 20, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 23,
+                            Code = "Carton",
+                            IsActive = true,
+                            NameAr = "كرتونة",
+                            NameEn = "Carton",
+                            RowVersion = new byte[0],
+                            SortOrder = 23,
+                            UpdatedAt = new DateTime(2026, 10, 20, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 24,
+                            Code = "Bucket",
+                            IsActive = true,
+                            NameAr = "جردل",
+                            NameEn = "Bucket",
+                            RowVersion = new byte[0],
+                            SortOrder = 24,
+                            UpdatedAt = new DateTime(2026, 10, 20, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
 
@@ -2624,7 +2646,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_ProjectExpense_Status", "[Status] IN ('Recorded', 'Approved', 'Returned', 'Rejected')");
 
-                            t.HasCheckConstraint("CK_ProjectExpense_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_ProjectExpense_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -2799,7 +2821,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_ProjectItem_Status", "[Status] IN ('Active', 'Inactive')");
 
-                            t.HasCheckConstraint("CK_ProjectItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_ProjectItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -3365,7 +3387,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_SupplyAgreement_Status", "[Status] IN ('Active', 'Closed')");
 
-                            t.HasCheckConstraint("CK_SupplyAgreement_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_SupplyAgreement_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 

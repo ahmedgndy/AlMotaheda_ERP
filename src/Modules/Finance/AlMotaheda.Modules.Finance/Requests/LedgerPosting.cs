@@ -17,6 +17,13 @@ internal static class LedgerPosting
             ? LedgerAccount.Bank
             : request.SourceCustodyAccountId is not null ? LedgerAccount.Custody : LedgerAccount.Cash;
 
+        // Cash out of a project custody: the treasury recorded that money when the custody was funded, and the custody's
+        // own ledger (Projects) records this outflow. Nothing more is posted here, so it is never counted twice.
+        if (request.FromProjectCustody)
+        {
+            return [];
+        }
+
         var byProject = request.Lines
             .GroupBy(line => line.ProjectId)
             .Select(group => (ProjectId: (int?)group.Key, Amount: group.Sum(line => line.Amount)))

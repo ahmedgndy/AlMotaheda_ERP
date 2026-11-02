@@ -73,7 +73,8 @@ public sealed record PaymentRequestRef(
     DateOnly RequestedDate,
     Guid IdempotencyKey,
     IReadOnlyList<PaymentLine> Lines,
-    int? SourceCustodyAccountId = null);
+    int? SourceCustodyAccountId = null,
+    bool FromProjectCustody = false);
 
 /// <param name="ProjectId">The project, or <c>null</c> when the money spans projects (a worker paid for days on several).</param>
 /// <param name="Lines">What the money pays for, each with its project. An advance has none.</param>
@@ -83,6 +84,13 @@ public sealed record PaymentRequestRef(
 /// custody or a payroll batch), when the payer pays out of money already drawn from the treasury. Only with method
 /// Cash; the request's creator must hold the account. The treasury is then unchanged when the request is paid: the
 /// ledger entry is tagged <c>Custody</c> and the custody gets the outflow, once.
+/// </param>
+/// <param name="FromProjectCustody">
+/// Paid in cash out of the creator's project custody on <paramref name="ProjectId"/> (a ledger Projects keeps), money
+/// already drawn from the treasury: the treasury is unchanged when paid (no Finance ledger entry; the custody's own ledger
+/// records the outflow); the source module
+/// holds the amount on the custody while the request is open, posts it in <see cref="IPaymentSource.SettleAsync"/> and
+/// releases it in <see cref="IPaymentSource.OnClosedAsync"/>. Only with method Cash, a project and no custody account.
 /// </param>
 public sealed record NewPaymentRequest(
     string SourceType,
@@ -99,7 +107,8 @@ public sealed record NewPaymentRequest(
     int CreatedBy,
     IReadOnlyList<PaymentLine> Lines,
     string? Payload = null,
-    int? SourceCustodyAccountId = null);
+    int? SourceCustodyAccountId = null,
+    bool FromProjectCustody = false);
 
 /// <param name="RecordType">One of <see cref="PaidRecordTypes"/>.</param>
 public sealed record PaymentLine(string RecordType, int RecordId, int ProjectId, decimal Amount);

@@ -3,6 +3,7 @@ using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Projects.Common;
 using AlMotaheda.Modules.Finance.Contracts;
+using AlMotaheda.Modules.Procurement.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Data.Configurations;
@@ -59,6 +60,8 @@ internal static class RecordSupplierPayment
         ProjectsDbContext db,
         IProjectAccess access,
         IPaymentRequests requests,
+        ISupplierOrders orders,
+        ICustodyLedger custody,
         PriceControl.PriceExceptionCases cases,
         CompanyClock clock,
         ProjectsLog log,
@@ -177,6 +180,46 @@ internal static class RecordSupplierPayment
             return gated;
         }
 
+        // An approved supply order names who pays it: the request must come from that source (and its holder).
+        var funding = await FundingOfAsync(db, orders, projectId, expenseIds, cancellationToken);
+        if (funding.Problem is { } fundingProblem)
+        {
+            return fundingProblem;
+        }
+
+        var fromProjectCustody = false;
+        int? custodyAccountId = null;
+        if (funding.Source is { } source)
+        {
+            if (source.Kind != OrderFunding.Treasury)
+            {
+                if (source.HolderUserId != caller.UserId)
+                {
+                    return CoreProblems.FundingMismatch($"Order {source.OrderNumber} is paid from a custody held by someone else: only its holder asks to pay it.");
+                }
+
+                if (method != PaymentMethod.Cash)
+                {
+                    errors.Add("method", $"Order {source.OrderNumber} is paid in cash from a custody: the method is Cash.");
+                    return ProjectProblems.Validation(errors);
+                }
+            }
+
+            if (source.Kind == OrderFunding.ProjectCustody)
+            {
+                fromProjectCustody = true;
+            }
+            else if (source.Kind == OrderFunding.FinanceCustody)
+            {
+                if (await requests.CheckCustodySourceAsync(source.CustodyAccountId!.Value, caller.UserId, cancellationToken) != CustodySourceCheck.Ok)
+                {
+                    return CoreProblems.FundingMismatch($"The custody account that funds order {source.OrderNumber} is closed or no longer yours.");
+                }
+
+                custodyAccountId = source.CustodyAccountId;
+            }
+        }
+
         // What is still unpaid, less what open payment requests already hold, in this transaction.
         var shared = SharedTransaction.Of(db);
         var reserved = await requests.ReservedAsync(PaidRecordTypes.ProjectExpense, expenseIds, shared, cancellationToken);
@@ -206,9 +249,26 @@ internal static class RecordSupplierPayment
                     notes,
                     idempotencyKey,
                     caller.UserId,
-                    allocations.Select(line => new PaymentLine(PaidRecordTypes.ProjectExpense, line.ExpenseId, projectId, line.Amount)).ToList()),
+                    allocations.Select(line => new PaymentLine(PaidRecordTypes.ProjectExpense, line.ExpenseId, projectId, line.Amount)).ToList(),
+                    SourceCustodyAccountId: custodyAccountId,
+                    FromProjectCustody: fromProjectCustody),
                 shared,
                 cancellationToken);
+
+            // Paid from the caller's project custody: held on it now (it lowers the balance), posted when paid, released if rejected.
+            if (fromProjectCustody)
+            {
+                await custody.HoldAsync(
+                    new CustodyOutflow(projectId, caller.UserId, amount!.Value, paymentDate!.Value, CustodySourceTypes.SupplierPaymentRequest, created.Id,
+                        nameof(PaymentMethod.Cash), reference ?? created.Number, caller.UserId),
+                    shared,
+                    cancellationToken);
+            }
+        }
+        catch (CustodyRefusedException refused)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return CoreProblems.CustodyRefused(refused.Code, refused.Message);
         }
         catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, PaymentRequestIndexes.IdempotencyKey))
         {
@@ -221,6 +281,34 @@ internal static class RecordSupplierPayment
         log.SupplierPaymentRequested(caller.UserId, projectId, created.Id, supplierId, allocations.Count);
 
         return TypedResults.Created($"/api/payment-requests/{created.Id}", created);
+    }
+
+    private sealed record Funding(OrderFunding? Source, ProblemHttpResult? Problem);
+
+    /// <summary>
+    /// The funding source of the records' supply order (records posted from an invoice of an approved supply order), or
+    /// none for other records. Records of orders with different sources can't share one request.
+    /// </summary>
+    private static async Task<Funding> FundingOfAsync(ProjectsDbContext db, ISupplierOrders orders, int projectId, int[] expenseIds, CancellationToken cancellationToken)
+    {
+        var sources = await db.ProjectExpenses.AsNoTracking()
+            .Where(expense => expense.ProjectId == projectId && expenseIds.Contains(expense.Id) && expense.SourceType == PostedRecordSources.SupplierInvoiceLine && expense.SourceId != null)
+            .Select(expense => expense.SourceId!.Value)
+            .ToListAsync(cancellationToken);
+        if (sources.Count == 0)
+        {
+            return new Funding(null, null);
+        }
+
+        var fundings = (await orders.FundingForInvoiceLinesAsync(sources, cancellationToken)).Values.ToList();
+        var distinct = fundings.DistinctBy(funding => (funding.Kind, funding.HolderUserId, funding.CustodyAccountId)).ToList();
+        if (distinct.Count > 1)
+        {
+            return new Funding(null, CoreProblems.FundingMismatch("These records belong to orders paid from different sources: ask for each source separately."));
+        }
+
+        // A record of a funded order next to records of no order: the funded order still decides.
+        return new Funding(distinct.SingleOrDefault(), null);
     }
 
     private sealed record PaymentContent(int SupplierId, DateOnly PaymentDate, decimal Amount, PaymentMethod Method, IReadOnlyList<(int ExpenseId, decimal Amount)> Allocations);

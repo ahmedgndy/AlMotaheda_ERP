@@ -42,6 +42,20 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(50)");
 
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<DateTime?>("InspectedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("InspectedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("InspectionNote")
+                        .HasMaxLength(1000)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(1000)");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .IsUnicode(true)
@@ -64,7 +78,25 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                     b.Property<DateOnly>("ReceivedOn")
                         .HasColumnType("date");
 
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .HasColumnType("nvarchar(30)")
+                        .HasDefaultValue("PendingInspection");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_GoodsReceipt_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("Number")
                         .IsUnique()
@@ -74,7 +106,12 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
 
                     b.HasIndex(new[] { "ProjectId", "Id" }, "IX_GoodsReceipt_Project");
 
-                    b.ToTable("GoodsReceipt", "proc");
+                    b.ToTable("GoodsReceipt", "proc", t =>
+                        {
+                            t.HasCheckConstraint("CK_GoodsReceipt_Inspected", "[Status] = 'PendingInspection' OR ([InspectedAt] IS NOT NULL AND [InspectedBy] IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_GoodsReceipt_Status", "[Status] IN ('PendingInspection', 'Accepted', 'PartiallyAccepted', 'Rejected')");
+                        });
                 });
 
             modelBuilder.Entity("AlMotaheda.Modules.Procurement.Data.GoodsReceiptLine", b =>
@@ -84,6 +121,10 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<decimal?>("AcceptedQuantity")
+                        .HasPrecision(18, 3)
+                        .HasColumnType("decimal(18,3)");
 
                     b.Property<int>("OrderLineId")
                         .HasColumnType("int");
@@ -101,10 +142,12 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
 
                     b.HasIndex(new[] { "OrderLineId" }, "IX_GoodsReceiptLine_OrderLineId");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "OrderLineId" }, "IX_GoodsReceiptLine_OrderLineId"), new[] { "Quantity" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "OrderLineId" }, "IX_GoodsReceiptLine_OrderLineId"), new[] { "Quantity", "AcceptedQuantity" });
 
                     b.ToTable("GoodsReceiptLine", "proc", t =>
                         {
+                            t.HasCheckConstraint("CK_GoodsReceiptLine_Accepted", "[AcceptedQuantity] IS NULL OR ([AcceptedQuantity] >= 0 AND [AcceptedQuantity] <= [Quantity])");
+
                             t.HasCheckConstraint("CK_GoodsReceiptLine_Quantity", "[Quantity] > 0");
                         });
                 });
@@ -180,6 +223,22 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                     b.Property<DateOnly?>("ExpectedDelivery")
                         .HasColumnType("date");
 
+                    b.Property<int?>("FundingCustodyAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("FundingHolderUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("FundingKind")
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<DateTime?>("FundingSetAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("FundingSetBy")
+                        .HasColumnType("int");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .IsUnicode(true)
@@ -248,7 +307,52 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_PurchaseOrder_Cancelled", "[Status] <> 'Cancelled' OR ([CancelledAt] IS NOT NULL AND [CancelReason] IS NOT NULL)");
 
+                            t.HasCheckConstraint("CK_PurchaseOrder_Funding", "[FundingKind] IS NULL OR ([FundingKind] = 'ProjectCustody' AND [FundingHolderUserId] IS NOT NULL AND [FundingCustodyAccountId] IS NULL) OR ([FundingKind] = 'FinanceCustody' AND [FundingHolderUserId] IS NOT NULL AND [FundingCustodyAccountId] IS NOT NULL) OR ([FundingKind] = 'Treasury' AND [FundingHolderUserId] IS NULL AND [FundingCustodyAccountId] IS NULL)");
+
                             t.HasCheckConstraint("CK_PurchaseOrder_Status", "[Status] IN ('Issued', 'PartiallyReceived', 'Received', 'Cancelled')");
+                        });
+                });
+
+            modelBuilder.Entity("AlMotaheda.Modules.Procurement.Data.PurchaseOrderFundingChange", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<DateTime>("ChangedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("ChangedBy")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("CustodyAccountId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("HolderUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)");
+
+                    b.Property<int>("OrderId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(1000)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(1000)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "OrderId" }, "IX_PurchaseOrderFundingChange_OrderId");
+
+                    b.ToTable("PurchaseOrderFundingChange", "proc", t =>
+                        {
+                            t.HasCheckConstraint("CK_PurchaseOrderFundingChange_Kind", "[Kind] IN ('ProjectCustody', 'FinanceCustody', 'Treasury')");
                         });
                 });
 
@@ -554,6 +658,16 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                     b.Property<int>("CreatedBy")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .HasColumnType("nvarchar(20)")
+                        .HasDefaultValue("Purchase");
+
                     b.Property<DateOnly?>("NeededBy")
                         .HasColumnType("date");
 
@@ -584,7 +698,15 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         .HasMaxLength(30)
                         .HasColumnType("nvarchar(30)");
 
+                    b.Property<int?>("SupplierId")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_Requisition_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("Number")
                         .IsUnique()
@@ -594,9 +716,16 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
 
                     b.HasIndex(new[] { "Status", "Id" }, "IX_Requisition_Status");
 
+                    b.HasIndex(new[] { "SupplierId", "Id" }, "IX_Requisition_Supplier")
+                        .HasFilter("[SupplierId] IS NOT NULL");
+
                     b.ToTable("Requisition", "proc", t =>
                         {
+                            t.HasCheckConstraint("CK_Requisition_Kind", "[Kind] IN ('Purchase', 'Supply')");
+
                             t.HasCheckConstraint("CK_Requisition_Status", "[Status] IN ('Submitted', 'ManagerApproved', 'Approved', 'Ordered', 'Rejected', 'Cancelled')");
+
+                            t.HasCheckConstraint("CK_Requisition_Supplier", "([Kind] = 'Supply' AND [SupplierId] IS NOT NULL) OR ([Kind] = 'Purchase' AND [SupplierId] IS NULL)");
                         });
                 });
 
@@ -674,15 +803,46 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<string>("PriceCheck")
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)");
+
+                    b.Property<int?>("PriceExceptionId")
+                        .HasColumnType("int");
+
                     b.Property<int?>("PriceItemId")
                         .HasColumnType("int");
+
+                    b.Property<int?>("PriceRangeId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("PriceVariancePercent")
+                        .HasPrecision(9, 2)
+                        .HasColumnType("decimal(9,2)");
 
                     b.Property<int?>("ProjectItemId")
                         .HasColumnType("int");
 
+                    b.Property<decimal?>("ProposedUnitPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<decimal>("Quantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
+
+                    b.Property<decimal?>("ReferenceMaxPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("ReferenceMinPrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("ReferencePrice")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
 
                     b.Property<int>("RequisitionId")
                         .HasColumnType("int");
@@ -703,7 +863,7 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_RequisitionLine_Quantity", "[Quantity] > 0");
 
-                            t.HasCheckConstraint("CK_RequisitionLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_RequisitionLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -917,6 +1077,15 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                         .IsRequired();
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Procurement.Data.PurchaseOrderFundingChange", b =>
+                {
+                    b.HasOne("AlMotaheda.Modules.Procurement.Data.PurchaseOrder", null)
+                        .WithMany("FundingChanges")
+                        .HasForeignKey("OrderId")
+                        .OnDelete(DeleteBehavior.NoAction)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Procurement.Data.PurchaseOrderLine", b =>
                 {
                     b.HasOne("AlMotaheda.Modules.Procurement.Data.PurchaseOrder", null)
@@ -1023,6 +1192,8 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
 
             modelBuilder.Entity("AlMotaheda.Modules.Procurement.Data.PurchaseOrder", b =>
                 {
+                    b.Navigation("FundingChanges");
+
                     b.Navigation("Lines");
 
                     b.Navigation("Revisions");

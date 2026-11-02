@@ -37,6 +37,13 @@ public sealed class ProcurementApiSecurityTests
         { "GET", "/api/procurement/supplier-invoices/1", "procurement:V" },
         { "POST", "/api/procurement/purchase-orders/1/invoices", "finance:C" },
         { "POST", "/api/procurement/supplier-invoices/1/resolve", "finance:A" },
+        { "POST", "/api/procurement/supply-requests", "procurement:C" },
+        { "GET", "/api/procurement/supply-requests", "procurement:V" },
+        { "GET", "/api/procurement/supply-requests/1", "procurement:V" },
+        { "POST", "/api/procurement/supply-requests/1/approve", "procurement:A" },
+        { "POST", "/api/procurement/supply-requests/1/reject", "procurement:A" },
+        { "POST", "/api/procurement/purchase-orders/1/funding", "procurement:A" },
+        { "POST", "/api/procurement/goods-receipts/1/inspect", "procurement:A" },
     };
 
     /// <summary>The Executive-only steps (role check first, then the database).</summary>

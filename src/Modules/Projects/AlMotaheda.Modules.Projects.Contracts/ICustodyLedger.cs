@@ -46,6 +46,13 @@ public static class CustodySourceTypes
     public const string SubcontractCashPayment = "SubcontractCashPayment";
 
     /// <summary>
+    /// A supplier payment request paid in cash from the requester's project custody (an approved supply order funded by
+    /// it): held when asked, posted when Finance pays it, released when it is rejected, cancelled or its payment voided.
+    /// The source id is the Finance payment request.
+    /// </summary>
+    public const string SupplierPaymentRequest = "SupplierPaymentRequest";
+
+    /// <summary>
     /// A rental the Executive approved to be paid from the requester's custody (Fleet equipment request): its total is
     /// held when approved, released if the request is cancelled before it starts, and final when the machine is returned.
     /// </summary>

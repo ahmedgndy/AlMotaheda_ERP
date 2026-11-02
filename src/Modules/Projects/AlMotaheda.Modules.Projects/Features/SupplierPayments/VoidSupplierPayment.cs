@@ -37,6 +37,7 @@ internal static class VoidSupplierPayment
         ProjectsDbContext db,
         IProjectAccess access,
         IPaymentRequests requests,
+        ICustodyLedger custody,
         CompanyClock clock,
         ProjectsLog log,
         CancellationToken cancellationToken)
@@ -96,6 +97,12 @@ internal static class VoidSupplierPayment
         }
 
         await requests.ReverseAsync(PaymentSourceTypes.SupplierPayment, payment.Id, reason!, caller.UserId, SharedTransaction.Of(db), cancellationToken);
+
+        // Paid from the requester's project custody: the voided payment's cash goes back to that custody.
+        if (await requests.FindByKeyAsync(payment.IdempotencyKey, cancellationToken) is { FromProjectCustody: true } paid)
+        {
+            await custody.ReleaseAsync(CustodySourceTypes.SupplierPaymentRequest, paid.Id, SharedTransaction.Of(db), cancellationToken);
+        }
         await transaction.CommitAsync(cancellationToken);
         log.SupplierPaymentVoided(caller.UserId, projectId, payment.Id);
 

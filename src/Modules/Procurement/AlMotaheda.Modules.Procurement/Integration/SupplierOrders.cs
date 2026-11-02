@@ -37,6 +37,10 @@ internal sealed class SupplierOrders(ProcurementDbContext db) : ISupplierOrders
                 order.Status,
                 order.ExpectedDelivery,
                 order.CreatedAt,
+                order.RequisitionId,
+                order.FundingKind,
+                order.FundingHolderUserId,
+                line.PriceItemId,
                 line.ProjectItemId,
                 line.Description,
                 line.Unit,
@@ -52,18 +56,84 @@ internal sealed class SupplierOrders(ProcurementDbContext db) : ISupplierOrders
         }
 
         var ids = lines.Select(line => line.Id).ToList();
-        var received = await ChainQuantities.ReceivedAsync(db, ids, cancellationToken);
+        var totals = await ChainQuantities.ReceiptTotalsAsync(db, ids, cancellationToken);
         var invoiced = await ChainQuantities.InvoicedAsync(db, ids, cancellationToken);
 
         return lines.Select(line =>
             {
                 var invoicedQuantity = invoiced.GetValueOrDefault(line.Id);
+                var received = totals.GetValueOrDefault(line.Id) ?? ReceiptTotals.None;
                 var committed = line.Status == PurchaseOrderStatus.Cancelled ? 0 : ProcurementRules.Committed(line.Quantity, invoicedQuantity, line.UnitPrice);
                 return new SupplierOrderLine(
                     line.OrderId, line.Number, line.ProjectId, line.SupplierId, line.Id, line.ProjectItemId, line.Description, line.Unit, line.Quantity,
-                    line.UnitPrice, ProcurementRules.Amount(line.Quantity, line.UnitPrice), received.GetValueOrDefault(line.Id), invoicedQuantity,
-                    committed, line.Status.ToString(), line.ExpectedDelivery, DateOnly.FromDateTime(line.CreatedAt));
+                    line.UnitPrice, ProcurementRules.Amount(line.Quantity, line.UnitPrice), received.Counted, invoicedQuantity,
+                    committed, line.Status.ToString(), line.ExpectedDelivery, DateOnly.FromDateTime(line.CreatedAt),
+                    received.Delivered, received.Accepted, received.Pending, line.RequisitionId, line.FundingKind?.ToString(), line.FundingHolderUserId, line.PriceItemId);
             })
             .ToList();
+    }
+
+    public async Task<IReadOnlyList<SupplyRequestSummary>> SupplyRequestsAsync(int? projectId, int? supplierId, CancellationToken cancellationToken)
+    {
+        if (projectId is null && supplierId is null)
+        {
+            return [];
+        }
+
+        var query = db.Requisitions.AsNoTracking().Where(requisition => requisition.Kind == RequisitionKind.Supply);
+        if (projectId is { } project)
+        {
+            query = query.Where(requisition => requisition.ProjectId == project);
+        }
+
+        if (supplierId is { } supplier)
+        {
+            query = query.Where(requisition => requisition.SupplierId == supplier);
+        }
+
+        var requisitions = await query.Include(requisition => requisition.Lines).OrderByDescending(requisition => requisition.Id).ToListAsync(cancellationToken);
+        var ids = requisitions.Select(requisition => requisition.Id).ToList();
+        var orders = await db.PurchaseOrders.AsNoTracking().Where(order => ids.Contains(order.RequisitionId) && order.Status != PurchaseOrderStatus.Cancelled)
+            .Select(order => new { order.RequisitionId, order.Id }).ToListAsync(cancellationToken);
+
+        return requisitions.Select(requisition => new SupplyRequestSummary(
+                requisition.Id, requisition.Number, requisition.ProjectId, requisition.SupplierId!.Value, requisition.Status.ToString(),
+                requisition.Lines.Sum(line => line.ProposedUnitPrice is { } price ? ProcurementRules.Amount(line.Quantity, price) : 0),
+                requisition.CreatedBy, requisition.CreatedAt, orders.FirstOrDefault(order => order.RequisitionId == requisition.Id)?.Id,
+                requisition.Lines.OrderBy(line => line.Id).Select(line => new SupplyRequestLineSummary(
+                    line.Id, line.PriceItemId, line.ProjectItemId, line.Description, line.Unit, line.Quantity, line.ProposedUnitPrice, line.PriceCheck)).ToList()))
+            .ToList();
+    }
+
+    public async Task<IReadOnlyDictionary<int, int>> OrderLinesOfInvoiceLinesAsync(IReadOnlyCollection<int> invoiceLineIds, CancellationToken cancellationToken) =>
+        invoiceLineIds.Count == 0
+            ? new Dictionary<int, int>()
+            : await db.SupplierInvoiceLines.AsNoTracking().Where(line => invoiceLineIds.Contains(line.Id))
+                .ToDictionaryAsync(line => line.Id, line => line.OrderLineId, cancellationToken);
+
+    public async Task<IReadOnlyDictionary<int, OrderFunding>> FundingForInvoiceLinesAsync(IReadOnlyCollection<int> invoiceLineIds, CancellationToken cancellationToken)
+    {
+        if (invoiceLineIds.Count == 0)
+        {
+            return new Dictionary<int, OrderFunding>();
+        }
+
+        var rows = await db.SupplierInvoiceLines.AsNoTracking()
+            .Where(line => invoiceLineIds.Contains(line.Id))
+            .Join(db.SupplierInvoices, line => line.InvoiceId, invoice => invoice.Id, (line, invoice) => new { line.Id, invoice.OrderId })
+            .Join(db.PurchaseOrders.Where(order => order.FundingKind != null), line => line.OrderId, order => order.Id, (line, order) => new
+            {
+                line.Id,
+                order.Number,
+                order.ProjectId,
+                OrderId = order.Id,
+                order.FundingKind,
+                order.FundingHolderUserId,
+                order.FundingCustodyAccountId,
+            })
+            .ToListAsync(cancellationToken);
+        return rows.ToDictionary(
+            row => row.Id,
+            row => new OrderFunding(row.OrderId, row.Number, row.ProjectId, row.FundingKind!.Value.ToString(), row.FundingHolderUserId, row.FundingCustodyAccountId));
     }
 }

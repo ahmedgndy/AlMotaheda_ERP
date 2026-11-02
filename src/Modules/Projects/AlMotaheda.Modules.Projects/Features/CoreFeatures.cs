@@ -28,6 +28,7 @@ internal static class CoreFeatures
     public static void Map(IEndpointRouteBuilder api, IEndpointRouteBuilder projects)
     {
         ListSuppliers.Map(api);
+        SupplierDirectory.Map(api);
         CreateSupplier.Map(api);
         UpdateSupplier.Map(api);
         ReviewSupplier.Map(api);

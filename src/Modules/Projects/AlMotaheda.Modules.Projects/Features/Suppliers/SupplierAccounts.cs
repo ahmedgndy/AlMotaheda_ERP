@@ -106,6 +106,100 @@ internal sealed record SupplierLedgerEntry(
     int? RecordedBy);
 
 /// <summary>
+/// One order line of the supplier: what was ordered (a commitment), delivered and accepted on site, what is still to
+/// come, what its invoices made owed and what was paid. Ordered, accepted, invoiced and paid are separate figures and are
+/// never added together; <see cref="Dealing"/> is Current until the line is fully accepted, invoiced and paid.
+/// </summary>
+/// <param name="InvoiceStatus">NotInvoiced, PartiallyInvoiced or Invoiced (by quantity).</param>
+/// <param name="PaymentStatus">NotDue (nothing invoiced), Unpaid, PartiallyPaid or Paid (of what is invoiced).</param>
+internal sealed record SupplierSupplyOrderView(
+    int OrderId,
+    string OrderNumber,
+    int OrderLineId,
+    int? RequisitionId,
+    int ProjectId,
+    string? ProjectCode,
+    int? ProjectItemId,
+    string? ProjectItemNameAr,
+    string? ProjectItemNameEn,
+    string? MainItemNameAr,
+    string? MainItemNameEn,
+    string Material,
+    string Unit,
+    decimal Ordered,
+    decimal Delivered,
+    decimal Accepted,
+    decimal PendingInspection,
+    decimal Remaining,
+    decimal UnitPrice,
+    decimal OrderValue,
+    decimal AcceptedValue,
+    decimal RemainingValue,
+    decimal InvoicedQuantity,
+    decimal InvoicedAmount,
+    decimal Paid,
+    decimal PendingPayment,
+    string InvoiceStatus,
+    string PaymentStatus,
+    string Status,
+    string? FundingKind,
+    string Dealing)
+{
+    public static SupplierSupplyOrderView Of(
+        SupplierOrderLine line, string? projectCode, string? itemAr, string? itemEn, string? mainAr, string? mainEn, decimal invoicedAmount, decimal paid, decimal pending)
+    {
+        var cancelled = line.Status == "Cancelled";
+        var remaining = cancelled ? 0 : Math.Max(0, line.OrderedQuantity - line.ReceivedQuantity);
+        var invoiceStatus = line.InvoicedQuantity <= 0 ? "NotInvoiced" : line.InvoicedQuantity >= line.OrderedQuantity ? "Invoiced" : "PartiallyInvoiced";
+        var paymentStatus = invoicedAmount <= 0 ? "NotDue" : paid <= 0 ? "Unpaid" : paid >= invoicedAmount ? "Paid" : "PartiallyPaid";
+        var settled = cancelled
+            ? invoicedAmount - paid <= 0
+            : line.AcceptedQuantity >= line.OrderedQuantity && invoiceStatus == "Invoiced" && paymentStatus == "Paid";
+        return new SupplierSupplyOrderView(
+            line.OrderId, line.OrderNumber, line.OrderLineId, line.RequisitionId, line.ProjectId, projectCode, line.ProjectItemId, itemAr, itemEn, mainAr, mainEn,
+            line.Description, line.Unit, line.OrderedQuantity, line.DeliveredQuantity, line.AcceptedQuantity, line.PendingInspectionQuantity, remaining,
+            line.UnitPrice, cancelled ? 0 : line.OrderedValue, Money(line.AcceptedQuantity * line.UnitPrice), Money(remaining * line.UnitPrice),
+            line.InvoicedQuantity, invoicedAmount, paid, pending, invoiceStatus, paymentStatus, line.Status, line.FundingKind,
+            settled ? SupplierDealings.Settled : SupplierDealings.Current);
+    }
+
+    private static decimal Money(decimal value) => decimal.Round(value, 2, MidpointRounding.AwayFromZero);
+}
+
+/// <param name="OrderedValue">Approved supply orders not cancelled: a commitment, never owed by itself.</param>
+/// <param name="AcceptedValue">Accepted on site at the order price: delivered and accepted, owed once invoiced.</param>
+/// <param name="UndeliveredValue">What the open orders still have to deliver, at the order price.</param>
+/// <param name="InvoicedAmount">Posted invoices of these orders (part of the recognized obligations).</param>
+/// <param name="PendingSupplyRequests">Supply requests waiting for review: neither ordered nor owed.</param>
+internal sealed record SupplierSupplyTotals(
+    decimal OrderedValue,
+    decimal AcceptedValue,
+    decimal UndeliveredValue,
+    decimal InvoicedAmount,
+    decimal Paid,
+    int PendingSupplyRequests,
+    decimal PendingSupplyRequestsValue,
+    int CurrentOrders,
+    int SettledOrders)
+{
+    public static SupplierSupplyTotals Of(IReadOnlyCollection<SupplierSupplyOrderView> lines, IReadOnlyCollection<SupplyRequestSummary> requests)
+    {
+        var pending = requests.Where(request => request.Status == "Submitted").ToList();
+        var byOrder = lines.GroupBy(line => line.OrderId).ToList();
+        return new SupplierSupplyTotals(
+            lines.Sum(line => line.OrderValue),
+            lines.Sum(line => line.AcceptedValue),
+            lines.Sum(line => line.RemainingValue),
+            lines.Sum(line => line.InvoicedAmount),
+            lines.Sum(line => line.Paid),
+            pending.Count,
+            pending.Sum(request => request.Total),
+            byOrder.Count(group => group.Any(line => line.Dealing == SupplierDealings.Current)),
+            byOrder.Count(group => group.All(line => line.Dealing == SupplierDealings.Settled)));
+    }
+}
+
+/// <summary>
 /// The supplier screens with money: a project's suppliers (the workspace's "شركات التوريد" section) and one supplier's
 /// company account across the projects the caller may see. projects See money. Every figure comes from
 /// <see cref="SupplierFigures"/>, so the project page, the company page and the work-item breakdown can't disagree.
@@ -212,7 +306,10 @@ internal static class SupplierAccounts
         decimal PendingPayments = 0,
         IReadOnlyList<SupplyAgreementView>? Agreements = null,
         IReadOnlyList<SupplierPriceView>? Prices = null,
-        IReadOnlyList<SupplierItemRef>? WorkItems = null);
+        IReadOnlyList<SupplierItemRef>? WorkItems = null,
+        SupplierSupplyTotals? SupplyTotals = null,
+        IReadOnlyList<SupplierSupplyOrderView>? SupplyOrders = null,
+        IReadOnlyList<SupplyRequestSummary>? SupplyRequests = null);
 
     /// <summary>
     /// One supplier across the projects the caller may see (an Executive or an Accountant sees all). A project the
@@ -327,9 +424,35 @@ internal static class SupplierAccounts
             .Reverse()
             .ToList();
 
+        // The supply history per order line: ordered, delivered, accepted and remaining from Procurement's receipts;
+        // invoiced and paid from the supply records its invoices became (the same records the totals above count).
+        var supplyRequests = (await orders.SupplyRequestsAsync(null, supplierId, cancellationToken)).Where(request => Shown(request.ProjectId)).ToList();
+        var posted = await db.ProjectExpenses.AsNoTracking()
+            .Where(expense => expense.SupplierId == supplierId && expense.SourceType == PostedRecordSources.SupplierInvoiceLine && expense.SourceId != null)
+            .Select(expense => new { expense.Id, SourceId = expense.SourceId!.Value })
+            .ToListAsync(cancellationToken);
+        var orderLineOf = await orders.OrderLinesOfInvoiceLinesAsync(posted.Select(row => row.SourceId).ToList(), cancellationToken);
+        var recordById = records.ToDictionary(record => record.ExpenseId);
+        var postedByOrderLine = posted
+            .Where(row => orderLineOf.ContainsKey(row.SourceId) && recordById.ContainsKey(row.Id))
+            .GroupBy(row => orderLineOf[row.SourceId])
+            .ToDictionary(group => group.Key, group => group.Select(row => recordById[row.Id]).ToList());
+        var supplyOrders = lines.Select(line =>
+            {
+                var project = projects.GetValueOrDefault(line.ProjectId);
+                var item = line.ProjectItemId is { } itemId ? items.GetValueOrDefault(itemId) : null;
+                var parent = item?.ParentItemId is { } parentId ? parents.GetValueOrDefault(parentId) : null;
+                var invoicedRecords = postedByOrderLine.GetValueOrDefault(line.OrderLineId) ?? [];
+                return SupplierSupplyOrderView.Of(line, project?.Code, item?.NameAr, item?.NameEn, parent?.NameAr, parent?.NameEn,
+                    invoicedRecords.Sum(record => record.Amount), invoicedRecords.Sum(record => Expenses.ExpenseSettlement.Paid(record.Settlement)), Held(invoicedRecords));
+            })
+            .OrderBy(order => order.Dealing == SupplierDealings.Settled).ThenByDescending(order => order.OrderId).ThenBy(order => order.OrderLineId)
+            .ToList();
+
         return TypedResults.Ok(new AccountResponse(
             supplier.Id, supplier.NameAr, supplier.NameEn, supplier.Kind.ToString(), supplier.Status.ToString(), SupplierFigures.Of(records, lines), perProject,
             ledger.Skip((page - 1) * pageSize).Take(pageSize).ToList(), page, pageSize, ledger.Count,
-            Held(records), agreementViews, prices, workItems));
+            Held(records), agreementViews, prices, workItems,
+            SupplierSupplyTotals.Of(supplyOrders, supplyRequests), supplyOrders, supplyRequests));
     }
 }

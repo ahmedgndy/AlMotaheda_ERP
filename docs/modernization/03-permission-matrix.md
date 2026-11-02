@@ -37,7 +37,7 @@ any role's defaults on the Roles page; this table is the seed.
 | accounts | VCEAF | | | | V | | | |
 | settings | VCEAF | | | | | | | |
 | **hr** | **VCEAF** | | | | **VAF** | | **VCEF** | |
-| **procurement** | **VCEAF** | **VCAF** | **VC** | | **VAF** | | | **VCEF** |
+| **procurement** | **VCEAF** | **VCAF** | **VC** | | **VCAF** | | | **VCEF** |
 
 ## 3. What each letter means in the new modules
 

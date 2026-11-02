@@ -141,8 +141,11 @@ public sealed class ChainTests(SqlServerFixture database)
             lines = new[] { new { requisitionLineId = requisition.GetProperty("lines")[0].GetProperty("id").GetInt32(), quantity = 2m, unitPrice = 38_000m } },
         }, HttpStatusCode.Created);
         var orderLine = order.GetProperty("lines")[0].GetProperty("id").GetInt32();
-        await Send(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.GetProperty("id").GetInt32()}/receipts",
+        var receipt = await Send(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.GetProperty("id").GetInt32()}/receipts",
             new { receivedOn = today, lines = new[] { new { orderLineId = orderLine, quantity = 2m } } }, HttpStatusCode.Created);
+        // Inspected by someone else: only an accepted quantity can be invoiced.
+        await Send(api, cast.Accountant, HttpMethod.Post, $"/api/procurement/goods-receipts/{receipt.GetProperty("id").GetInt32()}/inspect",
+            new { lines = new[] { new { orderLineId = orderLine, acceptedQuantity = 2m } }, rowVersion = receipt.GetProperty("rowVersion").GetString() });
         var invoice = await Send(api, cast.Accountant, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.GetProperty("id").GetInt32()}/invoices",
             new { invoiceNo = "EZ-77", invoiceDate = today, lines = new[] { new { orderLineId = orderLine, quantity = 2m, unitPrice = 38_000m } } }, HttpStatusCode.Created);
         var record = invoice.GetProperty("lines")[0].GetProperty("postedRecordId").GetInt32();

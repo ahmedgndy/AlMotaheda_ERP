@@ -425,9 +425,9 @@ internal static class ChangeOrder
             line.UnitPrice = change.UnitPrice!.Value;
         }
 
-        order.Received(
-            order.Lines.Any(line => received.GetValueOrDefault(line.Id) > 0),
-            order.Lines.All(line => received.GetValueOrDefault(line.Id) >= line.Quantity));
+        var totals = await ChainQuantities.ReceiptTotalsAsync(db, lineIds, cancellationToken);
+        var (anything, everything) = ProcurementRules.ReceiptState(order.Lines.Select(line => (line.Quantity, totals.GetValueOrDefault(line.Id) ?? ReceiptTotals.None)));
+        order.Received(anything, everything);
         await ReopenRequisitionAsync(db, order, caller.UserId, now, cancellationToken);
 
         db.Entry(order).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
