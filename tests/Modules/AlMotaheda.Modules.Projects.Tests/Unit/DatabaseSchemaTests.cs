@@ -35,7 +35,7 @@ public sealed class DatabaseSchemaTests
     [Theory]
     [InlineData("CREATE UNIQUE INDEX [UX_Project_Code] ON [projects].[Project] ([Code])")]
     [InlineData("CONSTRAINT [CK_CustodyEntry_Kind] CHECK ([Kind] IN ('Funding', 'Return', 'Payroll', 'AdjustmentIn', 'AdjustmentOut', 'Payment'))")]
-    [InlineData("CONSTRAINT [CK_PriceException_SourceType] CHECK ([SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate'))")]
+    [InlineData("CONSTRAINT [CK_PriceException_SourceType] CHECK ([SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate', 'SupplyRequestLine'))")]
     [InlineData("CREATE INDEX [IX_Project_Status] ON [projects].[Project] ([Status])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveUser] ON [projects].[ProjectMember] ([ProjectId], [UserId]) WHERE [EndDate] IS NULL")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveManager] ON [projects].[ProjectMember] ([ProjectId]) WHERE [Responsibility] = 'ProjectManager' AND [EndDate] IS NULL")]
