@@ -20,7 +20,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialAccess", "AddHrRole", "AddPurchasingRole", "EngineerSubcontractRequests", "EngineerCustodyDefaults", "EngineerEquipmentRequests", "EngineerSeesOwnCustody", "EngineersAndManagersRequestPayments"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialAccess", "AddHrRole", "AddPurchasingRole", "EngineerSubcontractRequests", "EngineerCustodyDefaults", "EngineerEquipmentRequests", "EngineerSeesOwnCustody", "EngineersAndManagersRequestPayments", "AccountantsRequestSupplies"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]

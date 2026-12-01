@@ -27,6 +27,9 @@ internal sealed class PaymentRequestConfiguration : IEntityTypeConfiguration<Pay
             table.HasCheckConstraint("CK_PaymentRequest_Amount", "[Amount] > 0");
             // Cash out of a custody is cash: a bank transfer or cheque never names a custody account.
             table.HasCheckConstraint("CK_PaymentRequest_CustodySource", "[SourceCustodyAccountId] IS NULL OR [Method] = 'Cash'");
+            // Cash out of the creator's project custody: cash, on a project, and not also a Finance custody account.
+            table.HasCheckConstraint("CK_PaymentRequest_ProjectCustody",
+                "[FromProjectCustody] = 0 OR ([Method] = 'Cash' AND [ProjectId] IS NOT NULL AND [SourceCustodyAccountId] IS NULL)");
             // Paid and Reversed requests always know when the money left and which payment row it became.
             table.HasCheckConstraint("CK_PaymentRequest_Paid",
                 "[Status] NOT IN ('Paid', 'Reversed') OR ([PaidOn] IS NOT NULL AND [SourcePaymentId] IS NOT NULL)");

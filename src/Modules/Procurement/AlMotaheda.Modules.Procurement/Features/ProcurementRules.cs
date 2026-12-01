@@ -9,6 +9,16 @@ internal static class ProcurementRules
     /// <summary>What a PR line still needs: approved quantity − ordered on orders not cancelled.</summary>
     public static decimal StillNeeded(decimal requested, decimal ordered) => Math.Max(0, requested - ordered);
 
+    /// <summary>
+    /// An order's receipt status from its lines: Received when every line is accepted in full; PartiallyReceived when
+    /// anything is accepted or waiting for inspection; Issued otherwise (nothing yet, or everything rejected).
+    /// </summary>
+    public static (bool Anything, bool Everything) ReceiptState(IEnumerable<(decimal Ordered, ReceiptTotals Totals)> lines)
+    {
+        var list = lines.ToList();
+        return (list.Any(line => line.Totals.Counted > 0), list.Count > 0 && list.All(line => line.Totals.Accepted >= line.Ordered));
+    }
+
     /// <summary>What can still be received on a PO line (no over-delivery).</summary>
     public static decimal StillDue(decimal ordered, decimal received) => Math.Max(0, ordered - received);
 
@@ -31,6 +41,19 @@ internal static class ProcurementRules
         Amount(Math.Max(0, ordered - invoiced), unitPrice);
 }
 
+/// <param name="Delivered">Everything that arrived, rejected included.</param>
+/// <param name="Accepted">Accepted at inspection.</param>
+/// <param name="Pending">Arrived and waiting for inspection.</param>
+internal sealed record ReceiptTotals(decimal Delivered, decimal Accepted, decimal Pending)
+{
+    public static readonly ReceiptTotals None = new(0, 0, 0);
+
+    /// <summary>What counts against the order: accepted plus waiting.</summary>
+    public decimal Counted => Accepted + Pending;
+
+    public decimal Rejected => Delivered - Accepted - Pending;
+}
+
 /// <summary>Reads how far each line has gone down the chain. Every figure is summed in SQL.</summary>
 internal static class ChainQuantities
 {
@@ -42,12 +65,37 @@ internal static class ChainQuantities
             .Select(group => new { group.Key, Quantity = group.Sum(line => line.Quantity) })
             .ToDictionaryAsync(entry => entry.Key, entry => entry.Quantity, cancellationToken);
 
+    /// <summary>
+    /// What counts against each order line: accepted plus waiting for inspection. A rejected quantity doesn't count, so
+    /// the supplier can deliver it again within the order.
+    /// </summary>
     public static async Task<Dictionary<int, decimal>> ReceivedAsync(ProcurementDbContext db, IReadOnlyCollection<int> orderLineIds, CancellationToken cancellationToken) =>
+        (await ReceiptTotalsAsync(db, orderLineIds, cancellationToken)).ToDictionary(entry => entry.Key, entry => entry.Value.Counted);
+
+    /// <summary>Accepted at inspection: the only quantity that can be invoiced.</summary>
+    public static async Task<Dictionary<int, decimal>> AcceptedAsync(ProcurementDbContext db, IReadOnlyCollection<int> orderLineIds, CancellationToken cancellationToken) =>
+        (await ReceiptTotalsAsync(db, orderLineIds, cancellationToken)).ToDictionary(entry => entry.Key, entry => entry.Value.Accepted);
+
+    /// <summary>Delivered, accepted and waiting for inspection per order line, summed in SQL from the receipt lines (never stored).</summary>
+    public static async Task<Dictionary<int, ReceiptTotals>> ReceiptTotalsAsync(ProcurementDbContext db, IReadOnlyCollection<int> orderLineIds, CancellationToken cancellationToken) =>
         await db.GoodsReceiptLines.AsNoTracking()
             .Where(line => orderLineIds.Contains(line.OrderLineId))
+            .Join(db.GoodsReceipts, line => line.ReceiptId, receipt => receipt.Id, (line, receipt) => new
+            {
+                line.OrderLineId,
+                line.Quantity,
+                line.AcceptedQuantity,
+                Pending = receipt.Status == ReceiptStatus.PendingInspection,
+            })
             .GroupBy(line => line.OrderLineId)
-            .Select(group => new { group.Key, Quantity = group.Sum(line => line.Quantity) })
-            .ToDictionaryAsync(entry => entry.Key, entry => entry.Quantity, cancellationToken);
+            .Select(group => new
+            {
+                group.Key,
+                Delivered = group.Sum(line => line.Quantity),
+                Accepted = group.Sum(line => line.AcceptedQuantity ?? 0),
+                Pending = group.Sum(line => line.Pending ? line.Quantity : 0),
+            })
+            .ToDictionaryAsync(entry => entry.Key, entry => new ReceiptTotals(entry.Delivered, entry.Accepted, entry.Pending), cancellationToken);
 
     public static async Task<Dictionary<int, decimal>> InvoicedAsync(ProcurementDbContext db, IReadOnlyCollection<int> orderLineIds, CancellationToken cancellationToken) =>
         await db.SupplierInvoiceLines.AsNoTracking()

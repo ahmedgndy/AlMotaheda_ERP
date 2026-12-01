@@ -95,6 +95,13 @@ internal sealed class PaymentRequestWorkflow(
             return problem;
         }
 
+        // Rejected or cancelled before it was paid: the source releases what it held for the request (a custody hold), once.
+        if (before != request.Status && request.Status is PaymentRequestStatus.Rejected or PaymentRequestStatus.Cancelled
+            && sources.SingleOrDefault(candidate => candidate.SourceType == request.SourceType) is { } closedSource)
+        {
+            await closedSource.OnClosedAsync(request.Id, SharedTransaction.Of(db), cancellationToken);
+        }
+
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -176,7 +183,7 @@ internal sealed class PaymentRequestWorkflow(
         }
 
         // Paid from the treasury: a bank account or cash box never goes below zero (custody payments follow the policy below).
-        if (request.SourceCustodyAccountId is null)
+        if (request.SourceCustodyAccountId is null && !request.FromProjectCustody)
         {
             var account = PaymentMethods.GoesThroughBank(request.Method) ? LedgerAccount.Bank : LedgerAccount.Cash;
             if (await db.TreasuryAccounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Account == account, cancellationToken) is { OpeningSetAt: not null } treasury

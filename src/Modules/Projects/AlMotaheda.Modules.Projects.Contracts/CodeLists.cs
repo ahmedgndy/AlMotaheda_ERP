@@ -22,9 +22,11 @@ public static class MeasurementUnits
     public const string Liter = "Liter";
     public const string Kg = "Kg";
     public const string Other = "Other";
+    public const string Carton = "Carton";
+    public const string Bucket = "Bucket";
 
     public static IReadOnlyList<string> All { get; } =
-        [Bag, Ton, M3, M2, M, Piece, Trip, Roll, Lot, Job, Day, Visit, Brick, Liter, Kg, Other];
+        [Bag, Ton, M3, M2, M, Piece, Trip, Roll, Lot, Job, Day, Visit, Brick, Liter, Kg, Other, Carton, Bucket];
 
     /// <summary>Units measured as a part of one whole (a lump sum), where progress is a percentage.</summary>
     public static bool IsLumpSum(string unit) => unit is Lot or Job;

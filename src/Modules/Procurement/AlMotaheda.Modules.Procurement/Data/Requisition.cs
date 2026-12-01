@@ -29,6 +29,15 @@ internal sealed class Requisition
 
     public int ProjectId { get; set; }
 
+    /// <summary><c>Purchase</c> (worked by Purchasing) or <c>Supply</c> (a supply request to a named supplier, priced from Price Control).</summary>
+    public RequisitionKind Kind { get; set; } = RequisitionKind.Purchase;
+
+    /// <summary>The supplier of a supply request; <c>null</c> for a purchase requisition.</summary>
+    public int? SupplierId { get; set; }
+
+    /// <summary>Made by the client for each supply request form. The same key twice returns the same request.</summary>
+    public Guid? IdempotencyKey { get; set; }
+
     public RequisitionStatus Status { get => _status; init => _status = value; }
 
     public DateOnly? NeededBy { get; set; }
@@ -81,6 +90,22 @@ internal sealed class Requisition
         Record(final ? "AccountantApprove" : "ManagerApprove", userId, null, null, now, note);
     }
 
+    /// <summary>
+    /// A supply request's single review: one Executive or Accountant approves it with its funding source, and the
+    /// purchase order is issued in the same transaction.
+    /// </summary>
+    public void ApproveSupply(int userId, DateTime now, string? note)
+    {
+        if (Kind != RequisitionKind.Supply)
+        {
+            throw new InvalidOperationException("Only a supply request is approved in one step.");
+        }
+
+        _status = Flow.Move(Status, RequisitionStatus.Approved);
+        ApprovedAt = now;
+        Record("ApproveSupply", userId, null, null, now, note);
+    }
+
     public void Reject(int userId, DateTime now, string reason)
     {
         _status = Flow.Move(Status, RequisitionStatus.Rejected);
@@ -103,6 +128,13 @@ internal sealed class Requisition
             Record(fullyOrdered ? "Ordered" : "Reopened", userId, null, null, now, null);
         }
     }
+}
+
+/// <summary>Stored by name.</summary>
+internal enum RequisitionKind
+{
+    Purchase,
+    Supply,
 }
 
 /// <summary>Stored by name.</summary>
@@ -139,6 +171,25 @@ internal sealed class RequisitionLine
 
     /// <summary>The catalog price on the day the PR was made; <c>null</c> without a catalog item or price.</summary>
     public decimal? EstimatedUnitPrice { get; set; }
+
+    /// <summary>A supply request's unit price as the supplier offered it; the order is issued at this price.</summary>
+    public decimal? ProposedUnitPrice { get; set; }
+
+    /// <summary>The Price Control range the proposed price was compared with when submitted (a snapshot: later ranges never change it).</summary>
+    public int? PriceRangeId { get; set; }
+
+    public decimal? ReferenceMinPrice { get; set; }
+    public decimal? ReferenceMaxPrice { get; set; }
+    public decimal? ReferencePrice { get; set; }
+
+    /// <summary>NoReference, WithinRange, AboveRange or BelowRange at submission.</summary>
+    public string? PriceCheck { get; set; }
+
+    /// <summary>(proposed − reference) ÷ reference × 100 at submission.</summary>
+    public decimal? PriceVariancePercent { get; set; }
+
+    /// <summary>The Price Control case opened when the proposed price was above its range.</summary>
+    public int? PriceExceptionId { get; set; }
 }
 
 /// <summary>One step of a PR's history. A system step has no user but a label and the policy that made it.</summary>

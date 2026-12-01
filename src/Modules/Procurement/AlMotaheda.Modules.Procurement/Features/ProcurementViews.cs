@@ -46,11 +46,16 @@ internal sealed record OrderLineView(
 /// <param name="PreviousLines">The lines before the revision (JSON); prices are left out without See money.</param>
 internal sealed record OrderRevisionView(int RevisionNo, string Reason, DateTime CreatedAt, ProcurementPersonRef? CreatedBy, string? PreviousLines);
 
+/// <param name="Status">PendingInspection, Accepted, PartiallyAccepted or Rejected.</param>
 internal sealed record ReceiptView(
     int Id, string Number, int OrderId, string OrderNumber, int ProjectId, DateOnly ReceivedOn, string? DeliveryNoteNo, string? Notes,
-    DateTime CreatedAt, ProcurementPersonRef? CreatedBy, IReadOnlyList<ReceiptLineView> Lines);
+    DateTime CreatedAt, ProcurementPersonRef? CreatedBy, IReadOnlyList<ReceiptLineView> Lines,
+    string Status = "PendingInspection", ProcurementPersonRef? InspectedBy = null, DateTime? InspectedAt = null, string? InspectionNote = null, string RowVersion = "");
 
-internal sealed record ReceiptLineView(int OrderLineId, string Description, string Unit, decimal Quantity);
+/// <param name="Quantity">Delivered.</param>
+/// <param name="AcceptedQuantity"><c>null</c> until inspected; the rest of the delivered quantity is rejected.</param>
+/// <param name="Ordered">The order line's quantity.</param>
+internal sealed record ReceiptLineView(int OrderLineId, string Description, string Unit, decimal Quantity, decimal? AcceptedQuantity = null, decimal Ordered = 0);
 
 /// <param name="PaymentState"><c>Unpaid</c>, <c>PartlyPaid</c> or <c>Paid</c> once posted; <c>null</c> before.</param>
 internal sealed record InvoiceView(
@@ -199,13 +204,16 @@ internal sealed class ProcurementViews(ProcurementDbContext db, IUserDirectory u
 
         var orderLines = await db.PurchaseOrderLines.AsNoTracking().Where(line => line.OrderId == receipt.OrderId).ToDictionaryAsync(line => line.Id, cancellationToken);
         var orderNumber = await db.PurchaseOrders.AsNoTracking().Where(order => order.Id == receipt.OrderId).Select(order => order.Number).SingleAsync(cancellationToken);
-        var people = await users.FindAsync([receipt.CreatedBy], cancellationToken);
+        var people = await users.FindAsync(new[] { receipt.CreatedBy, receipt.InspectedBy ?? 0 }.Where(user => user > 0).Distinct().ToList(), cancellationToken);
 
         return new ReceiptView(
             receipt.Id, receipt.Number, receipt.OrderId, orderNumber, receipt.ProjectId, receipt.ReceivedOn, receipt.DeliveryNoteNo, receipt.Notes,
             receipt.CreatedAt, ProcurementPersonRef.From(receipt.CreatedBy, people),
             receipt.Lines.OrderBy(line => line.Id).Select(line => new ReceiptLineView(
-                line.OrderLineId, orderLines[line.OrderLineId].Description, orderLines[line.OrderLineId].Unit, line.Quantity)).ToList());
+                line.OrderLineId, orderLines[line.OrderLineId].Description, orderLines[line.OrderLineId].Unit, line.Quantity, line.AcceptedQuantity,
+                orderLines[line.OrderLineId].Quantity)).ToList(),
+            receipt.Status.ToString(), ProcurementPersonRef.From(receipt.InspectedBy, people), receipt.InspectedAt, receipt.InspectionNote,
+            RowVersions.Format(receipt.RowVersion));
     }
 
     public async Task<InvoiceView?> InvoiceAsync(int id, bool seesMoney, CancellationToken cancellationToken)
@@ -218,7 +226,7 @@ internal sealed class ProcurementViews(ProcurementDbContext db, IUserDirectory u
         }
 
         var orderLines = await db.PurchaseOrderLines.AsNoTracking().Where(line => line.OrderId == invoice.OrderId).ToDictionaryAsync(line => line.Id, cancellationToken);
-        var received = await ChainQuantities.ReceivedAsync(db, orderLines.Keys.ToList(), cancellationToken);
+        var received = await ChainQuantities.AcceptedAsync(db, orderLines.Keys.ToList(), cancellationToken);
         var orderNumber = await db.PurchaseOrders.AsNoTracking().Where(order => order.Id == invoice.OrderId).Select(order => order.Number).SingleAsync(cancellationToken);
         var names = await suppliers.FindAsync([invoice.SupplierId], cancellationToken);
         var people = await users.FindAsync(new[] { invoice.CreatedBy, invoice.ResolvedBy ?? 0 }.Where(user => user > 0).Distinct().ToList(), cancellationToken);

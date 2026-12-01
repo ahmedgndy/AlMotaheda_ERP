@@ -58,6 +58,8 @@ internal static class PriceControlSeed
         Unit(20, "Subscription", "اشتراك شهري", "Monthly subscription"),
         Unit(21, "Hour", "ساعة", "Hour"),
         Unit(22, "Km", "كم", "Kilometer"),
+        Unit(23, MeasurementUnits.Carton, "كرتونة", "Carton"),
+        Unit(24, MeasurementUnits.Bucket, "جردل", "Bucket"),
     ];
 
     private static PriceCategory Category(int id, string code, string nameAr, string nameEn) =>

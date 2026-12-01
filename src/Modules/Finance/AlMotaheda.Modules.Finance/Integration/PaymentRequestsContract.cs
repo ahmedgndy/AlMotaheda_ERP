@@ -110,7 +110,8 @@ internal sealed class PaymentRequestsContract(
                 ProjectId = line.ProjectId,
                 Amount = line.Amount,
             }),
-            draft.SourceCustodyAccountId);
+            draft.SourceCustodyAccountId,
+            draft.FromProjectCustody);
         joined.PaymentRequests.Add(request);
 
         // Every module's payment (workers, salaries, subcontractors, suppliers, equipment, office funding) waits for an
@@ -206,7 +207,8 @@ internal sealed class PaymentRequestsContract(
         request.RequestedDate,
         request.IdempotencyKey,
         request.Lines.OrderBy(line => line.Id).Select(line => new PaymentLine(line.RecordType, line.RecordId, line.ProjectId, line.Amount)).ToList(),
-        request.SourceCustodyAccountId);
+        request.SourceCustodyAccountId,
+        request.FromProjectCustody);
 
     /// <summary>The source modules build requests from validated input; anything else is a bug, so it throws.</summary>
     private static void Validate(NewPaymentRequest draft)
@@ -222,6 +224,11 @@ internal sealed class PaymentRequestsContract(
         if (draft.Amount <= 0 || draft.Lines.Any(line => line.Amount <= 0) || draft.Lines.Sum(line => line.Amount) > draft.Amount)
         {
             throw new ArgumentException("The amount must be positive and at least the sum of the lines.", nameof(draft));
+        }
+
+        if (draft.FromProjectCustody && (draft.Method != PaymentMethods.Cash || draft.ProjectId is null || draft.SourceCustodyAccountId is not null))
+        {
+            throw new ArgumentException("A payment from a project custody is cash, on a project, with no custody account.", nameof(draft));
         }
     }
 }

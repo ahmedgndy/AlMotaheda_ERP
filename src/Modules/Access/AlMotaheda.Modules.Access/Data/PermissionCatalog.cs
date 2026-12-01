@@ -81,8 +81,9 @@ internal static class PermissionCatalog
                 ["finance"] = "VCEAF", ["accounts"] = "V",
                 // Reviews the salary sheet (approve or return) and sees salaries; can't edit employees.
                 [HrModule] = "VAF",
-                // Second approval of requisitions (policy off); records invoices through finance.
-                [ProcurementModule] = "VAF",
+                // Second approval of requisitions (policy off); records invoices through finance. Create (owner's supplier
+                // procurement brief, 2026-11-02): asks for supplies to a named supplier like an engineer does.
+                [ProcurementModule] = "VCAF",
             },
             [RoleCodes.Staff] = new Dictionary<string, string>
             {

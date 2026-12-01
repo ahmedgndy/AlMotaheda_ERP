@@ -85,4 +85,17 @@ public static class NoticeTypes
     public const string BudgetToApprove = "BudgetToApprove";
     public const string ExpenseAdjustmentRequested = "ExpenseAdjustmentRequested";
     public const string HrRequestAnswered = "HrRequestAnswered";
+    /// <summary>A supply request (supplier, material, quantity, price) waits for its single review.</summary>
+    public const string SupplyRequestSubmitted = "SupplyRequestSubmitted";
+    /// <summary>A supply request was approved (with its funding source; the order is issued) or rejected.</summary>
+    public const string SupplyRequestApproved = "SupplyRequestApproved";
+    public const string SupplyRequestRejected = "SupplyRequestRejected";
+    /// <summary>A custody holder was named, or no longer named, as the one who pays an approved supply order.</summary>
+    public const string FundingSourceAssigned = "FundingSourceAssigned";
+    /// <summary>A delivery was recorded on site and waits for inspection.</summary>
+    public const string DeliveryRecorded = "DeliveryRecorded";
+    /// <summary>A delivery was inspected: accepted in part, accepted completing the order, or rejected.</summary>
+    public const string DeliveryPartiallyAccepted = "DeliveryPartiallyAccepted";
+    public const string DeliveryAccepted = "DeliveryAccepted";
+    public const string DeliveryRejected = "DeliveryRejected";
 }

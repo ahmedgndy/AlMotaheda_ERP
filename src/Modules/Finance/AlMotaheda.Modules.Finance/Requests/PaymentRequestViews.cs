@@ -27,7 +27,8 @@ internal sealed record PaymentRequestRow(
     PersonView CreatedBy,
     DateOnly? PaidOn,
     string Origin,
-    int? SourceCustodyAccountId = null);
+    int? SourceCustodyAccountId = null,
+    bool FromProjectCustody = false);
 
 internal sealed record PaymentLineView(string RecordType, int RecordId, int ProjectId, decimal? Amount);
 
@@ -203,7 +204,8 @@ internal sealed class PaymentRequestViews(FinanceDbContext db, IEnumerable<IPaym
             Person(request.CreatedBy, people)!,
             request.PaidOn,
             request.Origin.ToString(),
-            request.SourceCustodyAccountId);
+            request.SourceCustodyAccountId,
+            request.FromProjectCustody);
     }
 
     private static PersonView? Person(int? userId, IReadOnlyDictionary<int, UserSummary> people) =>

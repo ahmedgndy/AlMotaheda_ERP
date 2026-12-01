@@ -34,6 +34,7 @@ public sealed class ProcurementModule : IModule
         services.AddScoped<Contracts.ISupplierOrders, Integration.SupplierOrders>();
         services.AddScoped<Integration.InvoicePriceChecks>();
         services.AddScoped<IPriceExceptionSource, Integration.InvoicePriceExceptionSource>();
+        services.AddScoped<IPriceExceptionSource, Integration.SupplyPriceExceptionSource>();
         ProcurementFeatures.AddServices(services);
 
         services.AddHostedService<ProcurementStartup>();

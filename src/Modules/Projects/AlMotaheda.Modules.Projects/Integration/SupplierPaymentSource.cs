@@ -17,6 +17,7 @@ internal sealed class SupplierPaymentSource(
     DbContextOptions<ProjectsDbContext> options,
     ProjectsDbContext db,
     Microsoft.Extensions.Options.IOptions<ProjectsOptions> settings,
+    ICustodyLedger custody,
     CompanyClock clock,
     ProjectsLog log) : IPaymentSource
 {
@@ -74,9 +75,16 @@ internal sealed class SupplierPaymentSource(
         joined.SupplierPayments.Add(payment);
         await joined.SaveChangesAsync(cancellationToken);
 
+        // Paid from the requester's project custody: its hold becomes final now, once (nothing happens for other payments).
+        await custody.PostAsync(CustodySourceTypes.SupplierPaymentRequest, settlement.RequestId, transaction, cancellationToken);
+
         log.SupplierPaymentRecorded(settlement.ConfirmedBy, projectId, payment.Id, settlement.PayeeId, payment.Allocations.Count);
         return payment.Id;
     }
+
+    /// <summary>Rejected or cancelled before it was paid: a project custody hold goes back to the custody, once.</summary>
+    public Task OnClosedAsync(int requestId, SharedTransaction transaction, CancellationToken cancellationToken) =>
+        custody.ReleaseAsync(CustodySourceTypes.SupplierPaymentRequest, requestId, transaction, cancellationToken);
 
     public async Task<IReadOnlyDictionary<int, PayeeName>> PayeeNamesAsync(IReadOnlyCollection<int> payeeIds, CancellationToken cancellationToken) =>
         await db.Suppliers.AsNoTracking()

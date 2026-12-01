@@ -24,6 +24,8 @@ public sealed class CoreApiSecurityTests
         { "GET", "/api/suppliers", "projects:V" },
         { "POST", "/api/suppliers", "projects:C" },
         { "PUT", "/api/suppliers/1", "projects:E" },
+        { "GET", "/api/suppliers/my-projects", "projects:V" },
+        { "GET", "/api/suppliers/1/project-profile", "projects:V" },
         { "GET", "/api/projects/1/items", "projects:F" },
         { "GET", "/api/projects/1/items/unallocated", "projects:F" },
         { "GET", "/api/projects/1/items/options", "projects:V" },

@@ -2225,6 +2225,12 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                         new
                         {
                             RoleId = 5,
+                            PermissionId = 92,
+                            CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            RoleId = 5,
                             PermissionId = 94,
                             CreatedAt = new DateTime(2026, 10, 11, 0, 0, 0, 0, DateTimeKind.Utc)
                         },

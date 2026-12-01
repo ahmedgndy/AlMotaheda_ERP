@@ -17,6 +17,7 @@ internal static class ProcurementFeatures
     {
         services.AddSingleton<ProcurementLog>();
         services.AddScoped<ProcurementViews>();
+        services.AddScoped<SupplyRequests.SupplyRequestViews>();
     }
 
     /// <param name="api">The shared <c>/api</c> group. Every route starts with <c>/procurement</c>.</param>
@@ -34,6 +35,11 @@ internal static class ProcurementFeatures
         ReadOrders.Map(api);
         CreateOrder.Map(api);
         ChangeOrder.Map(api);
+
+        SupplyRequests.CreateSupplyRequest.Map(api);
+        SupplyRequests.ReadSupplyRequests.Map(api);
+        SupplyRequests.DecideSupplyRequest.Map(api);
+        SupplyRequests.ChangeOrderFunding.Map(api);
 
         ReceiptEndpoints.Map(api);
 

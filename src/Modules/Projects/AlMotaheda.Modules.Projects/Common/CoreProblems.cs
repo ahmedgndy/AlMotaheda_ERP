@@ -1,3 +1,4 @@
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.BuildingBlocks.Http;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -91,6 +92,16 @@ internal static class CoreProblems
             StatusCodes.Status409Conflict,
             OverAllocation,
             $"The allocation to record {expenseId} is more than what is still unpaid on it.");
+
+    public const string FundingSourceMismatch = "funding_source_mismatch";
+
+    /// <summary>A payment asked from another source than the one the approved supply order names.</summary>
+    public static ProblemHttpResult FundingMismatch(string title) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, FundingSourceMismatch, title);
+
+    /// <summary>The project custody refused the hold: busy (503) or, under policy Block, not enough in it (409).</summary>
+    public static ProblemHttpResult CustodyRefused(string code, string title) =>
+        ApiProblem.Create(code == CustodyRefusedException.Busy ? StatusCodes.Status503ServiceUnavailable : StatusCodes.Status409Conflict, code, title);
 
     public static ProblemHttpResult KeyUsedElsewhere() =>
         ApiProblem.Create(

@@ -16,6 +16,12 @@ public interface IPaymentSource
     /// </summary>
     Task<int> SettleAsync(PaymentSettlement settlement, SharedTransaction transaction, CancellationToken cancellationToken);
 
+    /// <summary>
+    /// The request was rejected or cancelled before it was paid, in Finance's transaction: release whatever the source
+    /// held for it (a project custody hold). Called once, on the move to the closed status.
+    /// </summary>
+    Task OnClosedAsync(int requestId, SharedTransaction transaction, CancellationToken cancellationToken) => Task.CompletedTask;
+
     /// <summary>The payees' names, for the request lists. Unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<int, PayeeName>> PayeeNamesAsync(IReadOnlyCollection<int> payeeIds, CancellationToken cancellationToken);
 }

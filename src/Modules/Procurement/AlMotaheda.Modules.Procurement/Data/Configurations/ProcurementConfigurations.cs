@@ -47,12 +47,23 @@ internal sealed class ProcurementPolicyConfiguration : IEntityTypeConfiguration<
 
 internal sealed class RequisitionConfiguration : IEntityTypeConfiguration<Requisition>
 {
+    public const string IdempotencyIndex = "UX_Requisition_IdempotencyKey";
+
     public void Configure(EntityTypeBuilder<Requisition> builder)
     {
-        builder.ToTable(nameof(Requisition), table => table.HasCheckConstraint("CK_Requisition_Status", ProcurementColumns.Statuses<RequisitionStatus>()));
+        builder.ToTable(nameof(Requisition), table =>
+        {
+            table.HasCheckConstraint("CK_Requisition_Status", ProcurementColumns.Statuses<RequisitionStatus>());
+            table.HasCheckConstraint("CK_Requisition_Kind", ProcurementColumns.Statuses<RequisitionKind>("Kind"));
+            // A supply request names its supplier; a purchase requisition leaves the supplier to Purchasing.
+            table.HasCheckConstraint("CK_Requisition_Supplier", "([Kind] = 'Supply' AND [SupplierId] IS NOT NULL) OR ([Kind] = 'Purchase' AND [SupplierId] IS NULL)");
+        });
 
         ProcurementColumns.NumberSeries(builder, "PR", "UX_Requisition_Number");
         builder.Property(requisition => requisition.Status).HasConversion<string>().HasMaxLength(30);
+        builder.Property(requisition => requisition.Kind).HasConversion<string>().HasMaxLength(20).HasDefaultValue(RequisitionKind.Purchase).HasSentinel((RequisitionKind)(-1));
+        builder.HasIndex(requisition => requisition.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL").HasDatabaseName(IdempotencyIndex);
+        builder.HasIndex(requisition => new { requisition.SupplierId, requisition.Id }, "IX_Requisition_Supplier").HasFilter("[SupplierId] IS NOT NULL");
         builder.Property(requisition => requisition.Notes).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
         builder.Property(requisition => requisition.RowVersion).IsRowVersion();
 
@@ -77,6 +88,12 @@ internal sealed class RequisitionLineConfiguration : IEntityTypeConfiguration<Re
         builder.Property(line => line.Description).HasMaxLength(ProcurementColumns.DescriptionMaxLength).IsUnicode();
         builder.Property(line => line.Unit).HasMaxLength(20);
         builder.Property(line => line.Quantity).HasPrecision(18, 3);
+        builder.Property(line => line.ProposedUnitPrice).HasPrecision(18, 2);
+        builder.Property(line => line.ReferenceMinPrice).HasPrecision(18, 2);
+        builder.Property(line => line.ReferenceMaxPrice).HasPrecision(18, 2);
+        builder.Property(line => line.ReferencePrice).HasPrecision(18, 2);
+        builder.Property(line => line.PriceVariancePercent).HasPrecision(9, 2);
+        builder.Property(line => line.PriceCheck).HasMaxLength(20);
         builder.HasIndex(line => line.PriceItemId, "IX_RequisitionLine_PriceItemId");
     }
 }
@@ -163,6 +180,12 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         {
             table.HasCheckConstraint("CK_PurchaseOrder_Status", ProcurementColumns.Statuses<PurchaseOrderStatus>());
             table.HasCheckConstraint("CK_PurchaseOrder_Cancelled", "[Status] <> 'Cancelled' OR ([CancelledAt] IS NOT NULL AND [CancelReason] IS NOT NULL)");
+            // A custody pays through its holder; a Finance custody also names its account; the treasury names neither.
+            table.HasCheckConstraint("CK_PurchaseOrder_Funding",
+                "[FundingKind] IS NULL "
+                + "OR ([FundingKind] = 'ProjectCustody' AND [FundingHolderUserId] IS NOT NULL AND [FundingCustodyAccountId] IS NULL) "
+                + "OR ([FundingKind] = 'FinanceCustody' AND [FundingHolderUserId] IS NOT NULL AND [FundingCustodyAccountId] IS NOT NULL) "
+                + "OR ([FundingKind] = 'Treasury' AND [FundingHolderUserId] IS NULL AND [FundingCustodyAccountId] IS NULL)");
         });
 
         ProcurementColumns.NumberSeries(builder, "PO", "UX_PurchaseOrder_Number");
@@ -170,7 +193,9 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         builder.Property(order => order.PaymentTerms).HasMaxLength(ProcurementColumns.TermsMaxLength).IsUnicode();
         builder.Property(order => order.Notes).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
         builder.Property(order => order.CancelReason).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
+        builder.Property(order => order.FundingKind).HasConversion<string>().HasMaxLength(20);
         builder.Property(order => order.RowVersion).IsRowVersion();
+        builder.Ignore(order => order.Funding);
 
         builder.HasIndex(order => new { order.ProjectId, order.Id }, "IX_PurchaseOrder_Project");
         builder.HasIndex(order => order.RequisitionId, "IX_PurchaseOrder_RequisitionId");
@@ -180,6 +205,18 @@ internal sealed class PurchaseOrderConfiguration : IEntityTypeConfiguration<Purc
         builder.HasOne<Quotation>().WithMany().HasForeignKey(order => order.QuotationId).OnDelete(DeleteBehavior.NoAction);
         builder.HasMany(order => order.Lines).WithOne().HasForeignKey(line => line.OrderId).OnDelete(DeleteBehavior.NoAction);
         builder.HasMany(order => order.Revisions).WithOne().HasForeignKey(revision => revision.OrderId).OnDelete(DeleteBehavior.NoAction);
+        builder.HasMany(order => order.FundingChanges).WithOne().HasForeignKey(change => change.OrderId).OnDelete(DeleteBehavior.NoAction);
+    }
+}
+
+internal sealed class PurchaseOrderFundingChangeConfiguration : IEntityTypeConfiguration<PurchaseOrderFundingChange>
+{
+    public void Configure(EntityTypeBuilder<PurchaseOrderFundingChange> builder)
+    {
+        builder.ToTable(nameof(PurchaseOrderFundingChange), table => table.HasCheckConstraint("CK_PurchaseOrderFundingChange_Kind", ProcurementColumns.Statuses<FundingSourceKind>("Kind")));
+        builder.Property(change => change.Kind).HasConversion<string>().HasMaxLength(20);
+        builder.Property(change => change.Reason).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
+        builder.HasIndex(change => change.OrderId, "IX_PurchaseOrderFundingChange_OrderId");
     }
 }
 
@@ -216,11 +253,22 @@ internal sealed class PurchaseOrderRevisionConfiguration : IEntityTypeConfigurat
 
 internal sealed class GoodsReceiptConfiguration : IEntityTypeConfiguration<GoodsReceipt>
 {
+    public const string IdempotencyIndex = "UX_GoodsReceipt_IdempotencyKey";
+
     public void Configure(EntityTypeBuilder<GoodsReceipt> builder)
     {
-        builder.ToTable(nameof(GoodsReceipt));
+        builder.ToTable(nameof(GoodsReceipt), table =>
+        {
+            table.HasCheckConstraint("CK_GoodsReceipt_Status", ProcurementColumns.Statuses<ReceiptStatus>());
+            table.HasCheckConstraint("CK_GoodsReceipt_Inspected", "[Status] = 'PendingInspection' OR ([InspectedAt] IS NOT NULL AND [InspectedBy] IS NOT NULL)");
+        });
 
         ProcurementColumns.NumberSeries(builder, "GRN", "UX_GoodsReceipt_Number");
+        // Existing receipts (before inspection existed) are migrated as Accepted in full.
+        builder.Property(receipt => receipt.Status).HasConversion<string>().HasMaxLength(30).HasDefaultValue(ReceiptStatus.PendingInspection).HasSentinel((ReceiptStatus)(-1));
+        builder.Property(receipt => receipt.InspectionNote).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
+        builder.Property(receipt => receipt.RowVersion).IsRowVersion();
+        builder.HasIndex(receipt => receipt.IdempotencyKey).IsUnique().HasFilter("[IdempotencyKey] IS NOT NULL").HasDatabaseName(IdempotencyIndex);
         builder.Property(receipt => receipt.DeliveryNoteNo).HasMaxLength(ProcurementColumns.ReferenceMaxLength).IsUnicode();
         builder.Property(receipt => receipt.Notes).HasMaxLength(ProcurementColumns.NoteMaxLength).IsUnicode();
 
@@ -236,9 +284,14 @@ internal sealed class GoodsReceiptLineConfiguration : IEntityTypeConfiguration<G
 {
     public void Configure(EntityTypeBuilder<GoodsReceiptLine> builder)
     {
-        builder.ToTable(nameof(GoodsReceiptLine), table => table.HasCheckConstraint("CK_GoodsReceiptLine_Quantity", "[Quantity] > 0"));
+        builder.ToTable(nameof(GoodsReceiptLine), table =>
+        {
+            table.HasCheckConstraint("CK_GoodsReceiptLine_Quantity", "[Quantity] > 0");
+            table.HasCheckConstraint("CK_GoodsReceiptLine_Accepted", "[AcceptedQuantity] IS NULL OR ([AcceptedQuantity] >= 0 AND [AcceptedQuantity] <= [Quantity])");
+        });
         builder.Property(line => line.Quantity).HasPrecision(18, 3);
-        builder.HasIndex(line => line.OrderLineId, "IX_GoodsReceiptLine_OrderLineId").IncludeProperties(line => line.Quantity);
+        builder.Property(line => line.AcceptedQuantity).HasPrecision(18, 3);
+        builder.HasIndex(line => line.OrderLineId, "IX_GoodsReceiptLine_OrderLineId").IncludeProperties(line => new { line.Quantity, line.AcceptedQuantity });
         builder.HasOne<PurchaseOrderLine>().WithMany().HasForeignKey(line => line.OrderLineId).OnDelete(DeleteBehavior.NoAction);
     }
 }

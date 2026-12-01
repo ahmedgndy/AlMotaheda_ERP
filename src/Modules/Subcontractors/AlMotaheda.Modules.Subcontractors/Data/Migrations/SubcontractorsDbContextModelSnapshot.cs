@@ -247,7 +247,7 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_ContractItem_Quantity", "[Quantity] > 0");
 
-                            t.HasCheckConstraint("CK_ContractItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other')");
+                            t.HasCheckConstraint("CK_ContractItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
 
                             t.HasCheckConstraint("CK_ContractItem_UnitPrice", "[UnitPrice] > 0");
 

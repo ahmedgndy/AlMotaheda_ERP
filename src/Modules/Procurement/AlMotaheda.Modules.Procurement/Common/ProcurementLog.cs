@@ -40,6 +40,24 @@ internal sealed partial class ProcurementLog(ILogger<ProcurementLog> logger)
     [LoggerMessage(EventId = 10054, Level = LogLevel.Information, Message = "Price exception {ExceptionId} decided ({Status}) by user {ActorId}: supplier invoice {InvoiceId} is now {InvoiceStatus}")]
     public partial void InvoicePriceDecided(int actorId, int exceptionId, string status, int invoiceId, string invoiceStatus);
 
+    [LoggerMessage(EventId = 10042, Level = LogLevel.Information, Message = "User {ActorId} inspected goods receipt {ReceiptId}: {Status}")]
+    public partial void GoodsInspected(int actorId, int receiptId, string status);
+
+    [LoggerMessage(EventId = 10061, Level = LogLevel.Information, Message = "User {ActorId} submitted supply request {RequisitionId} on project {ProjectId} to supplier {SupplierId}")]
+    public partial void SupplyRequested(int actorId, int projectId, int requisitionId, int supplierId);
+
+    [LoggerMessage(EventId = 10062, Level = LogLevel.Information, Message = "User {ActorId} approved supply request {RequisitionId}: order {OrderId}, funding {FundingKind}")]
+    public partial void SupplyApproved(int actorId, int requisitionId, int orderId, string fundingKind);
+
+    [LoggerMessage(EventId = 10063, Level = LogLevel.Information, Message = "User {ActorId} rejected supply request {RequisitionId}")]
+    public partial void SupplyRejected(int actorId, int requisitionId);
+
+    [LoggerMessage(EventId = 10064, Level = LogLevel.Information, Message = "User {ActorId} changed the funding of purchase order {OrderId} to {FundingKind}")]
+    public partial void FundingChanged(int actorId, int orderId, string fundingKind);
+
+    [LoggerMessage(EventId = 10065, Level = LogLevel.Information, Message = "Price exception {ExceptionId} decided ({Status}) by user {ActorId} on supply request {RequisitionId}")]
+    public partial void SupplyPriceDecided(int actorId, int exceptionId, string status, int requisitionId);
+
     [LoggerMessage(EventId = 10052, Level = LogLevel.Information, Message = "User {ActorId} resolved supplier invoice {InvoiceId}: {Resolution}")]
     public partial void InvoiceResolved(int actorId, int invoiceId, string resolution);
 }

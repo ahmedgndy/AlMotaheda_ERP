@@ -191,3 +191,43 @@ internal static class InvoicePosting
         await db.SaveChangesAsync(cancellationToken);
     }
 }
+
+/// <summary>
+/// Procurement's answer to the Executive's decision on a supply request line's price, in Projects' transaction: the
+/// decision is written in the request's history and its author is told. An approved price lets the request be
+/// reviewed; a rejected one leaves it to be rejected (<see cref="Features.SupplyRequests.DecideSupplyRequest"/> checks).
+/// </summary>
+internal sealed class SupplyPriceExceptionSource(
+    DbContextOptions<ProcurementDbContext> options,
+    CompanyClock clock,
+    ProcurementLog log) : IPriceExceptionSource
+{
+    public string SourceType => PriceExceptionSources.SupplyRequestLine;
+
+    public async Task OnDecidedAsync(PriceExceptionDecision decision, SharedTransaction transaction, CancellationToken cancellationToken)
+    {
+        await using var joined = await transaction.JoinAsync(options, ProcurementDatabase.Configure, joinedOptions => new ProcurementDbContext(joinedOptions), cancellationToken);
+
+        var requisitionId = await joined.RequisitionLines.AsNoTracking()
+            .Where(line => line.Id == decision.SourceId)
+            .Select(line => (int?)line.RequisitionId)
+            .SingleOrDefaultAsync(cancellationToken);
+        if (requisitionId is null)
+        {
+            return;
+        }
+
+        var requisition = await joined.Requisitions.Include(candidate => candidate.Events).SingleAsync(candidate => candidate.Id == requisitionId, cancellationToken);
+        requisition.Record(decision.Approved ? "PriceApproved" : "PriceRejected", decision.DecidedBy, null, null, clock.UtcNow, decision.Note);
+        joined.Notify([requisition.CreatedBy], decision.DecidedBy, decision.Approved ? NoticeTypes.SupplyRequestApproved : NoticeTypes.SupplyRequestRejected,
+            requisition, requisition.ProjectId,
+            decision.Approved
+                ? $"وافق {{actor}} على سعر المورد في طلب التوريد {requisition.Number} — الطلب في انتظار المراجعة وتحديد مصدر التمويل."
+                : $"رفض {{actor}} سعر المورد في طلب التوريد {requisition.Number} — {decision.Note}",
+            decision.Approved
+                ? $"{{actor}} accepted the supplier's price on supply request {requisition.Number} — it now waits for review and its funding source."
+                : $"{{actor}} rejected the supplier's price on supply request {requisition.Number} — {decision.Note}");
+        await joined.SaveChangesAsync(cancellationToken);
+        log.SupplyPriceDecided(decision.DecidedBy, decision.ExceptionId, decision.Status, requisition.Id);
+    }
+}

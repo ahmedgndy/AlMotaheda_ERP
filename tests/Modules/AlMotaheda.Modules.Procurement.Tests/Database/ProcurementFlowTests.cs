@@ -87,7 +87,8 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         // Receipts on site, by the team; Purchasing can't receive goods.
         var receipt = new { receivedOn = Today, deliveryNoteNo = "DN-1", lines = new[] { new { orderLineId = orderLine, quantity = 60m } } };
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts", purchasing, receipt)).StatusCode);
-        await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts", receipt, HttpStatusCode.Created);
+        var grn1 = await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts", receipt, HttpStatusCode.Created);
+        await AcceptAllAsync(api, cast.Accountant, grn1); // inspected by someone else before anything is owed
 
         // Invoicing more than received is refused outright; a matching invoice is posted at once.
         var invoices = $"/api/procurement/purchase-orders/{order.Id()}/invoices";
@@ -105,8 +106,9 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         Assert.Equal(HttpStatusCode.Conflict, again.StatusCode); // nothing left to invoice, and the number is taken
 
         // The rest arrives; its invoice is 2 EGP a bag too dear: blocked until the Accountant resolves it.
-        await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
+        var grn2 = await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
             new { receivedOn = Today, lines = new[] { new { orderLineId = orderLine, quantity = 40m } } }, HttpStatusCode.Created);
+        await AcceptAllAsync(api, cast.Accountant, grn2); // inspected by someone else before anything is owed
         Assert.Equal("Received", (await Ok(api, purchasing, HttpMethod.Get, $"/api/procurement/purchase-orders/{order.Id()}")).GetProperty("status").GetString());
         var dear = await Ok(api, cast.Accountant, HttpMethod.Post, invoices,
             new { invoiceNo = "C-1002", invoiceDate = Today, lines = new[] { new { orderLineId = orderLine, quantity = 40m, unitPrice = 150m } } }, HttpStatusCode.Created);
@@ -277,8 +279,9 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
             new { requisitionId = prId, lines = new[] { new { requisitionLineId = prLine, quantity = 100m } } }, HttpStatusCode.Created);
         var orderLine = order.GetProperty("lines")[0].Id();
         Assert.Equal(priceItem, order.GetProperty("lines")[0].GetProperty("priceItemId").GetInt32());
-        await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
+        var grn3 = await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
             new { receivedOn = Today, deliveryNoteNo = "DN-9", lines = new[] { new { orderLineId = orderLine, quantity = 100m } } }, HttpStatusCode.Created);
+        await AcceptAllAsync(api, cast.Accountant, grn3); // inspected by someone else before anything is owed
 
         // The invoice matches the order (160) but not the company's reference (150): held, unposted, and a case for the Executive.
         var invoices = $"/api/procurement/purchase-orders/{order.Id()}/invoices";
@@ -337,8 +340,9 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         var order = await Ok(api, purchasing, HttpMethod.Post, "/api/procurement/purchase-orders",
             new { requisitionId = requisition.Id(), lines = new[] { new { requisitionLineId = prLine, quantity = 10m } } }, HttpStatusCode.Created);
         var orderLine = order.GetProperty("lines")[0].Id();
-        await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
+        var grn4 = await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
             new { receivedOn = Today, lines = new[] { new { orderLineId = orderLine, quantity = 10m } } }, HttpStatusCode.Created);
+        await AcceptAllAsync(api, cast.Accountant, grn4); // inspected by someone else before anything is owed
 
         // Invoiced at 170 a bag: above the order (140) and above the reference (150). Held first; the Executive refuses the price.
         var held = await Ok(api, cast.Accountant, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/invoices",
@@ -360,6 +364,15 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         var recordId = credited.GetProperty("lines")[0].GetProperty("postedRecordId").GetInt32();
         Assert.Equal(1_400m, await api.QueryAsync(db => db.ProjectExpenses.Where(expense => expense.Id == recordId).Select(expense => expense.Amount).SingleAsync()));
     }
+
+    /// <summary>Inspects a receipt and accepts everything delivered (the inspection the invoice now needs).</summary>
+    internal static async Task<JsonElement> AcceptAllAsync(ProjectsApi api, Session inspector, JsonElement receipt) =>
+        await Ok(api, inspector, HttpMethod.Post, $"/api/procurement/goods-receipts/{receipt.Id()}/inspect", new
+        {
+            lines = receipt.GetProperty("lines").EnumerateArray()
+                .Select(line => new { orderLineId = line.GetProperty("orderLineId").GetInt32(), acceptedQuantity = line.GetProperty("quantity").GetDecimal() }).ToArray(),
+            rowVersion = receipt.GetProperty("rowVersion").GetString(),
+        });
 
     private static async Task<decimal> MaterialsCommittedAsync(ProjectsApi api, CoreApi.Cast cast)
     {
