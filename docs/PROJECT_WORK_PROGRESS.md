@@ -34,3 +34,9 @@ Update at the end of each task: what changed, tests actually run, what is pendin
 2. Engineering without decisions, highest measured payoff first: D3/D4/D2 custody N+1 → SQL aggregates;
    D1 ledger unique index; G8 bank idempotency; G18 outbox poison message; D5–D10 paging in SQL.
 3. Sync GitHub `main` with production (needs owner approval to push).
+
+## Done — 2026-12-05 issue decisions
+- G11: a manager creating a rental directly is allowed (confirmed owner decision); it now notifies the Executives
+  (`NoticeTypes.EquipmentRentalCreated`, visibility only, never an approval gate). `CreateRentalAgreement.RentAsync`
+  notifies only on the direct path (`transaction.Owns`), not inside an approved request. Test:
+  `ProjectEquipmentRentalTests.A_rental_a_manager_creates_directly_tells_the_executives…` (Fleet rental classes 9/9).

@@ -14,7 +14,6 @@ Source: `docs/backend-engineering-review.md` (code-verified 2026-11-01, IDs kept
 | — | High | Workforce | An engineer can pay a worker; 2 tests fail because of it (`WorkforceControlTests.Outsiders_and_engineers_cant_approve_pay…`, `WeeklyStatementTests.A_worker_approved_120_and_paid_100…`) | Reported failing on `development` 2026-11-01 | Decision |
 | G9 | Med | Workforce | `RecordWorkerPayment` FIFO not project-scoped | `RecordWorkerPayment.cs` | Decision |
 | G10 | Med | Archive | Anyone with `projects:View` can download money-linked documents | `DocumentQueries.cs` | Decision |
-| G11 | Med | Fleet | Manager can create a rental agreement directly, bypassing Executive request approval | `CreateRentalAgreement.cs` | Decision |
 | G12 | Med | Fleet | Custody-channel equipment costs count as paid but write no custody movement | `EquipmentCostRules.cs` | Open |
 | G13 | Med | Finance | Reversal into Accountant/PayrollBatch custody skips the Block-policy check | `CustodyTransferWorkflow.cs` | Open |
 | G14 | Med | Finance | `OfficeCustodyAdvance` not treated as internal transfer (possible double count in reports, suspected) | `PaymentCodes.cs` | Open |

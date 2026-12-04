@@ -1,5 +1,7 @@
+using System.Diagnostics;
 using System.Net;
 using System.Text.Json;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.Modules.Access.Tests.Database;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Projects.Tests.Database;
@@ -354,6 +356,41 @@ public sealed class ProjectEquipmentRentalTests(SqlServerFixture database)
             new { nameAr = $"بند {nameEn}", nameEn, category = "Concrete", unit = "M3" });
         await EnsureStatus(response, HttpStatusCode.Created);
         return (await Json(response)).Id();
+    }
+
+    [DatabaseFact]
+    public async Task A_rental_a_manager_creates_directly_tells_the_executives_for_visibility_and_needs_no_approval()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        var item = await CreateItemAsync(api, cast.Manager, cast.ProjectA, "Reinforced concrete");
+        var lessor = await api.CreateSupplierAsync(cast.Executive, "Nile Mixers Rental");
+        var mixer = await api.RegisterAsync(cast.Executive, RentedMachine("MX-920", lessor));
+
+        // G11: the manager creates the rental directly — 201, no Executive approval step in the way.
+        await CreatedAsync(api, cast.Manager, $"/api/projects/{cast.ProjectA}/equipment-rentals", RentalBody(mixer.Id(), lessor, item));
+
+        // The Executive is told, for visibility only; the manager who made it and an unrelated manager are not.
+        await WaitForNoticeAsync(api, cast.Executive, NoticeTypes.EquipmentRentalCreated);
+        Assert.Empty(await NoticesAsync(api, cast.Manager, NoticeTypes.EquipmentRentalCreated));
+        Assert.Empty(await NoticesAsync(api, cast.OtherManager, NoticeTypes.EquipmentRentalCreated));
+    }
+
+    private static async Task<List<JsonElement>> NoticesAsync(ProjectsApi api, Session session, string type)
+    {
+        var response = await api.SendAsync(HttpMethod.Get, "/api/notifications?pageSize=50", session);
+        await EnsureStatus(response, HttpStatusCode.OK);
+        return (await Json(response)).GetProperty("items").EnumerateArray().Where(item => item.GetProperty("type").GetString() == type).ToList();
+    }
+
+    private static async Task WaitForNoticeAsync(ProjectsApi api, Session session, string type)
+    {
+        var timer = Stopwatch.StartNew();
+        while ((await NoticesAsync(api, session, type)).Count == 0)
+        {
+            Assert.True(timer.Elapsed < TimeSpan.FromSeconds(30), $"No {type} notification within 30 s.");
+            await Task.Delay(TimeSpan.FromMilliseconds(250));
+        }
     }
 
     private static async Task<JsonElement> CreatedAsync(ProjectsApi api, Session session, string path, object body)

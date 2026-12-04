@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
@@ -427,6 +428,15 @@ internal static class CreateRentalAgreement
         }
 
         db.EquipmentRentalAgreements.Add(agreement);
+
+        if (transaction.Owns)
+        {
+            // Created directly (not through an approved equipment request): the Executives are told, for visibility
+            // only — their acknowledgement is never a prerequisite (G11). Queued now, written with the save below.
+            var executives = (await users.ListActiveAsync([AccessRoles.Executive], cancellationToken)).Select(user => user.Id);
+            db.Notify(executives, caller.UserId, NoticeTypes.EquipmentRentalCreated, agreement, projectId,
+                "أنشأ {actor} عقد إيجار معدة للمشروع مباشرة — للعلم.", "{actor} created an equipment rental on the project directly — for your information.");
+        }
 
         try
         {

@@ -78,6 +78,8 @@ public static class NoticeTypes
     public const string ProjectMemberAdded = "ProjectMemberAdded";
     public const string EquipmentCostRecorded = "EquipmentCostRecorded";
     public const string EquipmentRequestSubmitted = "EquipmentRequestSubmitted";
+    /// <summary>A rental agreement a manager created directly (needs no Executive approval): the Executives are told, for visibility only (G11).</summary>
+    public const string EquipmentRentalCreated = "EquipmentRentalCreated";
     public const string MeasurementRecorded = "MeasurementRecorded";
     public const string ManpowerRecorded = "ManpowerRecorded";
     public const string HrReferralReceived = "HrReferralReceived";
