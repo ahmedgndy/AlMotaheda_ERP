@@ -365,6 +365,66 @@ public sealed class ProcurementFlowTests(SqlServerFixture database)
         Assert.Equal(1_400m, await api.QueryAsync(db => db.ProjectExpenses.Where(expense => expense.Id == recordId).Select(expense => expense.Amount).SingleAsync()));
     }
 
+    [DatabaseFact]
+    public async Task Two_held_lines_approved_at_the_same_moment_post_the_invoice()
+    {
+        await using var api = await ProjectsApi.StartAsync(database, new Dictionary<string, string?> { ["Projects:PriceCheckPolicy"] = "ExecutiveApproval" });
+        var cast = await api.CastAsync("PRC-PRICE-03");
+        var (_, purchasing) = await api.CreateSignedInUserAsync(cast.Executive, "purchasing");
+        var cemex = await api.CreateSupplierAsync(cast.Executive, "Cemex");
+        async Task<(int Catalog, int Price)> MaterialAsync(string name)
+        {
+            var catalog = (await Ok(api, cast.Manager, HttpMethod.Post, $"/api/projects/{cast.ProjectId}/catalog-items", new
+            {
+                nameAr = name, nameEn = name, category = "CementAggregates", unit = "Bag", price = 150m,
+                effectiveFrom = DateTime.UtcNow.AddDays(-5).ToString("yyyy-MM-dd"),
+            }, HttpStatusCode.Created)).GetProperty("item").Id();
+            var price = (await Ok(api, cast.Executive, HttpMethod.Post, "/api/price-items",
+                new { nameAr = name, nameEn = name, classification = "CementAggregates", unit = "Bag", minPrice = 100m, maxPrice = 150m }, HttpStatusCode.Created)).GetProperty("item").Id();
+            return (catalog, price);
+        }
+
+        var (grey, greyPrice) = await MaterialAsync("Grey cement");
+        var (white, whitePrice) = await MaterialAsync("White cement");
+        var requisition = await Ok(api, cast.Engineer, HttpMethod.Post, "/api/procurement/requisitions", new
+        {
+            projectId = cast.ProjectId,
+            lines = new[] { new { catalogItemId = grey, quantity = 10m, priceItemId = greyPrice }, new { catalogItemId = white, quantity = 10m, priceItemId = whitePrice } },
+        }, HttpStatusCode.Created);
+        var prLines = requisition.GetProperty("lines").EnumerateArray().Select(line => line.Id()).ToList();
+        var set = await Ok(api, cast.Executive, HttpMethod.Post, $"/api/procurement/requisitions/{requisition.Id()}/quotation-request", new { quotationsWanted = 1 }, HttpStatusCode.Created);
+        var setPath = $"/api/procurement/quotation-requests/{set.Id()}";
+        set = await Ok(api, purchasing, HttpMethod.Post, $"{setPath}/quotations",
+            new { supplierId = cemex, deliveryDays = 2, lines = prLines.Select(line => new { requisitionLineId = line, unitPrice = 160m }).ToArray() }, HttpStatusCode.Created);
+        var quote = set.GetProperty("quotations")[0].Id();
+        set = await Ok(api, purchasing, HttpMethod.Post, $"{setPath}/submit", new { rowVersion = set.GetProperty("rowVersion").GetString() });
+        await Ok(api, cast.Executive, HttpMethod.Post, $"{setPath}/select", new { quotationId = quote, reason = "Only bidder", rowVersion = set.GetProperty("rowVersion").GetString() });
+        var order = await Ok(api, purchasing, HttpMethod.Post, "/api/procurement/purchase-orders",
+            new { requisitionId = requisition.Id(), lines = prLines.Select(line => new { requisitionLineId = line, quantity = 10m }).ToArray() }, HttpStatusCode.Created);
+        var orderLines = order.GetProperty("lines").EnumerateArray().Select(line => line.Id()).ToList();
+        var receipt = await Ok(api, cast.Engineer, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/receipts",
+            new { receivedOn = Today, lines = orderLines.Select(line => new { orderLineId = line, quantity = 10m }).ToArray() }, HttpStatusCode.Created);
+        await AcceptAllAsync(api, cast.Accountant, receipt); // inspected by someone else before anything is owed
+
+        // Both lines at the order's 160, above the reference: two cases, one invoice held.
+        var held = await Ok(api, cast.Accountant, HttpMethod.Post, $"/api/procurement/purchase-orders/{order.Id()}/invoices",
+            new { invoiceNo = "C-4001", invoiceDate = Today, priceReason = "Bidder's price", lines = orderLines.Select(line => new { orderLineId = line, quantity = 10m, unitPrice = 160m }).ToArray() }, HttpStatusCode.Created);
+        Assert.Equal("PriceHold", held.GetProperty("status").GetString());
+        var cases = new List<JsonElement>();
+        foreach (var line in held.GetProperty("lines").EnumerateArray())
+        {
+            cases.Add(await Ok(api, cast.Executive, HttpMethod.Get, $"/api/price-exceptions/{line.GetProperty("priceExceptionId").GetInt32()}"));
+        }
+
+        // The Executive approves both at once: whichever decision comes last sees the other approved and posts the invoice.
+        var decisions = await Task.WhenAll(cases.Select(exception => api.SendAsync(HttpMethod.Post, $"/api/price-exceptions/{exception.Id()}/approve", cast.Executive,
+            new { note = "Accepted", rowVersion = exception.GetProperty("rowVersion").GetString() })));
+        Assert.All(decisions, decision => Assert.Equal(HttpStatusCode.OK, decision.StatusCode));
+        var posted = await Ok(api, cast.Accountant, HttpMethod.Get, $"/api/procurement/supplier-invoices/{held.Id()}");
+        Assert.Equal("Posted", posted.GetProperty("status").GetString());
+        Assert.Equal(2, await api.QueryAsync(db => db.ProjectExpenses.CountAsync()));
+    }
+
     /// <summary>Inspects a receipt and accepts everything delivered (the inspection the invoice now needs).</summary>
     internal static async Task<JsonElement> AcceptAllAsync(ProjectsApi api, Session inspector, JsonElement receipt) =>
         await Ok(api, inspector, HttpMethod.Post, $"/api/procurement/goods-receipts/{receipt.Id()}/inspect", new
