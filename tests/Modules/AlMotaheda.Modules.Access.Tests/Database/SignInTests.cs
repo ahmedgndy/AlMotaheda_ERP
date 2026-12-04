@@ -22,7 +22,7 @@ public sealed class SignInTests(SqlServerFixture database)
 
         Assert.Equal(8, counts.Roles);
         Assert.Equal(95, counts.Permissions);
-        Assert.Equal(237, counts.RolePermissions);
+        Assert.Equal(238, counts.RolePermissions); // +1: Accountant procurement Create (AccountantsRequestSupplies)
         Assert.Equal(AccessApi.ExecutiveEmail, counts.Executive.Email);
         Assert.Equal("executive", counts.Executive.Role.Code);
         Assert.True(counts.Executive.MustChangePassword);

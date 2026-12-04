@@ -82,6 +82,6 @@ public sealed class DatabaseSchemaTests
 
         Assert.Equal(8, model.FindEntityType(typeof(Role))!.GetSeedData().Count());
         Assert.Equal(95, model.FindEntityType(typeof(Permission))!.GetSeedData().Count());
-        Assert.Equal(237, model.FindEntityType(typeof(RolePermission))!.GetSeedData().Count());
+        Assert.Equal(238, model.FindEntityType(typeof(RolePermission))!.GetSeedData().Count()); // +1: Accountant procurement Create (AccountantsRequestSupplies)
     }
 }

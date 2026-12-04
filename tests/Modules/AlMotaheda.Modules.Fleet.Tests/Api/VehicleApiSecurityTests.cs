@@ -130,7 +130,7 @@ public sealed class VehicleApiSecurityTests
     [InlineData("POST", "/api/vehicles/1/drivers", "{\"startDate\":\"2999-01-01\"}", new[] { "driverEmployeeId", "startDate" })]
     [InlineData("POST", "/api/vehicles/1/odometer", "{}", new[] { "odometerKm", "rowVersion" })]
     [InlineData("POST", "/api/vehicle-expenses", "{\"type\":\"Fuel\",\"expenseDate\":\"2999-01-01\",\"fuelQuantity\":0}", new[] { "amount", "capturedAt", "fuelQuantity", "idempotencyKey", "reading", "vehicleId" })]
-    [InlineData("POST", "/api/vehicle-expenses", "{\"vehicleId\":1,\"type\":\"Toll\",\"expenseDate\":\"2026-10-01\",\"odometerKm\":10,\"fuelQuantity\":5,\"priceItemId\":3,\"odometerAttachmentId\":1,\"invoiceAttachmentId\":2,\"idempotencyKey\":\"7e1e1e1e-1e1e-1e1e-1e1e-1e1e1e1e1e1e\"}", new[] { "amount", "fuelQuantity", "priceItemId" })]
+    [InlineData("POST", "/api/vehicle-expenses", "{\"vehicleId\":1,\"type\":\"Toll\",\"expenseDate\":\"{yesterday}\",\"odometerKm\":10,\"fuelQuantity\":5,\"priceItemId\":3,\"odometerAttachmentId\":1,\"invoiceAttachmentId\":2,\"idempotencyKey\":\"7e1e1e1e-1e1e-1e1e-1e1e-1e1e1e1e1e1e\"}", new[] { "amount", "fuelQuantity", "priceItemId" })]
     [InlineData("POST", "/api/vehicle-expenses/1/reject", "{}", new[] { "note", "rowVersion" })]
     [InlineData("POST", "/api/vehicle-expenses/1/reverse", "{}", new[] { "reason", "rowVersion" })]
     [InlineData("POST", "/api/vehicle-violations", "{\"category\":\"Jaywalking\",\"gpsLatitude\":1}", new[] { "category", "description", "gpsLatitude", "vehicleId", "violationDate" })]
@@ -146,6 +146,8 @@ public sealed class VehicleApiSecurityTests
         await using var _ = app;
         var token = TestTokens.Create(role: "executive", permissions: [("fleet", "VCEAF"), ("fuel", "VCEAF")]);
 
+        // A fixed past date ages out of Fleet:MaxClaimAgeDays; this row only means "a valid, recent date".
+        json = json.Replace("{yesterday}", DateTime.UtcNow.AddDays(-1).ToString("yyyy-MM-dd"));
         var response = await Send(app, method, path, token, System.Text.Json.JsonDocument.Parse(json).RootElement);
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
