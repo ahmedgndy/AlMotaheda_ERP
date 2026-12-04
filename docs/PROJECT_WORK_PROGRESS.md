@@ -1,0 +1,29 @@
+# Work progress (checkpoint)
+
+Update at the end of each task: what changed, tests actually run, what is pending. Keep it short.
+
+## Current
+- 2026-12-04 onboarding: architecture docs, Git consolidation into `development`, test baseline.
+
+## Done — 2026-12-04 onboarding
+- Backup of every ref + uncommitted worktree state: `~/Desktop/AlMotaheda_Git_Backup_2026-12-04/`
+  (`backend|flutter/all-refs.bundle`, `worktrees/<name>/{tracked-vs-HEAD.patch,untracked.tgz,status.txt}`);
+  bundles verified, every patch `git apply --check`-ed against its HEAD in a scratch clone.
+- Backend `development` = old `develop` (supplier procurement, CLAUDE.md) + `fix/treasury-outflow-lock` (G1)
+  + `fix/subcontract-void-cash-payment` (G3) + `fix/invoice-price-hold-race` (G2; test conflict resolved, race test
+  now inspects its receipt) + `docs/backend-engineering-review.md`.
+- Flutter `development` += `feature/project-supplier-procurement` (supply screens) + skill commit (no content change).
+- Added `docs/PROJECT_ARCHITECTURE.md`, `docs/PROJECT_KNOWN_ISSUES.md`, this file; CLAUDE.md start-of-task pointers.
+
+## Test results (2026-12-04, backend `development` after merges, one project at a time)
+- Build: 0 errors, 0 warnings.
+- Api.Tests 34/34; Procurement 113/113; Finance 199/199; Subcontractors 326/326; Integration 13/13 (all executed,
+  0 skipped). Not re-run this time: Projects, Fleet, Workforce, HR, Office, Access, Archive, Platform, Reports
+  (unchanged by the merges; last full run 2026-11-01: 3,376/3,379, the 2 Workforce failures are listed in known issues).
+- Flutter: see the Flutter repo; analyze/test results recorded there when run.
+
+## Pending / next
+1. Owner decisions G4–G7, G9–G11 and the engineer-pays-worker rule (see `PROJECT_KNOWN_ISSUES.md`).
+2. Engineering without decisions, highest measured payoff first: D3/D4/D2 custody N+1 → SQL aggregates;
+   D1 ledger unique index; G8 bank idempotency; G18 outbox poison message; D5–D10 paging in SQL.
+3. Sync GitHub `main` with production (needs owner approval to push).

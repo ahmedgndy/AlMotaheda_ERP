@@ -3,6 +3,21 @@
 Full rules and project map: the `/al-motaheda-erp` skill (`.claude/skills/al-motaheda-erp/`). Load its references
 only when the task needs them. Business docs: `docs/project-workspace/NN-*.md` for the area you touch.
 
+Start-of-task docs (read instead of rediscovering): `docs/PROJECT_ARCHITECTURE.md` (actual module map),
+`docs/PROJECT_WORK_PROGRESS.md` (checkpoint: current/pending work, last test results), `docs/PROJECT_KNOWN_ISSUES.md`.
+Update them only when project knowledge changes. Flutter app: `~/StudioProjects/al_motaheda_erp_flutter`.
+
+## Branches
+- Both repos: `development` is the integration branch, `main` the stable one. Work on short-lived branches cut from
+  `development`, merge back with `--no-ff`, delete the merged local branch. Never merge to `main` or push unasked.
+- Git backup of the 2026-12-04 cleanup: `~/Desktop/AlMotaheda_Git_Backup_2026-12-04/` (bundles + worktree patches).
+
+## Commands
+- Build: `dotnet build AlMotahedaERP.slnx -v q > $TMPDIR/build.log 2>&1`
+- Test (one project at a time, Docker running): `dotnet test tests/Modules/AlMotaheda.Modules.<Name>.Tests --no-build
+  [--filter "FullyQualifiedName~<Class>"] > $TMPDIR/t.log 2>&1; grep -E 'Passed!|Failed!' $TMPDIR/t.log`
+- Flutter: `flutter analyze` and `flutter test` in the Flutter repo; QA in Chrome/web, not the Android emulator.
+
 ## Context
 - Read only what the task needs: `rg`/`git grep` scoped to `src/Modules/<Module>` and its tests, then line ranges.
   Skip `bin/`, `obj/`, `Migrations/*.Designer.cs`, snapshots and other modules unless the change reaches them.
