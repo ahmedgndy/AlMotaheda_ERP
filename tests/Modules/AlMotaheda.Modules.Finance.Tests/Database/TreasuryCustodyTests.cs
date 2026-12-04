@@ -130,6 +130,24 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task Requests_racing_for_the_same_cash_box_never_hold_more_than_it_has()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await OpenTreasuryAsync(api, cast.Executive, 100_000m);
+        var account = await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId);
+
+        // Six requests for 30,000 at the same moment: the cash box takes them one at a time, so three fit and three are refused.
+        var answers = await Task.WhenAll(Enumerable.Range(0, 6).Select(_ =>
+            api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Accountant, TreasuryFunding(account.Id(), 30_000m, Guid.NewGuid()))));
+
+        Assert.Equal(3, answers.Count(answer => answer.StatusCode == HttpStatusCode.Created));
+        Assert.All(answers.Where(answer => answer.StatusCode != HttpStatusCode.Created), answer => Assert.Equal(HttpStatusCode.Conflict, answer.StatusCode));
+        var cash = await Treasury(api, cast.Executive, "Cash");
+        Assert.Equal((90_000m, 10_000m), (cash.Money("reserved"), cash.Money("available")));
+    }
+
+    [DatabaseFact]
     public async Task A_transfer_comes_out_of_a_custody_the_requester_answers_for_never_someone_elses()
     {
         await using var api = await ProjectsApi.StartAsync(database);
