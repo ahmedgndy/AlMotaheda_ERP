@@ -3,11 +3,13 @@ using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
+using AlMotaheda.Modules.Procurement.Contracts;
 using AlMotaheda.Modules.Projects.Common;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Features.Custody;
 using AlMotaheda.Modules.Projects.Features.PriceControl;
+using AlMotaheda.Modules.Projects.Features.Suppliers;
 using AlMotaheda.Modules.Projects.Security;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -64,6 +66,7 @@ internal static class UpdateExpense
         IUserDirectory users,
         CostAlerts alerts,
         PriceExceptionCases cases,
+        ISupplierOrders orders,
         IOptions<ProjectsOptions> options,
         CompanyClock clock,
         ProjectsLog log,
@@ -160,6 +163,14 @@ internal static class UpdateExpense
         }
 
         await using var transaction = custody.Transaction ?? await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // G4: one supplier invoice is one debt. Under the supplier's invoice lock, the number must not already be a
+        // Procurement invoice or a record of another project (records of this project are lines of the same invoice).
+        if (await SupplierInvoiceDuplicates.CheckManualAsync(db, orders, projectId, fields!.SupplierId, fields.InvoiceNo, expenseId, cancellationToken) is { } duplicate)
+        {
+            log.ActionRefused(caller.UserId, nameof(UpdateExpense), "supplier invoice number already recorded (G4)");
+            return duplicate;
+        }
 
         var now = clock.UtcNow;
         var oldStatus = expense.Status;

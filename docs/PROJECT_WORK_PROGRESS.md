@@ -3,7 +3,14 @@
 Update at the end of each task: what changed, tests actually run, what is pending. Keep it short.
 
 ## Current
-- 2026-12-04 onboarding: architecture docs, Git consolidation into `development`, test baseline.
+- 2026-12-04 G4 fixed on `development` (duplicate supplier invoice across manual supply and Procurement).
+
+## Done — 2026-12-04 G4
+- Duplicate check (normalized number, supplier applock) in manual create/edit and Procurement invoice record → 409
+  `invoice_exists`; read-only `GET /api/suppliers/invoice-conflicts` for old duplicates; supplier payment `source`
+  option (project custody / finance custody) for records without order funding. No migration.
+- Tests (one project at a time, all executed, 0 skipped): Projects 927/927, Procurement 127/127, Finance 199/199,
+  Integration 14/14, Api 34/34. Build 0 errors, 0 warnings.
 
 ## Done — 2026-12-04 onboarding
 - Backup of every ref + uncommitted worktree state: `~/Desktop/AlMotaheda_Git_Backup_2026-12-04/`
@@ -23,7 +30,7 @@ Update at the end of each task: what changed, tests actually run, what is pendin
 - Flutter: see the Flutter repo; analyze/test results recorded there when run.
 
 ## Pending / next
-1. Owner decisions G4–G7, G9–G11 and the engineer-pays-worker rule (see `PROJECT_KNOWN_ISSUES.md`).
+1. Owner decisions G5–G7, G9–G11 and the engineer-pays-worker rule (see `PROJECT_KNOWN_ISSUES.md`).
 2. Engineering without decisions, highest measured payoff first: D3/D4/D2 custody N+1 → SQL aggregates;
    D1 ledger unique index; G8 bank idempotency; G18 outbox poison message; D5–D10 paging in SQL.
 3. Sync GitHub `main` with production (needs owner approval to push).

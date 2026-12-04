@@ -1,13 +1,12 @@
 # Known issues (verified, unresolved)
 
 Source: `docs/backend-engineering-review.md` (code-verified 2026-11-01, IDs kept). Re-checked on `development`
-2026-12-04 where marked ✔. Remove an entry when it is fixed and tested. "Decision" = needs the owner before code changes.
+2026-12-04 where marked ✔. Remove an entry when it is fixed and tested (G1–G4 fixed on `development`; see the review, section I). "Decision" = needs the owner before code changes.
 
 ## Financial / authorization
 
 | ID | Sev | Module | Issue | Reproduce / evidence | Status |
 |---|---|---|---|---|---|
-| G4 | High | Projects + Procurement | Same supplier invoice can become cost and debt twice (manual credit supply and Procurement invoice; no supplier + invoice-no cross-check) | `Projects/.../ExpenseFields.cs`, `ProcurementConfigurations.cs` | Decision |
 | G5 | High | Fleet | Custody-funded rental posts `EstimatedAmount` on return while its invoices can also be paid through Finance → lessor paid twice | `RentalCustodyHold.cs`, `ReturnRentedEquipment.cs` | Decision |
 | G6 | High | Workforce | Labor price range checked only at worker registration (rate edits, new rates, assignment rate, sheet override unchecked) | `UpdateWorker.cs`, `WorkerRates.cs`, `SheetForm.cs` | Decision |
 | G7 | High | Subcontractors | Engineer with `payments:C` can record an Advance up to contract value via `RecordSubPayment` | `RecordSubPayment.cs` | Decision |

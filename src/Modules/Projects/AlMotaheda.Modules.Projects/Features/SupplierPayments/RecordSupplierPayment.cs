@@ -31,6 +31,11 @@ namespace AlMotaheda.Modules.Projects.Features.SupplierPayments;
 ///   unpaid and not already held by an open request.</item>
 ///   <item>The same <c>idempotencyKey</c> with the same content returns the first request with 200 and creates
 ///   nothing; the same key with anything different answers 409.</item>
+///   <item>Where the money comes from: an approved supply order's source when the records come from one (the request
+///   can't name another). Otherwise <c>source</c>: <c>Treasury</c> (default), <c>ProjectCustody</c> (the caller's own
+///   custody on this project) or <c>FinanceCustody</c> with <c>custodyAccountId</c> (a Finance custody the caller
+///   holds, checked by Finance). Custody payments are Cash. One invoice can be paid in parts from different sources,
+///   one request per source.</item>
 /// </list>
 /// </remarks>
 internal static class RecordSupplierPayment
@@ -45,7 +50,9 @@ internal static class RecordSupplierPayment
         string? Reference,
         string? Notes,
         string? IdempotencyKey,
-        IReadOnlyList<AllocationLine>? Allocations);
+        IReadOnlyList<AllocationLine>? Allocations,
+        string? Source = null,
+        int? CustodyAccountId = null);
 
     public static void Map(IEndpointRouteBuilder projects) =>
         projects.MapPost("/{projectId:int}/supplier-payments", HandleAsync)
@@ -98,6 +105,32 @@ internal static class RecordSupplierPayment
         if (!Guid.TryParse(Input.Clean(request.IdempotencyKey), out var idempotencyKey) || idempotencyKey == Guid.Empty)
         {
             errors.Add("idempotencyKey", "idempotencyKey must be a GUID made by the client for this payment.");
+        }
+
+        // Where the money comes from, as asked (an approved supply order's own source still decides, below).
+        string? chosenSource = null;
+        if (Input.Clean(request.Source) is { } sourceText)
+        {
+            chosenSource = new[] { OrderFunding.Treasury, OrderFunding.ProjectCustody, OrderFunding.FinanceCustody }
+                .FirstOrDefault(kind => string.Equals(kind, sourceText, StringComparison.OrdinalIgnoreCase));
+            if (chosenSource is null)
+            {
+                errors.Add("source", $"source must be one of: {OrderFunding.Treasury}, {OrderFunding.ProjectCustody}, {OrderFunding.FinanceCustody}.");
+            }
+        }
+
+        if (chosenSource == OrderFunding.FinanceCustody && request.CustodyAccountId is not > 0)
+        {
+            errors.Add("custodyAccountId", "Name the Finance custody account the money comes from.");
+        }
+        else if (chosenSource != OrderFunding.FinanceCustody && request.CustodyAccountId is not null)
+        {
+            errors.Add("custodyAccountId", "custodyAccountId goes only with source FinanceCustody.");
+        }
+
+        if (chosenSource is OrderFunding.ProjectCustody or OrderFunding.FinanceCustody && method != PaymentMethod.Cash)
+        {
+            errors.Add("method", "Money from a custody is paid in cash: the method is Cash.");
         }
 
         var lines = PaymentAllocations.Validate(
@@ -189,7 +222,27 @@ internal static class RecordSupplierPayment
 
         var fromProjectCustody = false;
         int? custodyAccountId = null;
-        if (funding.Source is { } source)
+        if (funding.Source is { } ordered && chosenSource is not null && chosenSource != ordered.Kind)
+        {
+            return CoreProblems.FundingMismatch($"Order {ordered.OrderNumber} is paid from its approved source ({ordered.Kind}): ask from that source.");
+        }
+
+        if (funding.Source is null && chosenSource == OrderFunding.ProjectCustody)
+        {
+            // The caller's own custody on this project: held now, posted when paid, released if rejected (as below).
+            fromProjectCustody = true;
+        }
+        else if (funding.Source is null && chosenSource == OrderFunding.FinanceCustody)
+        {
+            // Never trusted from the client: Finance confirms the account is open and held by the caller.
+            if (await requests.CheckCustodySourceAsync(request.CustodyAccountId!.Value, caller.UserId, cancellationToken) != CustodySourceCheck.Ok)
+            {
+                return CoreProblems.FundingMismatch("That custody account is closed or isn't yours.");
+            }
+
+            custodyAccountId = request.CustodyAccountId;
+        }
+        else if (funding.Source is { } source)
         {
             if (source.Kind != OrderFunding.Treasury)
             {

@@ -107,8 +107,8 @@ internal static class ProcurementProblems
     public static ProblemHttpResult MoreThanReceived(string line) =>
         Conflict(ExceedsReceived, $"Line {line}: more than was accepted on site and not invoiced yet.");
 
-    public static ProblemHttpResult DuplicateInvoice() =>
-        Conflict(InvoiceExists, "This supplier invoice number is already recorded.");
+    public static ProblemHttpResult DuplicateInvoice(string? title = null) =>
+        Conflict(InvoiceExists, title ?? "This supplier invoice number is already recorded.");
 
     public static ProblemHttpResult InactiveSupplier() =>
         Conflict(SupplierInactive, "The supplier is inactive or unknown.");

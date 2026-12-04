@@ -143,6 +143,12 @@ public sealed class SupplyWorkflowTests(SqlServerFixture database)
             supplierId = supplier, paymentDate = Today, amount = 500_000m, method = "BankTransfer", idempotencyKey = Guid.NewGuid().ToString(),
             allocations = new[] { new { expenseId = record, amount = 500_000m } },
         })).StatusCode);
+        // G4: the order's approved source decides; naming another one (here the treasury) is refused, even by its holder.
+        Assert.Equal("funding_source_mismatch", await CodeOf(await api.PayAsync(cast.Engineer, cast.ProjectId, new
+        {
+            supplierId = supplier, paymentDate = Today, amount = 500_000m, method = "Cash", source = "Treasury", idempotencyKey = Guid.NewGuid().ToString(),
+            allocations = new[] { new { expenseId = record, amount = 500_000m } },
+        })));
         var payKey = Guid.NewGuid().ToString();
         object PayBody(string idempotencyKey, decimal amount) => new
         {

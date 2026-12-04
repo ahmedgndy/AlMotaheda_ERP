@@ -64,5 +64,6 @@ internal static class CoreFeatures
 
         SupplyAgreements.Map(projects);
         SupplierAccounts.Map(api, projects);
+        SupplierInvoiceConflicts.Map(api);
     }
 }

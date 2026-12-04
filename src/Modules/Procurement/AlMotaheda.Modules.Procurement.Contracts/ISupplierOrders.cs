@@ -24,6 +24,12 @@ public interface ISupplierOrders
 
     /// <summary>The order line each invoice line was invoiced against (invoice line id → order line id); unknown ids are left out.</summary>
     Task<IReadOnlyDictionary<int, int>> OrderLinesOfInvoiceLinesAsync(IReadOnlyCollection<int> invoiceLineIds, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// Supplier invoices that still count (every status but Returned), of one supplier or of all when
+    /// <paramref name="supplierId"/> is null. Read committed: the caller holds the supplier's invoice lock when it decides.
+    /// </summary>
+    Task<IReadOnlyList<SupplierInvoiceReference>> ActiveInvoicesAsync(int? supplierId, CancellationToken cancellationToken);
 }
 
 /// <param name="Kind">ProjectCustody, FinanceCustody or Treasury.</param>
@@ -82,3 +88,6 @@ public sealed record SupplierOrderLine(
     string? FundingKind = null,
     int? FundingHolderUserId = null,
     int? PriceItemId = null);
+
+/// <summary>A supplier invoice recorded in Procurement, as other modules compare it (G4 duplicate check).</summary>
+public sealed record SupplierInvoiceReference(int InvoiceId, string Number, string InvoiceNo, int ProjectId, int SupplierId, string Status, decimal Total);

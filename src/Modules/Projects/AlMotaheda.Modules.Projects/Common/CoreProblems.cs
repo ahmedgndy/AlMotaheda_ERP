@@ -12,6 +12,8 @@ namespace AlMotaheda.Modules.Projects.Common;
 internal static class CoreProblems
 {
     public const string SupplierExists = "supplier_exists";
+    /// <summary>Same code as Procurement's duplicate invoice, so clients show one message for both paths.</summary>
+    public const string InvoiceExists = "invoice_exists";
     public const string SupplierTaxNumberExists = "supplier_tax_number_exists";
     public const string ItemNameTaken = "item_name_taken";
     public const string ItemHasRecords = "item_has_records";
@@ -44,6 +46,10 @@ internal static class CoreProblems
             $"The corrected amount can't go below {floor:0.00}: that much is already paid or requested, or it would be negative.");
 
     public static ProblemHttpResult PaymentNotFound() => WorkspaceProblems.NotFound("payment");
+
+    /// <summary>G4: the supplier's invoice number is already a Procurement invoice or a record of another project.</summary>
+    public static ProblemHttpResult InvoiceAlreadyRecorded(string title) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, InvoiceExists, title);
 
     public static ProblemHttpResult SupplierNameTaken() =>
         ApiProblem.Create(StatusCodes.Status409Conflict, SupplierExists, "A supplier with this Arabic or English name already exists.");

@@ -8,6 +8,20 @@ namespace AlMotaheda.Modules.Procurement.Integration;
 /// <summary>Procurement's answer to <see cref="ISupplierOrders"/>: order lines with their received and invoiced quantities.</summary>
 internal sealed class SupplierOrders(ProcurementDbContext db) : ISupplierOrders
 {
+    public async Task<IReadOnlyList<SupplierInvoiceReference>> ActiveInvoicesAsync(int? supplierId, CancellationToken cancellationToken)
+    {
+        var invoices = db.SupplierInvoices.AsNoTracking().Where(invoice => invoice.Status != SupplierInvoiceStatus.Returned);
+        if (supplierId is { } supplier)
+        {
+            invoices = invoices.Where(invoice => invoice.SupplierId == supplier);
+        }
+
+        var rows = await invoices
+            .Select(invoice => new { invoice.Id, invoice.Number, invoice.InvoiceNo, invoice.ProjectId, invoice.SupplierId, invoice.Status, invoice.Total })
+            .ToListAsync(cancellationToken);
+        return rows.Select(row => new SupplierInvoiceReference(row.Id, row.Number, row.InvoiceNo, row.ProjectId, row.SupplierId, row.Status.ToString(), row.Total)).ToList();
+    }
+
     public async Task<IReadOnlyList<SupplierOrderLine>> LinesAsync(int? projectId, int? supplierId, CancellationToken cancellationToken)
     {
         if (projectId is null && supplierId is null)

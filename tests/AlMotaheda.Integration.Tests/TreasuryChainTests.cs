@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Access.Tests.Database;
 using AlMotaheda.Modules.Projects.Tests.Database;
 using AlMotaheda.Modules.Projects.Tests.Database.Core;
 using AlMotaheda.Modules.Workforce.Tests.Database;
+using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Integration.Tests;
 
@@ -327,6 +328,111 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Equal((2, -1_500m), (ledger.GetProperty("totalCount").GetInt32(), ledger.GetProperty("totals").GetProperty("net").GetDecimal()));
         var balances = await CoreApi.BalancesAsync(api, cast.Accountant, cast.ProjectId);
         Assert.Equal(0m, balances.GetProperty("items").EnumerateArray().Single(row => row.GetProperty("supplierId").GetInt32() == supplier).GetProperty("outstanding").GetDecimal());
+    }
+
+    [DatabaseFact]
+    public async Task One_supplier_invoice_is_paid_in_parts_from_project_custody_a_finance_custody_and_the_bank_and_never_beyond_it()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await CoreApi.CastAsync(api, "INT-SUP-G4");
+        await OpenTreasuryAsync(api, cast.Executive, 1_000_000m);
+        var accountant = (await OpenAccountAsync(api, cast.Accountant, cast.Accountant.UserId)).IdOf();
+        await FundedAsync(api, cast.Executive, cast.Accountant, accountant, 20_000m);
+        var handed = await Send(api, cast.Accountant, HttpMethod.Post, "/api/custody-transfers", new
+        {
+            amount = 5_000m,
+            purpose = "CustodyAdvance",
+            source = new { kind = "Custody", accountId = accountant },
+            destination = new { kind = "Custody", accountKind = "EngineerProject", holderUserId = cast.Engineer.UserId, referenceId = cast.ProjectId },
+            idempotencyKey = Guid.NewGuid().ToString(),
+        }, HttpStatusCode.Created);
+        handed = await Stepped(api, cast.Executive, handed, "approve");
+        handed = await Stepped(api, cast.Accountant, handed, "disburse");
+        await Stepped(api, cast.Engineer, handed, "receive");
+
+        // One supplier invoice of 10,000 on credit: one cost, one debt.
+        var supplier = await CoreApi.CreateSupplierAsync(api, cast.Executive, "Cemex");
+        var invoice = CoreApi.Id(await CoreApi.RecordApprovedAsync(api, cast.Engineer, cast.Accountant, cast.ProjectId, CoreApi.SupplyBody(supplier, 100m, 100m, "Credit")));
+        object Part(decimal amount, string method, string? source, Guid key, int? custodyAccountId = null) => new
+        {
+            supplierId = supplier, paymentDate = "2026-01-12", amount, method, reference = $"PART-{amount:0}", idempotencyKey = key.ToString(),
+            allocations = new[] { new { expenseId = invoice, amount } }, source, custodyAccountId,
+        };
+        var path = $"/api/projects/{cast.ProjectId}/supplier-payments";
+
+        // 3,000 from the engineer's own project custody: held at once; the same form sent again is the same request.
+        var fromCustodyKey = Guid.NewGuid();
+        var fromCustody = await Send(api, cast.Engineer, HttpMethod.Post, path, Part(3_000m, "Cash", "ProjectCustody", fromCustodyKey), HttpStatusCode.Created);
+        Assert.Equal(fromCustody.IdOf(), (await Send(api, cast.Engineer, HttpMethod.Post, path, Part(3_000m, "Cash", "ProjectCustody", fromCustodyKey))).IdOf());
+        Assert.Equal(2_000m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
+
+        // 2,000 from the Accountant's Finance custody; nobody else can name that account, and custody money is cash.
+        var stolen = await api.SendAsync(HttpMethod.Post, path, cast.Engineer, Part(500m, "Cash", "FinanceCustody", Guid.NewGuid(), accountant));
+        Assert.Equal((HttpStatusCode.Conflict, "funding_source_mismatch"), (stolen.StatusCode, await AccessApi.CodeOf(stolen)));
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Post, path, cast.Accountant, Part(500m, "BankTransfer", "FinanceCustody", Guid.NewGuid(), accountant))).StatusCode);
+        var fromFinanceCustody = await Send(api, cast.Accountant, HttpMethod.Post, path, Part(2_000m, "Cash", "FinanceCustody", Guid.NewGuid(), accountant), HttpStatusCode.Created);
+
+        // 4,000 from the bank (the treasury, as before). 1,000 is left: 1,500 is refused.
+        var fromBank = await Send(api, cast.Accountant, HttpMethod.Post, path, Part(4_000m, "BankTransfer", null, Guid.NewGuid()), HttpStatusCode.Created);
+        var over = await api.SendAsync(HttpMethod.Post, path, cast.Accountant, Part(1_500m, "BankTransfer", null, Guid.NewGuid()));
+        Assert.Equal((HttpStatusCode.Conflict, "over_allocation"), (over.StatusCode, await AccessApi.CodeOf(over)));
+
+        // Two requests for the last 1,000 at the same moment: one is held, the other refused. Rejected, it gives everything back.
+        var racing = await Task.WhenAll(Enumerable.Range(0, 2).Select(_ => api.SendAsync(HttpMethod.Post, path, cast.Engineer, Part(1_000m, "Cash", "ProjectCustody", Guid.NewGuid()))));
+        var winner = Assert.Single(racing, response => response.StatusCode == HttpStatusCode.Created);
+        Assert.Contains(await AccessApi.CodeOf(racing.Single(response => response != winner)), new[] { "over_allocation", "busy" });
+        Assert.Equal(1_000m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
+        var rejected = await RequestStep(api, cast.Executive, (await AccessApi.Json(winner)).IdOf(), "reject", new { note = "Pay the rest next week" });
+        await AccessApi.EnsureStatus(rejected, HttpStatusCode.OK);
+        Assert.Equal(2_000m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
+
+        // The three are approved and paid; each takes its money from its own source once.
+        foreach (var request in new[] { fromCustody, fromFinanceCustody })
+        {
+            await AccessApi.EnsureStatus(await RequestStep(api, cast.Executive, request.IdOf(), "approve"), HttpStatusCode.OK);
+            await AccessApi.EnsureStatus(await RequestStep(api, cast.Accountant, request.IdOf(), "confirm-payment", new { reference = $"CASH-{request.IdOf()}" }), HttpStatusCode.OK);
+        }
+
+        await AccessApi.EnsureStatus(await RequestStep(api, cast.Executive, fromBank.IdOf(), "approve"), HttpStatusCode.OK);
+        await AccessApi.EnsureStatus(await RequestStep(api, cast.Accountant, fromBank.IdOf(), "send-to-bank"), HttpStatusCode.OK);
+        await AccessApi.EnsureStatus(await RequestStep(api, cast.Accountant, fromBank.IdOf(), "confirm-payment", new { reference = "SWIFT-G4" }), HttpStatusCode.OK);
+
+        // Invoice balance = 10,000 − 9,000 posted; the cost was recognised once; the supplier is owed 1,000.
+        Assert.Equal(9_000m, CoreApi.Money(await CoreApi.GetExpenseAsync(api, cast.Executive, cast.ProjectId, invoice), "paid"));
+        Assert.Equal(1, await api.QueryAsync(db => db.ProjectExpenses.CountAsync(expense => expense.ProjectId == cast.ProjectId && expense.SupplierId == supplier)));
+        var balances = await CoreApi.BalancesAsync(api, cast.Accountant, cast.ProjectId);
+        Assert.Equal(1_000m, balances.GetProperty("items").EnumerateArray().Single(row => row.GetProperty("supplierId").GetInt32() == supplier).GetProperty("outstanding").GetDecimal());
+
+        // Each source paid once: the engineer's custody 5,000 − 3,000; the Accountant's 20,000 − 5,000 handed − 2,000.
+        Assert.Equal(2_000m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
+        Assert.Equal(13_000m, (await Account(api, cast.Accountant, accountant)).GetProperty("posted").GetDecimal());
+
+        // Three payments, each with its amount, method, reference, date and payer kept.
+        var payments = (await Get(api, cast.Executive, $"{path}?pageSize=100")).GetProperty("items").EnumerateArray().ToList();
+        Assert.Equal([2_000m, 3_000m, 4_000m], payments.Select(payment => payment.GetProperty("amount").GetDecimal()).Order());
+        Assert.All(payments, payment => Assert.False(payment.GetProperty("isVoided").GetBoolean()));
+
+        // Each request keeps who asked, where the money came from and its approval history.
+        var custodyRequest = await Get(api, cast.Executive, $"/api/payment-requests/{fromCustody.IdOf()}");
+        var financeRequest = await Get(api, cast.Executive, $"/api/payment-requests/{fromFinanceCustody.IdOf()}");
+        var bankRequest = await Get(api, cast.Executive, $"/api/payment-requests/{fromBank.IdOf()}");
+        Assert.Equal((cast.Engineer.UserId, true, JsonValueKind.Null), (custodyRequest.GetProperty("request").GetProperty("createdBy").IdOf(),
+            custodyRequest.GetProperty("request").GetProperty("fromProjectCustody").GetBoolean(), custodyRequest.GetProperty("request").GetProperty("sourceCustodyAccountId").ValueKind));
+        Assert.Equal((cast.Accountant.UserId, accountant), (financeRequest.GetProperty("request").GetProperty("createdBy").IdOf(),
+            financeRequest.GetProperty("request").GetProperty("sourceCustodyAccountId").GetInt32()));
+        Assert.Equal(["Submit", "Approve", "ConfirmPayment"], custodyRequest.GetProperty("events").EnumerateArray().Select(step => step.GetProperty("action").GetString()));
+        Assert.Equal(["Submit", "Approve", "SendToBank", "ConfirmPayment"], bankRequest.GetProperty("events").EnumerateArray().Select(step => step.GetProperty("action").GetString()));
+
+        // Finance's ledger: the bank and the Accountant's custody, once each. The engineer's project custody is Projects'
+        // ledger, and Finance's view of that account reads the same 2,000.
+        var ledger = await Get(api, cast.Accountant, $"/api/ledger?projectId={cast.ProjectId}");
+        Assert.Equal(
+            [("Bank", -4_000m, (int?)null), ("Custody", -2_000m, (int?)accountant)],
+            ledger.GetProperty("items").EnumerateArray()
+                .Select(entry => (entry.GetProperty("account").GetString()!, entry.GetProperty("amount").GetDecimal(),
+                    entry.GetProperty("custodyAccountId").ValueKind == JsonValueKind.Null ? (int?)null : entry.GetProperty("custodyAccountId").GetInt32()))
+                .OrderBy(entry => entry.Item1));
+        Assert.Equal(2_000m, (await Account(api, cast.Accountant, handed.GetProperty("destinationAccountId").GetInt32())).GetProperty("posted").GetDecimal());
     }
 
     private static object SettlementBody(ProjectsApi api, Guid key, (int WorkerId, decimal Amount)[]? lines = null) => new

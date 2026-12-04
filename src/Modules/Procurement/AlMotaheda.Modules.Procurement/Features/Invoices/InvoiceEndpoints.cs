@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Authorization;
+using AlMotaheda.BuildingBlocks.Data;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Procurement.Common;
@@ -136,7 +137,7 @@ internal static class InvoiceEndpoints
 
     internal static async Task<Results<Created<InvoiceView>, ValidationProblem, ProblemHttpResult>> RecordAsync(
         int orderId, Request request, HttpContext httpContext, ProcurementDbContext db, IProjectAccess access, IInvoicePosting posting, InvoicePriceChecks priceChecks,
-        ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken)
+        ISupplierInvoiceRegister invoiceRegister, ProcurementViews views, CompanyClock clock, ProcurementLog log, CancellationToken cancellationToken)
     {
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
         {
@@ -201,6 +202,31 @@ internal static class InvoiceEndpoints
         if (order.Status == PurchaseOrderStatus.Cancelled)
         {
             return ProcurementProblems.WrongStatus("The order is cancelled.");
+        }
+
+        // G4: one supplier invoice is one debt. Under the supplier's invoice lock (held until this commits), the number
+        // must not be a manual record in Projects, nor another invoice here written differently ("INV-12" vs "inv 12").
+        var invoiceCheck = await invoiceRegister.CheckProcurementInvoiceAsync(order.SupplierId, invoiceNo!, SharedTransaction.Of(db), cancellationToken);
+        if (invoiceCheck.Busy)
+        {
+            return ProcurementProblems.TryAgainLater();
+        }
+
+        if (invoiceCheck.ManualUses.Count > 0)
+        {
+            var use = invoiceCheck.ManualUses[0];
+            return ProcurementProblems.DuplicateInvoice(
+                $"This supplier invoice number is already recorded by hand on project {use.ProjectId} (record {use.ExpenseId}). One invoice is one debt.");
+        }
+
+        var key = SupplierInvoiceNumbers.Normalize(invoiceNo);
+        var sameSupplier = await db.SupplierInvoices.AsNoTracking()
+            .Where(invoice => invoice.SupplierId == order.SupplierId && invoice.Status != SupplierInvoiceStatus.Returned)
+            .Select(invoice => invoice.InvoiceNo)
+            .ToListAsync(cancellationToken);
+        if (sameSupplier.Any(existing => SupplierInvoiceNumbers.Normalize(existing) == key))
+        {
+            return ProcurementProblems.DuplicateInvoice();
         }
 
         var lineIds = order.Lines.Select(line => line.Id).ToList();
