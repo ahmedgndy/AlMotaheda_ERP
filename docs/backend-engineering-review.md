@@ -340,8 +340,8 @@ requests actually overlap (likely in-process, not guaranteed).
 ## J. Prioritised next steps
 
 **Before production (needs an owner decision, then a small change each):**
-1. ~~G4~~ — fixed 2026-12-04 (section I). Owner to confirm: same number on two projects is refused; existing
-   duplicates listed by `/api/suppliers/invoice-conflicts` are resolved by hand (reject/void/return).
+1. ~~G4~~ — fixed 2026-12-04 (section I). Owner confirmed 2026-12-04: the same number on two projects stays
+   refused. Existing duplicates listed by `/api/suppliers/invoice-conflicts` are resolved by hand (reject/void/return).
 2. G5/G12 — decide how custody-funded rentals settle: the hold should become the actual invoices (or block Credit
    channel for custody-funded agreements); Custody-channel equipment costs should write the custody movement.
 3. G6 — decide whether every wage-setting path goes through the labor price range (likely yes: rate edit, new rate,
