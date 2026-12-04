@@ -25,6 +25,7 @@ internal static class SubcontractorsProblems
     public const string ItemInactive = "item_inactive";
     public const string IdempotencyKeyReused = "idempotency_key_reused";
     public const string PaymentAlreadyVoided = "payment_already_voided";
+    public const string PaidFromCustody = "payment_paid_from_custody";
     public const string ItemGone = "item_removed";
     public const string ItemOutsideContractScope = "item_outside_contract_scope";
     public const string ContractItemNotMain = "contract_item_not_main";
@@ -170,4 +171,8 @@ internal static class SubcontractorsProblems
 
     public static ProblemHttpResult AlreadyVoided() =>
         Conflict(PaymentAlreadyVoided, "This payment is already voided.");
+
+    /// <summary>Paid in cash out of a custody (no Finance request behind it): voiding it here would leave the custody's movement standing.</summary>
+    public static ProblemHttpResult PaidInCashFromCustody() =>
+        Conflict(PaidFromCustody, "This payment was paid in cash from a custody: it can't be voided here.");
 }

@@ -306,6 +306,12 @@ internal static class VoidSubPayment
             return SubcontractorsProblems.AlreadyVoided();
         }
 
+        // A confirmed cash payment out of a custody has no Finance request to reverse (the Finance reversal would throw).
+        if (await db.SubCashPayments.AnyAsync(cash => cash.PaymentId == payment.Id, cancellationToken))
+        {
+            return SubcontractorsProblems.PaidInCashFromCustody();
+        }
+
         var now = clock.UtcNow;
         payment.VoidedAt = now;
         payment.VoidedBy = caller.UserId;

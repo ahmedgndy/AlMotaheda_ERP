@@ -270,6 +270,13 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         var payments = await api.QuerySubAsync(db => db.SubPayments.Where(payment => payment.ContractId == contractId && payment.VoidedAt == null).ToListAsync());
         Assert.Equal(1_500m, payments.Single().Amount);
         Assert.Equal(500m, (await api.ContractAsync(cast.Executive, cast.ProjectId, contractId)).Account().Money("dueNow"));
+
+        // No Finance request stands behind cash from a custody, so voiding the payment is refused (a 409, never a 500) and nothing moves.
+        var voided = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/subcontract-payments/{payments.Single().Id}/void", cast.Executive,
+            new { reason = "Wrong contract", rowVersion = Convert.ToBase64String(payments.Single().RowVersion) });
+        Assert.Equal("payment_paid_from_custody", await CodeAsync(voided));
+        Assert.Null((await api.QuerySubAsync(db => db.SubPayments.SingleAsync(payment => payment.Id == payments.Single().Id))).VoidedAt);
+        Assert.Equal("Posted", (await api.QueryAsync(db => db.CustodyEntries.SingleAsync(entry => entry.SourceType == CustodySourceTypes.SubcontractCashPayment && entry.SourceId == cash.Id()))).Status.ToString());
     }
 
     [DatabaseFact]
