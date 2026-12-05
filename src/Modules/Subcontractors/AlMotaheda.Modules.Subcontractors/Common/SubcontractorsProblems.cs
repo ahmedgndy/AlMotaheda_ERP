@@ -15,6 +15,7 @@ internal static class SubcontractorsProblems
     public const string SubcontractorExists = "subcontractor_exists";
     public const string SubcontractorInactive = "subcontractor_inactive";
     public const string AlreadyContracted = "already_contracted";
+    public const string WorkNotPayable = "work_not_payable";
     public const string ContractNoTaken = "contract_no_taken";
     public const string ContractCompleted = "contract_completed";
     public const string WrongContractModel = "wrong_contract_model";

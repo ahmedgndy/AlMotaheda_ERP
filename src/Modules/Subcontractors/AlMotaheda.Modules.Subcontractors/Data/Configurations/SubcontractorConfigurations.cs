@@ -66,7 +66,8 @@ internal sealed class SubContractConfiguration : IEntityTypeConfiguration<SubCon
         {
             table.HasCheckConstraint("CK_SubContract_Model", $"[Model] IN ({SqlList.Of(Enum.GetNames<ContractModel>())})");
             table.HasCheckConstraint("CK_SubContract_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<ContractStatus>())})");
-            table.HasCheckConstraint("CK_SubContract_Value", "[Value] > 0");
+            // An open account has no value: it is never a commitment.
+            table.HasCheckConstraint("CK_SubContract_Value", "[Value] > 0 OR ([Model] = 'OpenAccount' AND [Value] = 0)");
             table.HasCheckConstraint("CK_SubContract_Retention", "[RetentionPercent] >= 0 AND [RetentionPercent] <= 100");
             table.HasCheckConstraint("CK_SubContract_Dates", "[EndDate] IS NULL OR [EndDate] >= [StartDate]");
             table.HasCheckConstraint("CK_SubContract_Review", $"[Review] IN ({SqlList.Of(Enum.GetNames<ContractReview>())})");
@@ -170,6 +171,8 @@ internal static class WorkReview
 
 internal sealed class ProgressMeasurementConfiguration : IEntityTypeConfiguration<ProgressMeasurement>
 {
+    public const string IdempotencyKeyIndex = "UX_ProgressMeasurement_IdempotencyKey";
+
     public void Configure(EntityTypeBuilder<ProgressMeasurement> builder)
     {
         builder.ToTable(nameof(ProgressMeasurement), table =>
@@ -192,6 +195,7 @@ internal sealed class ProgressMeasurementConfiguration : IEntityTypeConfiguratio
         builder.Property(measurement => measurement.RowVersion).IsRowVersion();
 
         builder.HasIndex(measurement => new { measurement.ContractItemId, measurement.Status }, "IX_ProgressMeasurement_Item_Status");
+        builder.HasIndex(measurement => measurement.IdempotencyKey).IsUnique().HasDatabaseName(IdempotencyKeyIndex).HasFilter("[IdempotencyKey] IS NOT NULL");
 
         builder.HasOne(measurement => measurement.ContractItem)
             .WithMany()

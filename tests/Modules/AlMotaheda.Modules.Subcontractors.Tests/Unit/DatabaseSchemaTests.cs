@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Create the migration again.");
-        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations", "EngineerSubcontractReview", "CartonAndBucketUnits"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations", "EngineerSubcontractReview", "CartonAndBucketUnits", "SubcontractorOpenAccounts"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -61,9 +61,9 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE UNIQUE INDEX [UX_SubPaymentAllocation_Payment_Manpower] ON [sub].[SubPaymentAllocation] ([PaymentId], [ManpowerSheetId]) WHERE [ManpowerSheetId] IS NOT NULL")]
     [InlineData("CONSTRAINT [CK_Subcontractor_Specialty] CHECK ([Specialty] IN ('Civil', 'Masonry', 'Plumbing', 'Electrical', 'Mep', 'Finishing', 'Earthworks', 'Steel', 'Facade', 'Landscape', 'Other'))")]
     [InlineData("CONSTRAINT [CK_Subcontractor_Status] CHECK ([Status] IN ('Active', 'Inactive'))")]
-    [InlineData("CONSTRAINT [CK_SubContract_Model] CHECK ([Model] IN ('UnitRate', 'LumpSum', 'DailyRate'))")]
+    [InlineData("CONSTRAINT [CK_SubContract_Model] CHECK ([Model] IN ('UnitRate', 'LumpSum', 'DailyRate', 'OpenAccount'))")]
     [InlineData("CONSTRAINT [CK_SubContract_Status] CHECK ([Status] IN ('Pending', 'Active', 'Completed'))")]
-    [InlineData("CONSTRAINT [CK_SubContract_Value] CHECK ([Value] > 0)")]
+    [InlineData("CONSTRAINT [CK_SubContract_Value] CHECK ([Value] > 0 OR ([Model] = 'OpenAccount' AND [Value] = 0))")]
     [InlineData("CONSTRAINT [CK_SubContract_Retention] CHECK ([RetentionPercent] >= 0 AND [RetentionPercent] <= 100)")]
     [InlineData("CONSTRAINT [CK_SubContract_Dates] CHECK ([EndDate] IS NULL OR [EndDate] >= [StartDate])")]
     [InlineData("CONSTRAINT [CK_ContractItem_Quantity] CHECK ([Quantity] > 0)")]

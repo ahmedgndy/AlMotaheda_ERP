@@ -39,7 +39,12 @@ internal sealed record ContractFields(
     {
         if (!Input.TryParseName<ContractModel>(request.Model, out var model))
         {
-            errors.Add("model", $"model must be one of: {string.Join(", ", Enum.GetNames<ContractModel>())}.");
+            errors.Add("model", $"model must be one of: {string.Join(", ", Enum.GetNames<ContractModel>().Where(name => name != nameof(ContractModel.OpenAccount)))}.");
+        }
+        else if (model == ContractModel.OpenAccount)
+        {
+            // Opened by the system with the first work entry (RecordWorkEntry), never through the contract form.
+            errors.Add("model", "An open account is opened by recording work for the subcontractor, not by hand.");
         }
 
         var value = NumberInput.RequiredMoney(request.Value, errors, "value", "The contract value");

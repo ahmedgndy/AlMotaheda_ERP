@@ -5,6 +5,27 @@ Update at the end of each task: what changed, tests actually run, what is pendin
 ## Current
 - 2026-12-04 G4 fixed on `development` (duplicate supplier invoice across manual supply and Procurement).
 
+## Done — 2026-12-05 subcontractor work entries and account statement
+- Backend (Subcontractors): open accounts (S4), one-step work entry with server-computed total and Executive
+  auto-approval (S5), payments that pick their work entries (S6) on both payment paths, open-work and description
+  lookups, statement columns and filters. Migration `SubcontractorOpenAccounts` (additive: model and value CHECKs
+  widened, `ProgressMeasurement.IdempotencyKey` + filtered unique index, `SubCashPayment.Allocations`).
+- Flutter: "تسجيل مصروف لإيه؟" sheet (مورد / مقاول باطن / مصاريف موقع ونثريات); work form (company search and add,
+  description suggestions, unit, quantity × price, date, work item, notes, "دفعت كام؟" for the Executive with the
+  source); "تسجيل دفعة للمقاول" form picking entries; statement (كشف حساب) with filters on the company account page.
+
+## Done — 2026-12-05 project delete and 90-day Recycle Bin
+- Backend (Projects): `POST /api/projects/{id}/delete`, `POST /api/projects/{id}/restore`,
+  `GET /api/projects/recycle-bin` (Executive only, ExecutiveGate, project lock, row version). Soft delete on the
+  `Project` row; active lists and project screens (all modules, through `ProjectAccess`/`IProjectAccess`) hide it;
+  history across projects keeps it. Restore keeps the id and every relationship; a code taken meanwhile is refused
+  with 409 `project_code_taken`. `ProjectRetentionWorker`: after 90 days an empty project is removed, one with
+  records is kept (`ArchivedAt`) and no longer restorable. Migration `ProjectRecycleBin` (additive: seven nullable
+  columns, two CHECK constraints, `UX_Project_Code` filtered to projects in use, one filtered index).
+- Flutter: "Delete project / حذف المشروع" on the project page and in the list row/card menu (Executive), confirm
+  dialog with the project's name, the 90 days and an optional reason; Recycle Bin screen (search, deleted by/at,
+  reason, days left, restore, empty state) at `/projects/recycle-bin`, button on the projects list.
+
 ## Done — 2026-12-05 customer certificates (مستخلصات العميل), spec §3
 - Backend (Projects): gross, deductions, net, certificate date, description; drafts (Draft → Submitted, edited with
   PUT); list filters (status, search, period); net totals. Migration `ClientCertificateNetAndDrafts` (additive: three

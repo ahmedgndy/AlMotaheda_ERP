@@ -213,6 +213,13 @@ internal enum ContractModel
 
     /// <summary>A crew paid per worker per day; recorded as manpower sheets up to the contract value.</summary>
     DailyRate,
+
+    /// <summary>
+    /// An open account (حساب مفتوح): opened by the system the first time work is recorded for a company with no contract
+    /// on the project. No value (0, never a commitment), no contract review; every work entry brings its own line
+    /// (description, unit, quantity, unit price). Owner decision, 2026-12-05.
+    /// </summary>
+    OpenAccount,
 }
 
 internal enum ContractStatus
@@ -277,6 +284,9 @@ internal sealed class ProgressMeasurement
     public ContractItem ContractItem { get; set; } = null!;
 
     public DateOnly MeasuredOn { get; set; }
+
+    /// <summary>The client's key of a quick work entry (<c>POST …/subcontractor-work</c>): a resend records nothing new.</summary>
+    public Guid? IdempotencyKey { get; set; }
 
     public decimal Quantity { get; set; }
 

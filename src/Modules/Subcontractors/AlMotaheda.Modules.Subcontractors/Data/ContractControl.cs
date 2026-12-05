@@ -182,6 +182,9 @@ internal sealed class SubCashPayment
 
     public Guid IdempotencyKey { get; set; }
 
+    /// <summary>The work this cash pays, as chosen by the payer (JSON, <c>WorkAllocations</c>); <c>null</c>: oldest first.</summary>
+    public string? Allocations { get; set; }
+
     private CashPaymentStatus _status = CashPaymentStatus.Pending;
 
     public CashPaymentStatus Status { get => _status; init => _status = value; }

@@ -38,16 +38,23 @@ internal sealed class SubcontractPaymentSource(
 
         var contract = await joined.SubContracts.AsNoTracking()
             .Where(candidate => candidate.Id == line.RecordId && candidate.ProjectId == projectId && candidate.SubcontractorId == settlement.PayeeId)
-            .Select(candidate => new { Value = candidate.Value + (joined.ContractVariations.Where(variation => variation.ContractId == candidate.Id && variation.Status == VariationStatus.Approved).Sum(variation => (decimal?)variation.Amount) ?? 0) })
+            .Select(candidate => new { candidate.Model, Value = candidate.Value + (joined.ContractVariations.Where(variation => variation.ContractId == candidate.Id && variation.Status == VariationStatus.Approved).Sum(variation => (decimal?)variation.Amount) ?? 0) })
             .SingleOrDefaultAsync(cancellationToken)
             ?? throw new PaymentNotPayableException("The contract is no longer on this project for this subcontractor.");
+        var picks = SubcontractPayload.Picks(settlement.Payload);
 
         var paid = await joined.SubPayments
             .Where(payment => payment.ContractId == line.RecordId && payment.VoidedAt == null)
             .SumAsync(payment => payment.Amount, cancellationToken);
-        if (!WorkRules.FitsContractValue(contract.Value, paid, settlement.Amount))
+        // An open account has no value: what it may be paid is its approved work (it never takes an advance).
+        var ceiling = contract.Model == ContractModel.OpenAccount
+            ? await OpenAccounts.ApprovedWorkAsync(joined, line.RecordId, cancellationToken)
+            : contract.Value;
+        if (!WorkRules.FitsContractValue(ceiling, paid, settlement.Amount))
         {
-            throw new PaymentNotPayableException("The payment no longer fits in the contract value.");
+            throw new PaymentNotPayableException(contract.Model == ContractModel.OpenAccount
+                ? "The payment is more than the approved work still unpaid on this account."
+                : "The payment no longer fits in the contract value.");
         }
 
         var now = clock.UtcNow;
@@ -67,8 +74,16 @@ internal sealed class SubcontractPaymentSource(
         joined.SubPayments.Add(payment);
         await joined.SaveChangesAsync(cancellationToken);
 
-        // Saved first, so the settlement sees the payment with its id and the oldest-first order is exact.
-        var allocations = await ContractSettlement.ApplyAsync(joined, line.RecordId, now, cancellationToken);
+        // The work the payer chose first, then (saved first, so the settlement sees the payment with its id and the
+        // oldest-first order is exact) any rest oldest first.
+        var allocations = 0;
+        if (picks is not null)
+        {
+            allocations += await WorkAllocations.ApplyAsync(joined, payment, picks, now, cancellationToken);
+            await joined.SaveChangesAsync(cancellationToken);
+        }
+
+        allocations += await ContractSettlement.ApplyAsync(joined, line.RecordId, now, cancellationToken);
         await joined.SaveChangesAsync(cancellationToken);
 
         log.PaymentRecorded(settlement.ConfirmedBy, projectId, line.RecordId, payment.Id, allocations);

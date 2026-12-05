@@ -498,6 +498,9 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
                     b.Property<int>("CreatedBy")
                         .HasColumnType("int");
 
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<DateOnly>("MeasuredOn")
                         .HasColumnType("date");
 
@@ -539,6 +542,11 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_ProgressMeasurement_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
+
                     b.HasIndex(new[] { "ContractItemId", "Status" }, "IX_ProgressMeasurement_Item_Status");
 
                     b.ToTable("ProgressMeasurement", "sub", t =>
@@ -562,6 +570,10 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
                         .HasColumnType("int");
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Allocations")
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(max)");
 
                     b.Property<decimal>("Amount")
                         .HasPrecision(18, 2)
@@ -768,7 +780,7 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 
                             t.HasCheckConstraint("CK_SubContract_Dates", "[EndDate] IS NULL OR [EndDate] >= [StartDate]");
 
-                            t.HasCheckConstraint("CK_SubContract_Model", "[Model] IN ('UnitRate', 'LumpSum', 'DailyRate')");
+                            t.HasCheckConstraint("CK_SubContract_Model", "[Model] IN ('UnitRate', 'LumpSum', 'DailyRate', 'OpenAccount')");
 
                             t.HasCheckConstraint("CK_SubContract_Retention", "[RetentionPercent] >= 0 AND [RetentionPercent] <= 100");
 
@@ -778,7 +790,7 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 
                             t.HasCheckConstraint("CK_SubContract_Status", "[Status] IN ('Pending', 'Active', 'Completed')");
 
-                            t.HasCheckConstraint("CK_SubContract_Value", "[Value] > 0");
+                            t.HasCheckConstraint("CK_SubContract_Value", "[Value] > 0 OR ([Model] = 'OpenAccount' AND [Value] = 0)");
                         });
                 });
 

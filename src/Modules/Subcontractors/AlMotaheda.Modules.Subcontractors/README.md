@@ -20,6 +20,20 @@ payments. The design is in `docs/project-workspace/04-subcontractors.md` (rules 
 - **Manpower sheets** (`DailyRate` only): workers × days × daily rate, computed by the server; the rate defaults to
   the contract's. Sheets that are not rejected never pass the contract value (the ceiling). Same review as
   measurements. A sheet can point to a project item.
+- **Open accounts (S4–S7):** `POST /api/projects/{pid}/subcontractor-work` records one line of work (description,
+  unit, quantity × unit price computed here, date, project item, notes; idempotent by `idempotencyKey`) on the
+  company's open account on the project (`ContractModel.OpenAccount`: value 0, no review), opened by the first line.
+  Each line is a contract item plus one measurement of all of it, so cost, payable, settlement and the item breakdown
+  work as for any measured work. An active Executive's line is approved at once; others wait for review. A company
+  with a project-wide contract records on that contract's items instead (409 `already_contracted`).
+  `GET …/subcontracts/{cid}/open-work` lists unpaid work (approved: payable; recorded: waiting);
+  `GET /api/subcontractor-work/descriptions` searches descriptions already used. Both payment endpoints take
+  optional `allocations` (`{kind, id, amount}`, adding up to the amount, each at most what is left on its entry,
+  409 `work_not_payable`); they travel in the Finance payload or on the custody cash row and are applied once when
+  the money leaves; anything that no longer fits then is settled oldest first. An open account (or a payment with
+  picks) is never paid more than is owed now (409 `exceeds_outstanding`). The company ledger shows quantity, unit,
+  unit price, work total, paid and remaining per work line, work waiting for review (`WorkPending`, not in the
+  balance), and filters (`projectId`, `from`, `to`, `search`, `type`).
 - **Payments:** a fact, never edited or deleted; a wrong one is voided. A payment settles the contract's oldest
   approved, unpaid work first (date, then measurements before manpower, then id). What is left is an **unapplied
   advance** (decision S3): paid, but not against any work. When work is approved later, or a payment is voided,

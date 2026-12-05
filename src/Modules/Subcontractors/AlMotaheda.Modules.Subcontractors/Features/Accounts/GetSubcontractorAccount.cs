@@ -30,6 +30,11 @@ internal static class SubLedgerTypes
 
     /// <summary>A payment voided: the money no longer counts (debit back).</summary>
     public const string PaymentVoided = "PaymentVoided";
+
+    /// <summary>Work recorded and waiting for review: shown, never in the balance until approved.</summary>
+    public const string WorkPending = "WorkPending";
+
+    public static readonly IReadOnlyList<string> All = [Contract, Variation, Work, WorkPending, Payment, PaymentVoided];
 }
 
 /// <summary>One line of a company's ledger, on one engagement (contract) of one project.</summary>
@@ -56,7 +61,15 @@ internal sealed record SubLedgerEntry(
     decimal Balance,
     string? SourceType,
     int SourceId,
-    int? RecordedBy);
+    int? RecordedBy,
+    decimal? Quantity = null,
+    string? Unit = null,
+    decimal? UnitPrice = null,
+    decimal? Paid = null,
+    decimal? Remaining = null,
+    string? Status = null,
+    string? ContractModel = null,
+    decimal? WorkAmount = null);
 
 /// <summary>
 /// Whether an engagement is a current dealing or history. Current while the contract is not completed, while any
@@ -99,7 +112,8 @@ internal sealed record SubProjectTotals(int ProjectId, string? ProjectCode, stri
 /// <summary>A dated fact of one contract, before it becomes a ledger line.</summary>
 internal sealed record SubLedgerFact(
     DateOnly Date, int Order, string Type, int ContractId, int? ProjectItemId, string? Description, decimal? ValueChange,
-    decimal Debit, decimal Credit, string? SourceType, int SourceId, int? RecordedBy);
+    decimal Debit, decimal Credit, string? SourceType, int SourceId, int? RecordedBy,
+    decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null, decimal? Paid = null, string? Status = null, decimal? WorkAmount = null);
 
 /// <summary>
 /// The arithmetic of a company's account across projects, with no database access. Every figure is the sum of the
@@ -153,7 +167,7 @@ internal static class GetSubcontractorAccount
         api.MapGet("/subcontractors/{subcontractorId:int}/account", HandleAsync)
             .RequirePermission(SubPermissions.Module, PermissionAction.SeeMoney)
             .WithName("GetSubcontractorAccount")
-            .WithSummary("A subcontractor's account across every project you can see: engagements, totals per project and the chronological ledger (projectId, page, pageSize)");
+            .WithSummary("A subcontractor's account across every project you can see: engagements, totals per project and the chronological ledger (projectId, from, to, search, type, page, pageSize)");
 
     internal static async Task<Results<Ok<Response>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int subcontractorId,
@@ -165,10 +179,23 @@ internal static class GetSubcontractorAccount
         CancellationToken cancellationToken,
         int? projectId = null,
         int page = 1,
-        int pageSize = 50)
+        int pageSize = 50,
+        string? from = null,
+        string? to = null,
+        string? search = null,
+        string? type = null)
     {
         var errors = new ValidationErrors();
         Paging.Validate(page, pageSize, errors);
+        var fromDate = Input.OptionalDate(from, errors, "from", "From");
+        var toDate = Input.OptionalDate(to, errors, "to", "To");
+        var wantedType = Input.Clean(type);
+        if (wantedType is not null && !SubLedgerTypes.All.Contains(wantedType, StringComparer.OrdinalIgnoreCase))
+        {
+            errors.Add("type", $"type must be one of: {string.Join(", ", SubLedgerTypes.All)}.");
+        }
+
+        var text = Input.Clean(search);
         if (errors.HasErrors)
         {
             return SubcontractorsProblems.Validation(errors);
@@ -190,6 +217,7 @@ internal static class GetSubcontractorAccount
                 contract.ProjectId,
                 contract.ProjectItemId,
                 contract.ContractNo,
+                contract.Model,
                 contract.Value,
                 contract.RetentionPercent,
                 contract.Status,
@@ -267,7 +295,8 @@ internal static class GetSubcontractorAccount
 
         // The ledger: contracts and approved variations (commitments), approved work (owed), payments (paid), voids.
         var facts = new List<SubLedgerFact>();
-        facts.AddRange(contracts.Select(contract => new SubLedgerFact(
+        // An open account has no contract value: it has no "contract signed" line, only its work and payments.
+        facts.AddRange(contracts.Where(contract => contract.Model != ContractModel.OpenAccount).Select(contract => new SubLedgerFact(
             contract.StartDate, 0, SubLedgerTypes.Contract, contract.Id, contract.ProjectItemId, contract.ContractNo, contract.Value, 0, 0,
             "SubContract", contract.Id, contract.CreatedBy)));
         facts.AddRange(variations.Select(variation => new SubLedgerFact(
@@ -275,7 +304,13 @@ internal static class GetSubcontractorAccount
             0, 0, "ContractVariation", variation.Id, variation.DecidedBy)));
         facts.AddRange(work.Where(row => row.Row.IsApproved).Select(row => new SubLedgerFact(
             row.Row.Date, 2, SubLedgerTypes.Work, row.ContractId, row.ProjectItemId, row.Description, null, row.Row.Amount, 0,
-            row.Row.Kind == WorkKind.Measurement ? "ProgressMeasurement" : "ManpowerSheet", row.Row.Id, row.ReviewedBy)));
+            row.Row.Kind == WorkKind.Measurement ? "ProgressMeasurement" : "ManpowerSheet", row.Row.Id, row.CreatedBy,
+            row.Quantity, row.Unit, row.UnitPrice, row.Row.Allocated, row.Row.Status.ToString(), row.Row.Amount)));
+        // Waiting for review: listed with its amount, never in the balance.
+        facts.AddRange(work.Where(row => row.Row.Status == WorkStatus.Recorded).Select(row => new SubLedgerFact(
+            row.Row.Date, 2, SubLedgerTypes.WorkPending, row.ContractId, row.ProjectItemId, row.Description, null, 0, 0,
+            row.Row.Kind == WorkKind.Measurement ? "ProgressMeasurement" : "ManpowerSheet", row.Row.Id, row.CreatedBy,
+            row.Quantity, row.Unit, row.UnitPrice, 0, row.Row.Status.ToString(), row.Row.Amount)));
         facts.AddRange(payments.Select(payment => new SubLedgerFact(
             payment.PaymentDate, 3, SubLedgerTypes.Payment, payment.ContractId, null, $"{payment.Purpose} · {payment.Method}{(payment.Reference is null ? "" : " · " + payment.Reference)}",
             null, 0, payment.Amount, "SubPayment", payment.Id, payment.CreatedBy)));
@@ -294,8 +329,20 @@ internal static class GetSubcontractorAccount
                 return new SubLedgerEntry(
                     line.Fact.Date, line.Fact.Type, contract.ProjectId, project?.Code, project?.NameAr, project?.NameEn, contract.Id, contract.ContractNo,
                     itemId, item?.NameAr, item?.NameEn, line.Fact.Description, line.Fact.ValueChange, line.Fact.Debit, line.Fact.Credit, line.Balance,
-                    line.Fact.SourceType, line.Fact.SourceId, line.Fact.RecordedBy);
+                    line.Fact.SourceType, line.Fact.SourceId, line.Fact.RecordedBy,
+                    line.Fact.Quantity, line.Fact.Unit, line.Fact.UnitPrice, line.Fact.Paid,
+                    line.Fact.WorkAmount is { } total && line.Fact.Paid is { } paid ? total - paid : null,
+                    line.Fact.Status, contract.Model.ToString(), line.Fact.WorkAmount);
             })
+            // The filters pick lines; the running balance stays the account's, computed over every line.
+            .Where(entry => fromDate is null || entry.Date >= fromDate)
+            .Where(entry => toDate is null || entry.Date <= toDate)
+            .Where(entry => wantedType is null || string.Equals(entry.Type, wantedType, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => text is null
+                || (entry.Description?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (entry.ProjectItemNameAr?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (entry.ProjectItemNameEn?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
+                || (entry.ContractNo?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false))
             .ToList();
 
         // Newest first on screen; the running balance was computed oldest first.
@@ -313,7 +360,9 @@ internal static class GetSubcontractorAccount
 }
 
 /// <summary>One piece of work of the company, with what the ledger shows next to it.</summary>
-internal sealed record CompanyWorkRow(int ContractId, int? ProjectItemId, string? Description, int? ReviewedBy, WorkRow Row);
+internal sealed record CompanyWorkRow(
+    int ContractId, int? ProjectItemId, string? Description, int? ReviewedBy, WorkRow Row,
+    int CreatedBy = 0, decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null);
 
 /// <summary>One payment of the company, voided ones included.</summary>
 internal sealed record CompanyPaymentRow(
@@ -336,7 +385,11 @@ internal static class CompanyQueries
                     WorkKind.Measurement, measurement.Id, measurement.ContractItem.ContractId, measurement.ContractItem.Contract.SubcontractorId,
                     measurement.ContractItemId, measurement.ContractItem.ProjectItemId, measurement.MeasuredOn, measurement.Amount, measurement.Status,
                     db.SubPaymentAllocations.Where(allocation => allocation.MeasurementId == measurement.Id && allocation.Payment.VoidedAt == null)
-                        .Sum(allocation => allocation.Amount))));
+                        .Sum(allocation => allocation.Amount)),
+                measurement.CreatedBy,
+                measurement.Quantity,
+                measurement.ContractItem.Unit,
+                measurement.UnitPrice));
 
     /// <summary>The company's manpower sheets.</summary>
     public static IQueryable<CompanyWorkRow> Manpower(SubcontractorsDbContext db, int[] contractIds) =>
@@ -351,7 +404,11 @@ internal static class CompanyQueries
                     WorkKind.Manpower, sheet.Id, sheet.ContractId, sheet.Contract.SubcontractorId, null, sheet.ProjectItemId, sheet.ToDate,
                     sheet.Amount, sheet.Status,
                     db.SubPaymentAllocations.Where(allocation => allocation.ManpowerSheetId == sheet.Id && allocation.Payment.VoidedAt == null)
-                        .Sum(allocation => allocation.Amount))));
+                        .Sum(allocation => allocation.Amount)),
+                sheet.CreatedBy,
+                sheet.Workers * sheet.Days,
+                "Day",
+                sheet.DailyRate));
 
     public static IQueryable<CompanyPaymentRow> Payments(SubcontractorsDbContext db, int[] contractIds) =>
         db.SubPayments.AsNoTracking()

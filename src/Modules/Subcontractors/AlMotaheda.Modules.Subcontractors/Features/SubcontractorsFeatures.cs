@@ -42,6 +42,8 @@ internal static class SubcontractorsFeatures
         LinkContractItem.Map(api);
 
         RecordMeasurement.Map(api);
+        RecordWorkEntry.Map(api);
+        WorkEntryLookups.Map(api);
         ApproveMeasurement.Map(api);
         RejectMeasurement.Map(api);
 

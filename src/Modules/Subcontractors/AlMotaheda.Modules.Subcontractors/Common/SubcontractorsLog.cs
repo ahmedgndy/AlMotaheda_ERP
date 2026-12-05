@@ -80,6 +80,9 @@ internal sealed partial class SubcontractorsLog(ILogger<SubcontractorsLog> logge
     [LoggerMessage(EventId = 4082, Level = LogLevel.Information, Message = "User {ActorId} reviewed cash payment {CashPaymentId} on project {ProjectId}: {NewStatus}; payment {PaymentId}")]
     public partial void CashPaymentReviewed(int actorId, int projectId, int cashPaymentId, string newStatus, int? paymentId);
 
+    [LoggerMessage(EventId = 4085, Level = LogLevel.Information, Message = "User {ActorId} recorded work entry {MeasurementId} on contract {ContractId} of project {ProjectId} (open account opened {Opened}, approved {Approved})")]
+    public partial void WorkEntryRecorded(int actorId, int projectId, int contractId, int measurementId, bool opened, bool approved);
+
     [LoggerMessage(EventId = 4091, Level = LogLevel.Warning, Message = "User {ActorId} was refused {Action}: {Reason}")]
     public partial void ActionRefused(int? actorId, string action, string reason);
 }

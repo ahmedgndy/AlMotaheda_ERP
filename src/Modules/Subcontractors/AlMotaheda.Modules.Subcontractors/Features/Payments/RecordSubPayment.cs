@@ -42,7 +42,8 @@ internal static class RecordSubPayment
         string? Purpose,
         string? Reference,
         string? Notes,
-        string? IdempotencyKey);
+        string? IdempotencyKey,
+        IReadOnlyList<WorkPickRequest>? Allocations = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/subcontracts/{contractId:int}/payments", HandleAsync)
@@ -89,6 +90,7 @@ internal static class RecordSubPayment
 
         var reference = Input.OptionalText(request.Reference, SubPaymentConfiguration.ReferenceMaxLength, errors, "reference", "The reference");
         var notes = Input.OptionalText(request.Notes, SubPaymentConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var picks = WorkAllocations.Validate(request.Allocations, amount, errors);
 
         if (!Guid.TryParse(Input.Clean(request.IdempotencyKey), out var idempotencyKey) || idempotencyKey == Guid.Empty)
         {
@@ -127,7 +129,7 @@ internal static class RecordSubPayment
         var contract = await db.SubContracts.AsNoTracking()
             .Where(candidate => candidate.Id == contractId && candidate.ProjectId == projectId)
             // The value that counts: signed value + approved variations.
-            .Select(candidate => new { Value = candidate.Value + (db.ContractVariations.Where(variation => variation.ContractId == candidate.Id && variation.Status == VariationStatus.Approved).Sum(variation => (decimal?)variation.Amount) ?? 0), candidate.SubcontractorId })
+            .Select(candidate => new { candidate.Model, Value = candidate.Value + (db.ContractVariations.Where(variation => variation.ContractId == candidate.Id && variation.Status == VariationStatus.Approved).Sum(variation => (decimal?)variation.Amount) ?? 0), candidate.SubcontractorId })
             .SingleOrDefaultAsync(cancellationToken);
         if (contract is null)
         {
@@ -157,7 +159,21 @@ internal static class RecordSubPayment
         var reserved = (await requests.ReservedAsync(PaidRecordTypes.SubContract, [contractId], shared, cancellationToken))
             .GetValueOrDefault(contractId);
 
-        if (!WorkRules.FitsContractValue(contract.Value, paid + reserved, amount.Value))
+        if (contract.Model == ContractModel.OpenAccount || picks is not null)
+        {
+            // An open account has no value, and a payment for chosen work pays work: never more than is owed now.
+            var requestable = await SubPaymentRequests.RequestableAsync(db, requests, projectId, contractId, null, shared, cancellationToken);
+            if (!SubPaymentRequestRules.Fits(requestable, amount.Value))
+            {
+                return SubcontractorsProblems.OverOutstanding(requestable);
+            }
+
+            if (picks is not null && await WorkAllocations.CheckAsync(db, contractId, picks, cancellationToken) is { } notPayable)
+            {
+                return notPayable;
+            }
+        }
+        else if (!WorkRules.FitsContractValue(contract.Value, paid + reserved, amount.Value))
         {
             return SubcontractorsProblems.OverValue(Math.Max(0, contract.Value - paid - reserved));
         }
@@ -180,7 +196,7 @@ internal static class RecordSubPayment
                     idempotencyKey,
                     caller.UserId,
                     [new PaymentLine(PaidRecordTypes.SubContract, contractId, projectId, amount.Value)],
-                    SubcontractPayload.Of(purpose)),
+                    SubcontractPayload.Of(purpose, picks)),
                 shared,
                 cancellationToken);
         }
@@ -232,12 +248,18 @@ internal static class RecordSubPayment
 /// <summary>What a subcontract payment request carries for this module: the payment's own purpose (Finance only knows advance or work).</summary>
 internal static class SubcontractPayload
 {
-    public static string Of(SubPaymentPurpose purpose) => purpose.ToString();
+    /// <summary>The purpose alone (as before), or <c>purpose|picks</c> when the payer chose the work it pays.</summary>
+    public static string Of(SubPaymentPurpose purpose, IReadOnlyList<WorkPick>? picks = null) =>
+        WorkAllocations.ToJson(picks) is { } json ? $"{purpose}|{json}" : purpose.ToString();
 
     public static SubPaymentPurpose Read(string? payload) =>
-        Enum.TryParse<SubPaymentPurpose>(payload, out var purpose)
+        Enum.TryParse<SubPaymentPurpose>(payload?.Split('|', 2)[0], out var purpose)
             ? purpose
             : throw new PaymentNotPayableException("The request doesn't say what the subcontract payment is for.");
+
+    /// <summary>The work the payer chose, or <c>null</c> (oldest first). Requests made before picks have none.</summary>
+    public static IReadOnlyList<WorkPick>? Picks(string? payload) =>
+        payload?.Split('|', 2) is [_, var json] ? WorkAllocations.FromJson(json) : null;
 }
 
 internal static class VoidSubPayment

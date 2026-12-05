@@ -82,7 +82,8 @@ internal sealed record PaymentRequestResult(string Funding, PaymentRequestRef? F
 internal static class SubPaymentRequests
 {
     internal sealed record Request(
-        string? Funding, string? PaymentDate, decimal? Amount, string? Method, string? Reference, string? Notes, string? IdempotencyKey);
+        string? Funding, string? PaymentDate, decimal? Amount, string? Method, string? Reference, string? Notes, string? IdempotencyKey,
+        IReadOnlyList<WorkPickRequest>? Allocations = null);
 
     internal sealed record ReviewRequest(string? Note, string? RowVersion);
 
@@ -145,6 +146,7 @@ internal static class SubPaymentRequests
         }
 
         var amount = NumberInput.RequiredMoney(request.Amount, errors, "amount", "The amount");
+        var picks = WorkAllocations.Validate(request.Allocations, amount, errors);
 
         // Cash from a custody is cash; a company payment names how the company pays.
         var method = SubPaymentMethod.Cash;
@@ -220,6 +222,11 @@ internal static class SubPaymentRequests
             return SubcontractorsProblems.OverOutstanding(requestable);
         }
 
+        if (picks is not null && await WorkAllocations.CheckAsync(db, contractId, picks, cancellationToken) is { } notPayable)
+        {
+            return notPayable;
+        }
+
         if (funding == PaymentFunding.Company)
         {
             PaymentRequestRef created;
@@ -230,7 +237,7 @@ internal static class SubPaymentRequests
                         PaymentSourceTypes.SubcontractPayment, PayeeTypes.Subcontractor, contract.SubcontractorId, projectId, PaymentPurposes.SubcontractWork,
                         amount.Value, method.ToString(), paymentDate.Value, reference, notes, idempotencyKey, caller.UserId,
                         [new PaymentLine(PaidRecordTypes.SubContract, contractId, projectId, amount.Value)],
-                        SubcontractPayload.Of(SubPaymentPurpose.Progress)),
+                        SubcontractPayload.Of(SubPaymentPurpose.Progress, picks)),
                     shared,
                     cancellationToken);
             }
@@ -258,6 +265,7 @@ internal static class SubPaymentRequests
             Reference = reference,
             Notes = notes,
             IdempotencyKey = idempotencyKey,
+            Allocations = WorkAllocations.ToJson(picks),
             RecordedAt = now,
             RecordedBy = caller.UserId,
         };
@@ -445,6 +453,13 @@ internal static class SubPaymentRequests
                 };
                 db.SubPayments.Add(payment);
                 await db.SaveChangesAsync(cancellationToken);
+                // The work the payer chose first; any rest oldest first, as before.
+                if (WorkAllocations.FromJson(cash.Allocations) is { } chosen)
+                {
+                    await WorkAllocations.ApplyAsync(db, payment, chosen, now, cancellationToken);
+                    await db.SaveChangesAsync(cancellationToken);
+                }
+
                 await ContractSettlement.ApplyAsync(db, cash.ContractId, now, cancellationToken);
 
                 cash.PaymentId = payment.Id;
