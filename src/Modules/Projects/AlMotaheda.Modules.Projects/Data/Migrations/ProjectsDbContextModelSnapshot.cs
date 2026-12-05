@@ -2267,6 +2267,9 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(400)");
 
+                    b.Property<DateTime?>("ArchivedAt")
+                        .HasColumnType("datetime2(3)");
+
                     b.Property<string>("ClientNameAr")
                         .HasMaxLength(200)
                         .IsUnicode(true)
@@ -2294,6 +2297,17 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                     b.Property<int>("CreatedBy")
                         .HasColumnType("int");
+
+                    b.Property<DateTime?>("DeletedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("DeletedBy")
+                        .HasColumnType("int");
+
+                    b.Property<string>("DeletionReason")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateOnly>("EndDate")
                         .HasColumnType("date");
@@ -2324,6 +2338,15 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .HasMaxLength(2000)
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(2000)");
+
+                    b.Property<DateTime?>("RestoredAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("RestoredBy")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("RetainUntil")
+                        .HasColumnType("datetime2(3)");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -2361,7 +2384,12 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                     b.HasIndex("Code")
                         .IsUnique()
-                        .HasDatabaseName("UX_Project_Code");
+                        .HasDatabaseName("UX_Project_Code")
+                        .HasFilter("[DeletedAt] IS NULL");
+
+                    b.HasIndex("DeletedAt")
+                        .HasDatabaseName("IX_Project_DeletedAt")
+                        .HasFilter("[DeletedAt] IS NOT NULL");
 
                     b.HasIndex("Status")
                         .HasDatabaseName("IX_Project_Status");
@@ -2371,6 +2399,10 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_Project_Code", "LEN([Code]) >= 2 AND [Code] COLLATE Latin1_General_BIN NOT LIKE '%[^A-Z0-9-]%'");
 
                             t.HasCheckConstraint("CK_Project_Dates", "[EndDate] > [StartDate]");
+
+                            t.HasCheckConstraint("CK_Project_Deleted", "([DeletedAt] IS NULL AND [DeletedBy] IS NULL AND [DeletionReason] IS NULL AND [RetainUntil] IS NULL AND [ArchivedAt] IS NULL) OR ([DeletedAt] IS NOT NULL AND [DeletedBy] IS NOT NULL AND [RetainUntil] > [DeletedAt] AND ([ArchivedAt] IS NULL OR [ArchivedAt] >= [RetainUntil]))");
+
+                            t.HasCheckConstraint("CK_Project_Restored", "([RestoredAt] IS NULL AND [RestoredBy] IS NULL) OR ([RestoredAt] IS NOT NULL AND [RestoredBy] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_Project_Site", "([SiteLatitude] IS NULL AND [SiteLongitude] IS NULL) OR ([SiteLatitude] IS NOT NULL AND [SiteLongitude] IS NOT NULL AND [SiteLatitude] BETWEEN -90 AND 90 AND [SiteLongitude] BETWEEN -180 AND 180)");
 

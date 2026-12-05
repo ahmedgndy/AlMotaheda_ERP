@@ -21,10 +21,21 @@ internal sealed class ProjectAccess(ProjectsDbContext db, IHttpContextAccessor h
         VisibleProjects(caller, EndpointPermissions.Of(httpContextAccessor.HttpContext));
 
     /// <summary>
+    /// <see cref="VisibleProjects(ProjectCaller)"/> together with the caller's projects in the Recycle Bin, for history
+    /// that spans projects (the ledger, reports, a worker's or machine's records): deleting a project hides it from work,
+    /// never from the history it already has.
+    /// </summary>
+    public IQueryable<Project> VisibleProjectsWithHistory(ProjectCaller caller) =>
+        Scope(caller, EndpointPermissions.Of(httpContextAccessor.HttpContext));
+
+    /// <summary>
     /// <see cref="VisibleProjects(ProjectCaller)"/> for the given endpoint permissions. Deny by default: with no
     /// permission to compare (a role-only endpoint, a report with its own check), a limited membership doesn't count.
     /// </summary>
-    public IQueryable<Project> VisibleProjects(ProjectCaller caller, EndpointPermissions needs)
+    public IQueryable<Project> VisibleProjects(ProjectCaller caller, EndpointPermissions needs) =>
+        Scope(caller, needs).Where(project => project.DeletedAt == null);
+
+    private IQueryable<Project> Scope(ProjectCaller caller, EndpointPermissions needs)
     {
         if (caller.SeesAllProjects)
         {

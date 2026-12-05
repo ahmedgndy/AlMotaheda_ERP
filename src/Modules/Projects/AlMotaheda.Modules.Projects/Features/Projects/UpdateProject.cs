@@ -116,7 +116,7 @@ internal static class UpdateProject
                 return ProjectProblems.CodeChangeNotAllowed();
             }
 
-            if (await db.Projects.AnyAsync(other => other.Id != projectId && other.Code == fields.Code, cancellationToken))
+            if (await db.Projects.AnyAsync(other => other.Id != projectId && other.Code == fields.Code && other.DeletedAt == null, cancellationToken))
             {
                 return ProjectProblems.CodeTaken();
             }

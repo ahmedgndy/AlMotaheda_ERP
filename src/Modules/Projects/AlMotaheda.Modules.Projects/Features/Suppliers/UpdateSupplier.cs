@@ -82,7 +82,7 @@ internal static class UpdateSupplier
         }
 
         if (fields.ProjectId is { } projectId && projectId != supplier.ProjectId
-            && !await db.Projects.AnyAsync(project => project.Id == projectId, cancellationToken))
+            && !await db.Projects.AnyAsync(project => project.Id == projectId && project.DeletedAt == null, cancellationToken))
         {
             errors.Add("projectId", "This project was not found.");
             return ProjectProblems.Validation(errors);

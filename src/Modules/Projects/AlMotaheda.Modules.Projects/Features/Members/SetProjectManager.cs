@@ -82,7 +82,7 @@ internal static class SetProjectManager
             return ProjectProblems.TryAgainLater();
         }
 
-        if (!await db.Projects.AnyAsync(project => project.Id == projectId, cancellationToken))
+        if (!await db.Projects.AnyAsync(project => project.Id == projectId && project.DeletedAt == null, cancellationToken))
         {
             return ProjectProblems.ProjectNotFound();
         }

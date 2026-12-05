@@ -94,7 +94,7 @@ internal static class CreateProject
             return ProjectProblems.Validation(errors);
         }
 
-        if (await db.Projects.AnyAsync(project => project.Code == fields!.Code, cancellationToken))
+        if (await db.Projects.AnyAsync(project => project.Code == fields!.Code && project.DeletedAt == null, cancellationToken))
         {
             return ProjectProblems.CodeTaken();
         }

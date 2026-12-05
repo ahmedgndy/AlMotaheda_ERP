@@ -57,7 +57,7 @@ HR payroll inputs, procurement policy, backups, expense/equipment-cost adjustmen
 ### Phase 3: change control
 - Verified per slice (see M4). Self-approval refused on ~25 approval endpoints (list in the audit notes); **budget
   approval by its author was the one gap: now refused** (`ApproveBudget.cs`, `BudgetWorkflowTests.An_executive_never_approves_a_budget_they_drafted`).
-- Hard deletes: projects never deleted; documents soft-deleted; project items and contract items deleted only when
+- Hard deletes: projects are soft-deleted to a 90-day Recycle Bin and removed only when nothing anywhere references them; documents soft-deleted; project items and contract items deleted only when
   nothing references them. **Open:** a Procurement quotation (a priced offer) is hard-deleted while the set is with
   Purchasing (`QuotationEndpoints.cs` `db.Quotations.Remove`), see question Q7.
 - Project edits: the Executive **or the project manager** edits the project form directly (`ProjectRules.Edit`).

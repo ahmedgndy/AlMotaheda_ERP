@@ -14,6 +14,9 @@ internal static class ProjectProblems
     public const string ManagerRequired = "manager_required";
     public const string MembershipEnded = "membership_already_ended";
     public const string Busy = "busy";
+    public const string ProjectDeleted = "project_deleted";
+    public const string ProjectNotDeleted = "project_not_deleted";
+    public const string RetentionEnded = "retention_ended";
     public const string LocationSharingOff = "location_sharing_off";
     public const string TrackingPolicyNotAccepted = "tracking_policy_not_accepted";
     public const string TrackingFollowsPolicyCode = "tracking_follows_policy";
@@ -42,6 +45,21 @@ internal static class ProjectProblems
 
     public static ProblemHttpResult CodeTaken() =>
         ApiProblem.Create(StatusCodes.Status409Conflict, ProjectCodeTaken, "A project with this code already exists.");
+
+    public static ProblemHttpResult AlreadyDeleted() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, ProjectDeleted, "This project is already in the Recycle Bin.");
+
+    public static ProblemHttpResult NotDeleted() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, ProjectNotDeleted, "This project is not in the Recycle Bin. It may have been restored already.");
+
+    public static ProblemHttpResult RetentionOver() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, RetentionEnded,
+            "The 90 days to restore this project have ended. Its records are kept, but it can no longer be restored.");
+
+    /// <summary>A project in use took the deleted project's code; neither project is changed.</summary>
+    public static ProblemHttpResult CodeTakenOnRestore(string code) =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, ProjectCodeTaken,
+            $"Another project now uses the code {code}. Change that project's code first, then restore this one. Nothing was changed.");
 
     public static ProblemHttpResult AlreadyOnProject() =>
         ApiProblem.Create(StatusCodes.Status409Conflict, AlreadyMember, "This person is already on the project.");

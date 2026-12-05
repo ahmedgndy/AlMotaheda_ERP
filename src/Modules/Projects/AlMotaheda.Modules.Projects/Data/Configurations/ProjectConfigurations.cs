@@ -15,6 +15,7 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
     public const int ContractNoMaxLength = 50;
     public const int AddressMaxLength = 400;
     public const int NotesMaxLength = 2000;
+    public const int DeletionReasonMaxLength = 500;
     public const int MinSiteRadiusMeters = 50;
     public const int MaxSiteRadiusMeters = 5000;
 
@@ -42,10 +43,24 @@ internal sealed class ProjectConfiguration : IEntityTypeConfiguration<Project>
             table.HasCheckConstraint(
                 "CK_Project_SiteRadius",
                 $"[SiteRadiusMeters] BETWEEN {MinSiteRadiusMeters} AND {MaxSiteRadiusMeters}");
+
+            // In the Recycle Bin: when, by whom and until when it can be restored, together; nothing otherwise.
+            table.HasCheckConstraint(
+                "CK_Project_Deleted",
+                "([DeletedAt] IS NULL AND [DeletedBy] IS NULL AND [DeletionReason] IS NULL AND [RetainUntil] IS NULL AND [ArchivedAt] IS NULL) "
+                + "OR ([DeletedAt] IS NOT NULL AND [DeletedBy] IS NOT NULL AND [RetainUntil] > [DeletedAt] "
+                + "AND ([ArchivedAt] IS NULL OR [ArchivedAt] >= [RetainUntil]))");
+
+            table.HasCheckConstraint(
+                "CK_Project_Restored",
+                "([RestoredAt] IS NULL AND [RestoredBy] IS NULL) OR ([RestoredAt] IS NOT NULL AND [RestoredBy] IS NOT NULL)");
         });
 
         builder.Property(project => project.Code).HasMaxLength(CodeMaxLength);
-        builder.HasIndex(project => project.Code).IsUnique().HasDatabaseName(CodeIndex);
+        // Among projects in use only: a deleted project's code can be given to a new project (its restore is then refused).
+        builder.HasIndex(project => project.Code).IsUnique().HasDatabaseName(CodeIndex).HasFilter("[DeletedAt] IS NULL");
+        builder.Property(project => project.DeletionReason).HasMaxLength(DeletionReasonMaxLength).IsUnicode();
+        builder.HasIndex(project => project.DeletedAt).HasDatabaseName("IX_Project_DeletedAt").HasFilter("[DeletedAt] IS NOT NULL");
 
         builder.Property(project => project.NameAr).HasMaxLength(NameMaxLength).IsUnicode();
         builder.Property(project => project.NameEn).HasMaxLength(NameMaxLength).IsUnicode();

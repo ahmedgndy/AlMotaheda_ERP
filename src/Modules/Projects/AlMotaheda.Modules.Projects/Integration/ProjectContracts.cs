@@ -16,8 +16,9 @@ internal sealed class ProjectAccessContract(WorkspaceAccess workspace, ProjectAc
             return new HashSet<int>();
         }
 
+        // History across projects (a worker's account, the ledger) keeps the projects in the Recycle Bin.
         var ids = projectIds.Distinct().ToArray();
-        return (await access.VisibleProjects(projectCaller).Where(project => ids.Contains(project.Id)).Select(project => project.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return (await access.VisibleProjectsWithHistory(projectCaller).Where(project => ids.Contains(project.Id)).Select(project => project.Id).ToListAsync(cancellationToken)).ToHashSet();
     }
 
     public async Task<ProjectAccessInfo?> FindVisibleAsync(ClaimsPrincipal caller, int projectId, CancellationToken cancellationToken)
@@ -57,7 +58,7 @@ internal sealed class VisibleProjectsContract(ProjectAccess access) : IVisiblePr
             return null;
         }
 
-        return (await access.VisibleProjects(projectCaller).Select(project => project.Id).ToListAsync(cancellationToken)).ToHashSet();
+        return (await access.VisibleProjectsWithHistory(projectCaller).Select(project => project.Id).ToListAsync(cancellationToken)).ToHashSet();
     }
 }
 

@@ -20,6 +20,21 @@ internal sealed partial class ProjectsLog(ILogger<ProjectsLog> logger)
     [LoggerMessage(EventId = 2002, Level = LogLevel.Information, Message = "User {ActorId} updated project {ProjectId}: changed {ChangedFields}; status {OldStatus} -> {NewStatus}")]
     public partial void ProjectUpdated(int actorId, int projectId, string changedFields, string oldStatus, string newStatus);
 
+    [LoggerMessage(EventId = 2003, Level = LogLevel.Information, Message = "User {ActorId} moved project {ProjectId} to the Recycle Bin until {RetainUntil}")]
+    public partial void ProjectDeleted(int actorId, int projectId, DateTime retainUntil);
+
+    [LoggerMessage(EventId = 2004, Level = LogLevel.Information, Message = "User {ActorId} restored project {ProjectId} from the Recycle Bin")]
+    public partial void ProjectRestored(int actorId, int projectId);
+
+    [LoggerMessage(EventId = 2005, Level = LogLevel.Information, Message = "Project {ProjectId} retention ended; kept with its records ({Reason})")]
+    public partial void ProjectArchived(int projectId, string reason);
+
+    [LoggerMessage(EventId = 2006, Level = LogLevel.Information, Message = "Project {ProjectId} ({Code}) retention ended; removed, it had no records")]
+    public partial void ProjectPurged(int projectId, string code);
+
+    [LoggerMessage(EventId = 2007, Level = LogLevel.Error, Message = "The Recycle Bin retention round failed")]
+    public partial void RetentionFailed(Exception exception);
+
     [LoggerMessage(EventId = 2101, Level = LogLevel.Information, Message = "User {ActorId} made user {UserId} the manager of project {ProjectId}; previous manager {PreviousUserId}")]
     public partial void ManagerChanged(int actorId, int projectId, int userId, int? previousUserId);
 

@@ -17,7 +17,8 @@ internal sealed record PersonRef(int UserId, string NameAr, string NameEn, bool 
 }
 
 /// <summary>What the caller may do on this project, so the frontend shows only the buttons that will work.</summary>
-internal sealed record ProjectAbilities(bool Edit, bool ChangeCode, bool ManageMembers);
+/// <param name="Delete">Move the project to the Recycle Bin: an Executive only.</param>
+internal sealed record ProjectAbilities(bool Edit, bool ChangeCode, bool ManageMembers, bool Delete = false);
 
 /// <summary>One project, as returned by <c>GET /api/projects/{id}</c>, create and update.</summary>
 internal sealed record ProjectDetails(
@@ -126,7 +127,8 @@ internal sealed record ProjectDetails(
             new ProjectAbilities(
                 canEdit,
                 canEdit && ProjectRules.CanChangeCode(caller),
-                ProjectRules.CanManageMembers(caller)),
+                ProjectRules.CanManageMembers(caller),
+                caller.IsExecutive),
             Members.MemberScopes.ToResponse(row.MyLimited, row.MyScope));
     }
 }

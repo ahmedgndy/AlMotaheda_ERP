@@ -50,6 +50,7 @@ public sealed class ProjectsModule : IModule
         services.AddSingleton<ProjectsLog>();
         services.AddScoped<ProjectAccess>();
         services.AddScoped<ExecutiveGate>();
+        services.AddScoped<ProjectRetention>();
 
         // The project workspace: shared pieces first, then each feature area's own services.
         services.AddCompanyClock();
@@ -86,6 +87,7 @@ public sealed class ProjectsModule : IModule
 
         services.AddHostedService<ProjectsStartup>();
         services.AddHostedService<SiteLocationWorker>();
+        services.AddHostedService<ProjectRetentionWorker>();
     }
 
     public void MapEndpoints(IEndpointRouteBuilder endpoints)
@@ -97,6 +99,7 @@ public sealed class ProjectsModule : IModule
         GetProject.Map(projects);
         CreateProject.Map(projects);
         UpdateProject.Map(projects);
+        RecycleBin.Map(projects);
 
         ListProjectMembers.Map(projects);
         SetProjectManager.Map(projects);

@@ -1,8 +1,9 @@
 namespace AlMotaheda.Modules.Projects.Data;
 
 /// <summary>
-/// A construction project and its site. Projects are never deleted: a finished project is set to
-/// <see cref="ProjectStatus.Completed"/>.
+/// A construction project and its site. A finished project is set to <see cref="ProjectStatus.Completed"/>.
+/// A project created by mistake or no longer needed is moved to the Recycle Bin (<see cref="DeletedAt"/>): it leaves
+/// every active list and screen, and all its records stay. It can be restored for <see cref="RetentionDays"/> days.
 /// </summary>
 /// <remarks>
 /// The project manager is not a column here. It is the active <see cref="ProjectMember"/> with the
@@ -12,6 +13,9 @@ namespace AlMotaheda.Modules.Projects.Data;
 internal sealed class Project
 {
     public const int DefaultSiteRadiusMeters = 500;
+
+    /// <summary>How long a deleted project can be restored from the Recycle Bin.</summary>
+    public const int RetentionDays = 90;
 
     public int Id { get; set; }
 
@@ -54,6 +58,24 @@ internal sealed class Project
     public int CreatedBy { get; set; }
     public DateTime? UpdatedAt { get; set; }
     public int? UpdatedBy { get; set; }
+
+    /// <summary>When the project was moved to the Recycle Bin; <c>null</c> for a project in use.</summary>
+    public DateTime? DeletedAt { get; set; }
+    public int? DeletedBy { get; set; }
+    public string? DeletionReason { get; set; }
+
+    /// <summary>Until when a deleted project can be restored (<see cref="DeletedAt"/> plus <see cref="RetentionDays"/>).</summary>
+    public DateTime? RetainUntil { get; set; }
+
+    /// <summary>
+    /// Set when the retention ended for a project that has records: it is kept, with all its history, but can no
+    /// longer be restored. A deleted project with no records at all is removed when its retention ends instead.
+    /// </summary>
+    public DateTime? ArchivedAt { get; set; }
+
+    /// <summary>The last restore from the Recycle Bin.</summary>
+    public DateTime? RestoredAt { get; set; }
+    public int? RestoredBy { get; set; }
 
     /// <summary>Changes on every update, so two people editing the same project can't overwrite each other.</summary>
     public byte[] RowVersion { get; set; } = [];

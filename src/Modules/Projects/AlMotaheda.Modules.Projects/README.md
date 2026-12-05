@@ -12,8 +12,17 @@ The design of the whole workspace is in `docs/project-workspace/`.
 
 ## What it does
 
-- **Projects:** list (search, status filter, paging, counters), view, create, edit. Projects are never deleted;
-  a finished project is set to Completed. The `Project` table itself holds no money: budgets, costs and
+- **Projects:** list (search, status filter, paging, counters), view, create, edit. A finished project is set to
+  Completed.
+- **Recycle Bin (Executive only):** `POST /api/projects/{id}/delete` (optional reason) marks the project deleted
+  (`DeletedAt`, `DeletedBy`, `DeletionReason`, `RetainUntil` = +90 days). Nothing else is changed: every record keeps
+  its project id, and history across projects (`IVisibleProjects`, `IProjectAccess.VisibleAmongAsync`, reports,
+  ledgers) still counts it; the project leaves every active list and screen (`ProjectAccess.VisibleProjects`) and
+  takes no new work. `GET /api/projects/recycle-bin` lists them; `POST /api/projects/{id}/restore` clears the mark on
+  the same row (`RestoredAt/By`), refused when another project in use took its code (`UX_Project_Code` is unique
+  among projects in use only). `ProjectRetentionWorker` ends the 90 days every 6 hours: a project with no
+  `…ProjectId` row anywhere in the database (its team list, audit trail and notifications aside) is removed; any
+  other is kept (`ArchivedAt`) with all its records and can no longer be restored. The `Project` table itself holds no money: budgets, costs and
   payments live in their own tables (decision G1 replaces D1). The client is text (D7).
 - **Team (membership):** one table, `ProjectMember`, replaces the prototype's four lists (`managerId`,
   `engineerIds`, `team` and the user's `projects`). Each row is one person on one project in one responsibility:
