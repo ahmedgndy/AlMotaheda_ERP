@@ -202,12 +202,25 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<string>("PricingMethod")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasDefaultValue("Quantity");
+
                     b.Property<int?>("ProjectItemId")
                         .HasColumnType("int");
 
                     b.Property<decimal>("Quantity")
                         .HasPrecision(18, 3)
                         .HasColumnType("decimal(18,3)");
+
+                    b.Property<string>("RateUnit")
+                        .HasMaxLength(40)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(40)");
 
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
@@ -245,6 +258,10 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 
                     b.ToTable("ContractItem", "sub", t =>
                         {
+                            t.HasCheckConstraint("CK_ContractItem_Pricing", "([PricingMethod] <> 'FixedAmount' OR ([Unit] = 'Lot' AND [Quantity] = 1)) AND (([PricingMethod] = 'Custom' AND [RateUnit] IS NOT NULL) OR ([PricingMethod] <> 'Custom' AND [RateUnit] IS NULL))");
+
+                            t.HasCheckConstraint("CK_ContractItem_PricingMethod", "[PricingMethod] IN ('Quantity', 'FixedAmount', 'Hourly', 'Daily', 'PerTrip', 'Custom')");
+
                             t.HasCheckConstraint("CK_ContractItem_Quantity", "[Quantity] > 0");
 
                             t.HasCheckConstraint("CK_ContractItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");

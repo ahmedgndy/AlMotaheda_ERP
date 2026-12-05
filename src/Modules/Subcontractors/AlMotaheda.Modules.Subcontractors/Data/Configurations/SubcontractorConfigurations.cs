@@ -127,6 +127,7 @@ internal sealed class ContractItemConfiguration : IEntityTypeConfiguration<Contr
     public const int NameMaxLength = 200;
     public const int DescriptionMaxLength = 500;
     public const int NotesMaxLength = 1000;
+    public const int RateUnitMaxLength = 40;
 
     public void Configure(EntityTypeBuilder<ContractItem> builder)
     {
@@ -136,11 +137,20 @@ internal sealed class ContractItemConfiguration : IEntityTypeConfiguration<Contr
             table.HasCheckConstraint("CK_ContractItem_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_ContractItem_Quantity", "[Quantity] > 0");
             table.HasCheckConstraint("CK_ContractItem_UnitPrice", "[UnitPrice] > 0");
+            table.HasCheckConstraint("CK_ContractItem_PricingMethod", $"[PricingMethod] IN ({SqlList.Of(PricingMethods.All)})");
+
+            // A fixed amount is one lot of the agreed amount; a custom rate always names its unit.
+            table.HasCheckConstraint(
+                "CK_ContractItem_Pricing",
+                "([PricingMethod] <> 'FixedAmount' OR ([Unit] = 'Lot' AND [Quantity] = 1)) "
+                + "AND (([PricingMethod] = 'Custom' AND [RateUnit] IS NOT NULL) OR ([PricingMethod] <> 'Custom' AND [RateUnit] IS NULL))");
         });
 
         builder.Property(item => item.Name).HasMaxLength(NameMaxLength).IsUnicode();
         builder.Property(item => item.WorkType).HasMaxLength(30);
         builder.Property(item => item.Unit).HasMaxLength(20);
+        builder.Property(item => item.PricingMethod).HasMaxLength(20).IsUnicode(false).HasDefaultValue(PricingMethods.Quantity);
+        builder.Property(item => item.RateUnit).HasMaxLength(RateUnitMaxLength).IsUnicode();
         builder.Property(item => item.Quantity).HasPrecision(18, 3);
         builder.Property(item => item.Description).HasMaxLength(DescriptionMaxLength).IsUnicode();
         builder.Property(item => item.Notes).HasMaxLength(NotesMaxLength).IsUnicode();

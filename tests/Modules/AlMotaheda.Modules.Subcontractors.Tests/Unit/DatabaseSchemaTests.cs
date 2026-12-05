@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Create the migration again.");
-        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations", "EngineerSubcontractReview", "CartonAndBucketUnits", "SubcontractorOpenAccounts"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialSubcontractors", "SubcontractorUniqueness", "EngagementsAndVariations", "EngineerSubcontractReview", "CartonAndBucketUnits", "SubcontractorOpenAccounts", "SubcontractorWorkPricingMethods"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -68,6 +68,8 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_SubContract_Dates] CHECK ([EndDate] IS NULL OR [EndDate] >= [StartDate])")]
     [InlineData("CONSTRAINT [CK_ContractItem_Quantity] CHECK ([Quantity] > 0)")]
     [InlineData("CONSTRAINT [CK_ContractItem_UnitPrice] CHECK ([UnitPrice] > 0)")]
+    [InlineData("CONSTRAINT [CK_ContractItem_PricingMethod] CHECK ([PricingMethod] IN ('Quantity', 'FixedAmount', 'Hourly', 'Daily', 'PerTrip', 'Custom'))")]
+    [InlineData("CONSTRAINT [CK_ContractItem_Pricing] CHECK (([PricingMethod] <> 'FixedAmount' OR ([Unit] = 'Lot' AND [Quantity] = 1)) AND (([PricingMethod] = 'Custom' AND [RateUnit] IS NOT NULL) OR ([PricingMethod] <> 'Custom' AND [RateUnit] IS NULL)))")]
     [InlineData("CONSTRAINT [CK_ProgressMeasurement_Status] CHECK ([Status] IN ('Recorded', 'Approved', 'Rejected'))")]
     [InlineData("CONSTRAINT [CK_ProgressMeasurement_Amount] CHECK ([Amount] > 0 AND ABS([Amount] - ROUND([Quantity] * [UnitPrice], 2)) < 0.01)")]
     [InlineData("CONSTRAINT [CK_ManpowerSheet_Amount] CHECK ([Amount] > 0 AND ABS([Amount] - ROUND([Workers] * [Days] * [DailyRate], 2)) < 0.01)")]

@@ -22,11 +22,15 @@ internal static class WorkEntryLookups
     /// <param name="Remaining">Amount − paid (allocations of payments that are not voided).</param>
     internal sealed record OpenWorkItem(
         string Kind, int Id, DateOnly Date, string Description, string? Unit, decimal? Quantity, decimal? UnitPrice,
-        decimal Amount, decimal Paid, decimal Remaining, string Status, int? ProjectItemId, int CreatedBy);
+        decimal Amount, decimal Paid, decimal Remaining, string Status, int? ProjectItemId, int CreatedBy,
+        string PricingMethod = PricingMethods.Quantity, string? RateUnit = null);
 
     internal sealed record OpenWorkResponse(int ContractId, string Model, IReadOnlyList<OpenWorkItem> Items, decimal Outstanding, decimal PendingReview);
 
-    internal sealed record DescriptionItem(string Description, string Unit, string WorkType, decimal? LastUnitPrice, int Uses);
+    /// <param name="LastPricingMethod">How it was priced last time: a hint the form starts from, never a rule.</param>
+    internal sealed record DescriptionItem(
+        string Description, string Unit, string WorkType, decimal? LastUnitPrice, int Uses,
+        string LastPricingMethod = PricingMethods.Quantity, string? LastRateUnit = null);
 
     internal sealed record DescriptionsResponse(IReadOnlyList<DescriptionItem> Items);
 
@@ -67,7 +71,8 @@ internal static class WorkEntryLookups
                 measurement.Quantity, measurement.UnitPrice, measurement.Amount,
                 db.SubPaymentAllocations.Where(allocation => allocation.MeasurementId == measurement.Id && allocation.Payment.VoidedAt == null)
                     .Sum(allocation => (decimal?)allocation.Amount) ?? 0,
-                0, measurement.Status.ToString(), measurement.ContractItem.ProjectItemId, measurement.CreatedBy))
+                0, measurement.Status.ToString(), measurement.ContractItem.ProjectItemId, measurement.CreatedBy,
+                measurement.ContractItem.PricingMethod, measurement.ContractItem.RateUnit))
             .ToListAsync(cancellationToken);
         var sheets = await db.ManpowerSheets.AsNoTracking()
             .Where(sheet => sheet.ContractId == contractId && sheet.Status != WorkStatus.Rejected)
@@ -75,7 +80,7 @@ internal static class WorkEntryLookups
                 nameof(WorkKind.Manpower), sheet.Id, sheet.ToDate, sheet.WorkType, "Day", sheet.Workers * sheet.Days, sheet.DailyRate, sheet.Amount,
                 db.SubPaymentAllocations.Where(allocation => allocation.ManpowerSheetId == sheet.Id && allocation.Payment.VoidedAt == null)
                     .Sum(allocation => (decimal?)allocation.Amount) ?? 0,
-                0, sheet.Status.ToString(), sheet.ProjectItemId, sheet.CreatedBy))
+                0, sheet.Status.ToString(), sheet.ProjectItemId, sheet.CreatedBy, PricingMethods.Daily))
             .ToListAsync(cancellationToken);
 
         var items = measurements.Concat(sheets)
@@ -127,11 +132,14 @@ internal static class WorkEntryLookups
             .ToListAsync(cancellationToken);
 
         var lastIds = rows.Select(row => row.Last).ToArray();
-        var prices = caller.SeesMoney
-            ? await db.ContractItems.AsNoTracking().Where(item => lastIds.Contains(item.Id)).ToDictionaryAsync(item => item.Id, item => item.UnitPrice, cancellationToken)
-            : [];
+        var last = await db.ContractItems.AsNoTracking()
+            .Where(item => lastIds.Contains(item.Id))
+            .Select(item => new { item.Id, item.UnitPrice, item.PricingMethod, item.RateUnit })
+            .ToDictionaryAsync(item => item.Id, cancellationToken);
         return TypedResults.Ok(new DescriptionsResponse(rows
-            .Select(row => new DescriptionItem(row.Name, row.Unit, row.WorkType, prices.TryGetValue(row.Last, out var price) ? price : null, row.Uses))
+            .Select(row => last.TryGetValue(row.Last, out var item)
+                ? new DescriptionItem(row.Name, row.Unit, row.WorkType, caller.SeesMoney ? item.UnitPrice : null, row.Uses, item.PricingMethod, item.RateUnit)
+                : new DescriptionItem(row.Name, row.Unit, row.WorkType, null, row.Uses))
             .ToList()));
     }
 }

@@ -20,8 +20,18 @@ namespace AlMotaheda.Modules.Subcontractors.Features.Work;
 /// <summary>
 /// <c>POST /api/projects/{pid}/subcontractor-work</c>: one line of work done by a subcontractor ("16 يومية إيجار زرجينة",
 /// 16 × Day × 450), recorded in one step on the company's <b>open account</b> on the project, opened here the first
-/// time (owner decision, 2026-12-05). The amount is quantity × unit price, computed here; a sent total is never read.
+/// time (owner decision, 2026-12-05). The amount is computed here; a sent total is never read.
 /// </summary>
+/// <remarks>
+/// <c>pricingMethod</c> is chosen per entry (<see cref="PricingMethods"/>; absent means <c>Quantity</c>, as before):
+/// <list type="bullet">
+///   <item><c>Quantity</c>: quantity, unit, unit price.</item>
+///   <item><c>FixedAmount</c>: only <c>agreedAmount</c>; stored as 1 Lot × the amount.</item>
+///   <item><c>Hourly</c> / <c>Daily</c> / <c>PerTrip</c>: quantity (hours, days, whole trips) and unitPrice (the rate); the unit
+///   follows the method.</item>
+///   <item><c>Custom</c>: quantity, unitPrice and <c>rateUnit</c>, the unit's name as typed.</item>
+/// </list>
+/// </remarks>
 /// <remarks>
 /// <list type="bullet">
 ///   <item>Needs subcontractors Create or Edit and the project in scope; a completed project takes nothing except from
@@ -48,7 +58,10 @@ internal static class RecordWorkEntry
         string? WorkType,
         int? ProjectItemId,
         string? Notes,
-        string? IdempotencyKey);
+        string? IdempotencyKey,
+        string? PricingMethod = null,
+        decimal? AgreedAmount = null,
+        string? RateUnit = null);
 
     /// <param name="OpenedAccount">True when this entry opened the company's open account on the project.</param>
     internal sealed record Result(int ContractId, int ContractItemId, bool OpenedAccount, MeasurementView Measurement);
@@ -90,10 +103,7 @@ internal static class RecordWorkEntry
         }
 
         var description = Input.RequiredText(request.Description, ContractItemConfiguration.NameMaxLength, errors, "description", "The description");
-        if (!MeasurementUnits.TryParse(request.Unit, out var unit))
-        {
-            errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
-        }
+        var (method, unit, quantity, unitPrice, rateUnit) = Pricing.Read(request, errors);
 
         var workType = WorkTypes.General;
         if (Input.Clean(request.WorkType) is not null && !WorkTypes.TryParse(request.WorkType, out workType))
@@ -101,8 +111,6 @@ internal static class RecordWorkEntry
             errors.Add("workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
         }
 
-        var quantity = NumberInput.RequiredQuantity(request.Quantity, errors, "quantity", "The quantity");
-        var unitPrice = NumberInput.RequiredMoney(request.UnitPrice, errors, "unitPrice", "The unit price");
         var notes = Input.OptionalText(request.Notes, WorkReview.NoteMaxLength, errors, "notes", "Notes");
         if (request.ProjectItemId is < 1)
         {
@@ -114,7 +122,7 @@ internal static class RecordWorkEntry
             errors.Add("idempotencyKey", "idempotencyKey must be a GUID made by the client for this entry.");
         }
 
-        // The total is the server's: quantity × unit price, rounded to piastres, never a typed number.
+        // The total is the server's: quantity × rate, rounded to piastres, never a typed number (a fixed amount is 1 × it).
         var amount = quantity is { } q && unitPrice is { } p ? WorkRules.MeasurementAmount(q, p) : 0;
         if (quantity is not null && unitPrice is not null)
         {
@@ -235,6 +243,8 @@ internal static class RecordWorkEntry
             Unit = unit,
             Quantity = quantity!.Value,
             UnitPrice = unitPrice!.Value,
+            PricingMethod = method,
+            RateUnit = rateUnit,
             Notes = notes,
             CreatedAt = now,
             CreatedBy = caller.UserId,
@@ -321,5 +331,66 @@ internal static class RecordWorkEntry
 
         var view = await details.MeasurementAsync(projectId, existing.Id, caller.SeesMoney, cancellationToken);
         return TypedResults.Ok(new Result(existing.ContractId, existing.ContractItemId, false, view!));
+    }
+}
+
+/// <summary>Reads a work entry's pricing: every method becomes a unit, a quantity and a rate, so the amount is always quantity × rate.</summary>
+internal static class Pricing
+{
+    public static (string Method, string Unit, decimal? Quantity, decimal? Rate, string? RateUnit) Read(RecordWorkEntry.Request request, ValidationErrors errors)
+    {
+        var method = PricingMethods.Quantity;
+        if (Input.Clean(request.PricingMethod) is not null && !PricingMethods.TryParse(request.PricingMethod, out method))
+        {
+            errors.Add("pricingMethod", $"pricingMethod must be one of: {string.Join(", ", PricingMethods.All)}.");
+            return (PricingMethods.Quantity, "", null, null, null);
+        }
+
+        if (method != PricingMethods.FixedAmount && request.AgreedAmount is not null)
+        {
+            errors.Add("agreedAmount", "agreedAmount is only for a fixed amount; this total is computed from the quantity and the rate.");
+        }
+
+        switch (method)
+        {
+            case PricingMethods.FixedAmount:
+                if (request.Quantity is not null || request.UnitPrice is not null)
+                {
+                    errors.Add("agreedAmount", "A fixed amount takes only the agreed total: send agreedAmount without a quantity or a unit price.");
+                }
+
+                var agreed = NumberInput.RequiredMoney(request.AgreedAmount, errors, "agreedAmount", "The agreed amount");
+                return (method, PricingMethods.UnitOf(method)!, agreed is null ? null : 1m, agreed, null);
+
+            case PricingMethods.Quantity:
+                if (!MeasurementUnits.TryParse(request.Unit, out var unit))
+                {
+                    errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+                }
+
+                return (method, unit,
+                    NumberInput.RequiredQuantity(request.Quantity, errors, "quantity", "The quantity"),
+                    NumberInput.RequiredMoney(request.UnitPrice, errors, "unitPrice", "The unit price"),
+                    null);
+
+            default:
+                var (count, rate) = method switch
+                {
+                    PricingMethods.Hourly => ("The hours", "The hourly rate"),
+                    PricingMethods.Daily => ("The days", "The daily rate"),
+                    PricingMethods.PerTrip => ("The trips", "The price per trip"),
+                    _ => ("The quantity", "The rate"),
+                };
+                var quantity = NumberInput.RequiredQuantity(request.Quantity, errors, "quantity", count);
+                if (method == PricingMethods.PerTrip && quantity is { } trips && trips != decimal.Truncate(trips))
+                {
+                    errors.Add("quantity", "The trips must be a whole number.");
+                }
+
+                var rateUnit = method == PricingMethods.Custom
+                    ? Input.RequiredText(request.RateUnit, ContractItemConfiguration.RateUnitMaxLength, errors, "rateUnit", "The unit name")
+                    : null;
+                return (method, PricingMethods.UnitOf(method)!, quantity, NumberInput.RequiredMoney(request.UnitPrice, errors, "unitPrice", rate), rateUnit);
+        }
     }
 }

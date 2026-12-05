@@ -124,7 +124,9 @@ internal sealed record ContractItemView(
     int CreatedBy,
     DateTime? UpdatedAt,
     int? UpdatedBy,
-    string RowVersion)
+    string RowVersion,
+    string PricingMethod = PricingMethods.Quantity,
+    string? RateUnit = null)
 {
     public static ContractItemView From(
         ContractItem item, IEnumerable<MeasurementRow> measurements, IReadOnlyDictionary<int, ProjectItemRef> projectItems, bool seesMoney)
@@ -162,7 +164,9 @@ internal sealed record ContractItemView(
             item.CreatedBy,
             item.UpdatedAt,
             item.UpdatedBy,
-            RowVersions.Format(item.RowVersion));
+            RowVersions.Format(item.RowVersion),
+            item.PricingMethod,
+            item.RateUnit);
     }
 }
 
@@ -191,7 +195,9 @@ internal sealed record MeasurementView(
     string? ReviewNote,
     DateTime CreatedAt,
     SubPersonRef Recorder,
-    string RowVersion)
+    string RowVersion,
+    string PricingMethod = PricingMethods.Quantity,
+    string? RateUnit = null)
 {
     public static MeasurementView From(MeasurementRow row, IReadOnlyDictionary<int, UserSummary> people, bool seesMoney)
     {
@@ -219,7 +225,9 @@ internal sealed record MeasurementView(
             row.ReviewNote,
             row.CreatedAt,
             SubPersonRef.From(row.CreatedBy, people),
-            RowVersions.Format(row.RowVersion));
+            RowVersions.Format(row.RowVersion),
+            row.PricingMethod,
+            row.RateUnit);
     }
 }
 

@@ -54,6 +54,7 @@
 | S5 | Work recorded by an active Executive is approved at once; anyone else's waits for review (S1) | Owner, 2026-12-05 |
 | S6 | A payment may name the work entries it pays (picks add up to the amount, each at most what is left on its entry); money beyond the chosen work is refused, not kept as an advance (narrows S3 for this path) | Owner, 2026-12-05 |
 | S7 | A company payment the Executive records is approved and paid at once from the chosen cash box (a transfer or cheque goes to the bank); others' still wait for the Executive; custody cash is confirmed by the custody reviewer | Owner, 2026-12-05 |
+| S8 | A subcontractor work entry is priced per entry, not by its description: quantity × unit price, a fixed agreed amount (no quantity or unit), hours, days, trips, or a rate in a unit the user names. The server computes every total; old entries stay quantity-based | Owner, 2026-12-05 |
 | P1 | Deleting a project moves it to a 90-day Recycle Bin (soft delete, Executive only); its records stay and still count in history; after 90 days an empty project is removed and one with records is kept, no longer restorable | Request 2026-12-05 |
 
 ## 2. Open business questions (need an answer from the company)

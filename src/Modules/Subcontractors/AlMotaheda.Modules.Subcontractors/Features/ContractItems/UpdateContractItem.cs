@@ -104,6 +104,11 @@ internal static class UpdateContractItem
             return SubcontractorsProblems.CompletedContract();
         }
 
+        if (item.PricingMethod != PricingMethods.Quantity)
+        {
+            return SubcontractorsProblems.ModelDoesNotFit("This line is a work entry priced by its own method; it isn't edited as a contract line.");
+        }
+
         var measured = await db.ProgressMeasurements
             .Where(measurement => measurement.ContractItemId == itemId && measurement.Status != WorkStatus.Rejected)
             .SumAsync(measurement => measurement.Quantity, cancellationToken);

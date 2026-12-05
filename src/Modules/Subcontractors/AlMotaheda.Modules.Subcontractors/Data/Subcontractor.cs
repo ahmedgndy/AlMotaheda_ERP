@@ -261,6 +261,16 @@ internal sealed class ContractItem
     /// <summary>The current price. A measurement copies it when it is recorded, so a change only affects new measurements.</summary>
     public decimal UnitPrice { get; set; }
 
+    /// <summary>
+    /// How the line is priced, one of <see cref="PricingMethods"/>. Every method is stored as quantity × rate, so cost,
+    /// payment and settlement never depend on it; a fixed amount is 1 × the agreed amount. Lines from before methods
+    /// existed are <see cref="PricingMethods.Quantity"/>, which is what their quantity, unit and price say.
+    /// </summary>
+    public string PricingMethod { get; set; } = PricingMethods.Quantity;
+
+    /// <summary>What one unit is called on a <see cref="PricingMethods.Custom"/> line ("متر طولي", "نقلة ونش"); <c>null</c> otherwise.</summary>
+    public string? RateUnit { get; set; }
+
     public string? Description { get; set; }
     public string? Notes { get; set; }
 
@@ -270,6 +280,50 @@ internal sealed class ContractItem
     public int? UpdatedBy { get; set; }
 
     public byte[] RowVersion { get; set; } = [];
+}
+
+/// <summary>
+/// How one line of subcontractor work is priced, chosen per entry (never fixed by its description). All are quantity ×
+/// rate underneath, so the money rules are the same for every method.
+/// </summary>
+internal static class PricingMethods
+{
+    /// <summary>Quantity × unit price in a chosen unit (m³, ton, piece…).</summary>
+    public const string Quantity = "Quantity";
+
+    /// <summary>An agreed total: stored as 1 × the amount, in <c>Lot</c>; no quantity or unit is asked.</summary>
+    public const string FixedAmount = "FixedAmount";
+
+    /// <summary>Hours × hourly rate (equipment rental). Stored in unit <c>Other</c>: the code list has no hour.</summary>
+    public const string Hourly = "Hourly";
+
+    /// <summary>Days × daily rate, in <c>Day</c>.</summary>
+    public const string Daily = "Daily";
+
+    /// <summary>Trips × price per trip, in <c>Trip</c>.</summary>
+    public const string PerTrip = "PerTrip";
+
+    /// <summary>Quantity × rate with a unit name typed by the user (<see cref="ContractItem.RateUnit"/>), in <c>Other</c>.</summary>
+    public const string Custom = "Custom";
+
+    public static readonly IReadOnlyList<string> All = [Quantity, FixedAmount, Hourly, Daily, PerTrip, Custom];
+
+    public static bool TryParse(string? value, out string method)
+    {
+        method = All.FirstOrDefault(candidate => string.Equals(candidate, value?.Trim(), StringComparison.OrdinalIgnoreCase)) ?? "";
+        return method.Length > 0;
+    }
+
+    /// <summary>The stored unit of a method whose unit is not chosen; <c>null</c> for <see cref="Quantity"/>.</summary>
+    public static string? UnitOf(string method) => method switch
+    {
+        FixedAmount => "Lot",
+        Hourly => "Other",
+        Daily => "Day",
+        PerTrip => "Trip",
+        Custom => "Other",
+        _ => null,
+    };
 }
 
 /// <summary>

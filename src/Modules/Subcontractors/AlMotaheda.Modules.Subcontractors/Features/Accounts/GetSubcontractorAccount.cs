@@ -69,7 +69,10 @@ internal sealed record SubLedgerEntry(
     decimal? Remaining = null,
     string? Status = null,
     string? ContractModel = null,
-    decimal? WorkAmount = null);
+    decimal? WorkAmount = null,
+    string? PricingMethod = null,
+    string? RateUnit = null,
+    string? Note = null);
 
 /// <summary>
 /// Whether an engagement is a current dealing or history. Current while the contract is not completed, while any
@@ -113,7 +116,8 @@ internal sealed record SubProjectTotals(int ProjectId, string? ProjectCode, stri
 internal sealed record SubLedgerFact(
     DateOnly Date, int Order, string Type, int ContractId, int? ProjectItemId, string? Description, decimal? ValueChange,
     decimal Debit, decimal Credit, string? SourceType, int SourceId, int? RecordedBy,
-    decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null, decimal? Paid = null, string? Status = null, decimal? WorkAmount = null);
+    decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null, decimal? Paid = null, string? Status = null, decimal? WorkAmount = null,
+    string? PricingMethod = null, string? RateUnit = null, string? Note = null);
 
 /// <summary>
 /// The arithmetic of a company's account across projects, with no database access. Every figure is the sum of the
@@ -183,7 +187,8 @@ internal static class GetSubcontractorAccount
         string? from = null,
         string? to = null,
         string? search = null,
-        string? type = null)
+        string? type = null,
+        string? pricingMethod = null)
     {
         var errors = new ValidationErrors();
         Paging.Validate(page, pageSize, errors);
@@ -193,6 +198,19 @@ internal static class GetSubcontractorAccount
         if (wantedType is not null && !SubLedgerTypes.All.Contains(wantedType, StringComparer.OrdinalIgnoreCase))
         {
             errors.Add("type", $"type must be one of: {string.Join(", ", SubLedgerTypes.All)}.");
+        }
+
+        string? wantedMethod = null;
+        if (Input.Clean(pricingMethod) is not null)
+        {
+            if (PricingMethods.TryParse(pricingMethod, out var method))
+            {
+                wantedMethod = method;
+            }
+            else
+            {
+                errors.Add("pricingMethod", $"pricingMethod must be one of: {string.Join(", ", PricingMethods.All)}.");
+            }
         }
 
         var text = Input.Clean(search);
@@ -305,12 +323,12 @@ internal static class GetSubcontractorAccount
         facts.AddRange(work.Where(row => row.Row.IsApproved).Select(row => new SubLedgerFact(
             row.Row.Date, 2, SubLedgerTypes.Work, row.ContractId, row.ProjectItemId, row.Description, null, row.Row.Amount, 0,
             row.Row.Kind == WorkKind.Measurement ? "ProgressMeasurement" : "ManpowerSheet", row.Row.Id, row.CreatedBy,
-            row.Quantity, row.Unit, row.UnitPrice, row.Row.Allocated, row.Row.Status.ToString(), row.Row.Amount)));
+            row.Quantity, row.Unit, row.UnitPrice, row.Row.Allocated, row.Row.Status.ToString(), row.Row.Amount, row.PricingMethod, row.RateUnit, row.Note)));
         // Waiting for review: listed with its amount, never in the balance.
         facts.AddRange(work.Where(row => row.Row.Status == WorkStatus.Recorded).Select(row => new SubLedgerFact(
             row.Row.Date, 2, SubLedgerTypes.WorkPending, row.ContractId, row.ProjectItemId, row.Description, null, 0, 0,
             row.Row.Kind == WorkKind.Measurement ? "ProgressMeasurement" : "ManpowerSheet", row.Row.Id, row.CreatedBy,
-            row.Quantity, row.Unit, row.UnitPrice, 0, row.Row.Status.ToString(), row.Row.Amount)));
+            row.Quantity, row.Unit, row.UnitPrice, 0, row.Row.Status.ToString(), row.Row.Amount, row.PricingMethod, row.RateUnit, row.Note)));
         facts.AddRange(payments.Select(payment => new SubLedgerFact(
             payment.PaymentDate, 3, SubLedgerTypes.Payment, payment.ContractId, null, $"{payment.Purpose} · {payment.Method}{(payment.Reference is null ? "" : " · " + payment.Reference)}",
             null, 0, payment.Amount, "SubPayment", payment.Id, payment.CreatedBy)));
@@ -332,12 +350,13 @@ internal static class GetSubcontractorAccount
                     line.Fact.SourceType, line.Fact.SourceId, line.Fact.RecordedBy,
                     line.Fact.Quantity, line.Fact.Unit, line.Fact.UnitPrice, line.Fact.Paid,
                     line.Fact.WorkAmount is { } total && line.Fact.Paid is { } paid ? total - paid : null,
-                    line.Fact.Status, contract.Model.ToString(), line.Fact.WorkAmount);
+                    line.Fact.Status, contract.Model.ToString(), line.Fact.WorkAmount, line.Fact.PricingMethod, line.Fact.RateUnit, line.Fact.Note);
             })
             // The filters pick lines; the running balance stays the account's, computed over every line.
             .Where(entry => fromDate is null || entry.Date >= fromDate)
             .Where(entry => toDate is null || entry.Date <= toDate)
             .Where(entry => wantedType is null || string.Equals(entry.Type, wantedType, StringComparison.OrdinalIgnoreCase))
+            .Where(entry => wantedMethod is null || entry.PricingMethod == wantedMethod)
             .Where(entry => text is null
                 || (entry.Description?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
                 || (entry.ProjectItemNameAr?.Contains(text, StringComparison.OrdinalIgnoreCase) ?? false)
@@ -362,7 +381,8 @@ internal static class GetSubcontractorAccount
 /// <summary>One piece of work of the company, with what the ledger shows next to it.</summary>
 internal sealed record CompanyWorkRow(
     int ContractId, int? ProjectItemId, string? Description, int? ReviewedBy, WorkRow Row,
-    int CreatedBy = 0, decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null);
+    int CreatedBy = 0, decimal? Quantity = null, string? Unit = null, decimal? UnitPrice = null,
+    string? PricingMethod = null, string? RateUnit = null, string? Note = null);
 
 /// <summary>One payment of the company, voided ones included.</summary>
 internal sealed record CompanyPaymentRow(
@@ -389,7 +409,10 @@ internal static class CompanyQueries
                 measurement.CreatedBy,
                 measurement.Quantity,
                 measurement.ContractItem.Unit,
-                measurement.UnitPrice));
+                measurement.UnitPrice,
+                measurement.ContractItem.PricingMethod,
+                measurement.ContractItem.RateUnit,
+                measurement.Note));
 
     /// <summary>The company's manpower sheets.</summary>
     public static IQueryable<CompanyWorkRow> Manpower(SubcontractorsDbContext db, int[] contractIds) =>
@@ -408,7 +431,10 @@ internal static class CompanyQueries
                 sheet.CreatedBy,
                 sheet.Workers * sheet.Days,
                 "Day",
-                sheet.DailyRate));
+                sheet.DailyRate,
+                PricingMethods.Daily,
+                null,
+                sheet.Note));
 
     public static IQueryable<CompanyPaymentRow> Payments(SubcontractorsDbContext db, int[] contractIds) =>
         db.SubPayments.AsNoTracking()

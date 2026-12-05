@@ -33,7 +33,14 @@ payments. The design is in `docs/project-workspace/04-subcontractors.md` (rules 
   the money leaves; anything that no longer fits then is settled oldest first. An open account (or a payment with
   picks) is never paid more than is owed now (409 `exceeds_outstanding`). The company ledger shows quantity, unit,
   unit price, work total, paid and remaining per work line, work waiting for review (`WorkPending`, not in the
-  balance), and filters (`projectId`, `from`, `to`, `search`, `type`).
+  balance), and filters (`projectId`, `from`, `to`, `search`, `type`, `pricingMethod`).
+- **Pricing methods (S8):** each work entry takes `pricingMethod` (absent = `Quantity`, as before): `Quantity`
+  (quantity, unit, unit price), `FixedAmount` (`agreedAmount` only; stored as 1 `Lot` × the amount), `Hourly`, `Daily`,
+  `PerTrip` (quantity = hours, days or whole trips, `unitPrice` = the rate; stored in `Other`, `Day`, `Trip`) and
+  `Custom` (quantity, rate and a typed `rateUnit`). `ContractItem.PricingMethod`/`RateUnit` keep it; every method is
+  quantity × rate underneath (CHECK `CK_ContractItem_Pricing`), so cost, payments and settlement don't depend on it. A
+  line priced by another method than `Quantity` is not edited or re-measured as a contract line (409). Lines from
+  before the migration are `Quantity` (the column's default), which is what their quantity, unit and price say.
 - **Payments:** a fact, never edited or deleted; a wrong one is voided. A payment settles the contract's oldest
   approved, unpaid work first (date, then measurements before manpower, then id). What is left is an **unapplied
   advance** (decision S3): paid, but not against any work. When work is approved later, or a payment is voided,

@@ -143,12 +143,17 @@ internal static class RecordMeasurement
         var contractItemId = request.ContractItemId!.Value;
         var item = await db.ContractItems.AsNoTracking()
             .Where(candidate => candidate.Id == contractItemId && candidate.ContractId == contractId)
-            .Select(candidate => new { candidate.Unit, candidate.Quantity, candidate.UnitPrice })
+            .Select(candidate => new { candidate.Unit, candidate.Quantity, candidate.UnitPrice, candidate.PricingMethod })
             .SingleOrDefaultAsync(cancellationToken);
         if (item is null)
         {
             errors.Add("contractItemId", "The contract item was not found on this contract.");
             return SubcontractorsProblems.Validation(errors);
+        }
+
+        if (item.PricingMethod != PricingMethods.Quantity)
+        {
+            return SubcontractorsProblems.ModelDoesNotFit("This line is a work entry priced by its own method. Record new work as a new entry.");
         }
 
         if (percent is { } share)

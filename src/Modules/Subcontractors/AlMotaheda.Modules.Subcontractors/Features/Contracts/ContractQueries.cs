@@ -54,6 +54,8 @@ internal sealed class MeasurementRow
     public int ContractItemId { get; init; }
     public string ContractItemName { get; init; } = "";
     public string Unit { get; init; } = "";
+    public string PricingMethod { get; init; } = PricingMethods.Quantity;
+    public string? RateUnit { get; init; }
     public decimal ItemQuantity { get; init; }
     public int? ProjectItemId { get; init; }
     public DateOnly MeasuredOn { get; init; }
@@ -241,6 +243,8 @@ internal static class ContractQueries
             ContractItemId = measurement.ContractItemId,
             ContractItemName = measurement.ContractItem.Name,
             Unit = measurement.ContractItem.Unit,
+            PricingMethod = measurement.ContractItem.PricingMethod,
+            RateUnit = measurement.ContractItem.RateUnit,
             ItemQuantity = measurement.ContractItem.Quantity,
             ProjectItemId = measurement.ContractItem.ProjectItemId,
             MeasuredOn = measurement.MeasuredOn,
