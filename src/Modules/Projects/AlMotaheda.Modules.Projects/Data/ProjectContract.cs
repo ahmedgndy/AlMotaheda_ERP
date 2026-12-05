@@ -157,6 +157,18 @@ internal sealed class ClientCertificate
     /// <summary>The gross value certified for this period (not cumulative).</summary>
     public decimal Amount { get; set; }
 
+    /// <summary>
+    /// What the client holds back from the gross (retention, advance recovery, taxes, penalties…), never above it.
+    /// The net (gross minus deductions) is what the client owes for the certificate; it is never stored.
+    /// </summary>
+    public decimal Deductions { get; set; }
+
+    /// <summary>The date on the signed certificate; optional (the period alone is enough).</summary>
+    public DateOnly? CertificateDate { get; set; }
+
+    /// <summary>What the certificate covers, in words.</summary>
+    public string? Description { get; set; }
+
     /// <summary>The client's or supervisor's reference on the signed certificate.</summary>
     public string? ClientReference { get; set; }
 
@@ -179,8 +191,12 @@ internal sealed class ClientCertificate
 
     public List<ClientCertificateEvent> Events { get; } = [];
 
-    /// <summary>Submitted → Approved | Returned | Rejected; Returned → Submitted (corrected and sent again).</summary>
+    /// <summary>
+    /// Draft → Submitted (sent for review); Submitted → Approved | Returned | Rejected; Returned → Submitted (corrected
+    /// and sent again). A draft is edited freely by income Create and counts nowhere.
+    /// </summary>
     private static readonly StatusFlow<CertificateStatus> Flow = new(
+        (CertificateStatus.Draft, CertificateStatus.Submitted),
         (CertificateStatus.Submitted, CertificateStatus.Approved),
         (CertificateStatus.Submitted, CertificateStatus.Returned),
         (CertificateStatus.Submitted, CertificateStatus.Rejected),
@@ -193,6 +209,7 @@ internal sealed class ClientCertificate
 internal enum CertificateStatus
 {
     Submitted,
+    Draft,
     Approved,
     Returned,
     Rejected,
@@ -216,6 +233,8 @@ internal sealed class ClientCertificateEvent
 internal enum CertificateAction
 {
     Submitted,
+    Drafted,
+    Edited,
     Resubmitted,
     Approved,
     Returned,

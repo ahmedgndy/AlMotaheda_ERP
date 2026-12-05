@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -67,7 +67,8 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE UNIQUE INDEX [UX_ClientCertificate_Number] ON [projects].[ClientCertificate] ([ProjectId], [Number])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ClientCertificate_IdempotencyKey] ON [projects].[ClientCertificate] ([SubmittedBy], [IdempotencyKey]) WHERE [IdempotencyKey] IS NOT NULL")]
     [InlineData("CONSTRAINT [CK_ClientCertificate_Amount] CHECK ([Amount] > 0)")]
-    [InlineData("CONSTRAINT [CK_ClientCertificate_Status] CHECK ([Status] IN ('Submitted', 'Approved', 'Returned', 'Rejected'))")]
+    [InlineData("CONSTRAINT [CK_ClientCertificate_Status] CHECK ([Status] IN ('Submitted', 'Draft', 'Approved', 'Returned', 'Rejected'))")]
+    [InlineData("CONSTRAINT [CK_ClientCertificate_Deductions] CHECK ([Deductions] >= 0 AND [Deductions] <= [Amount])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectExtension_OneOpen] ON [projects].[ProjectExtension] ([ProjectId]) WHERE [Status] = 'Requested'")]
     [InlineData("CREATE UNIQUE INDEX [UX_ContractChangeRequest_OneOpen] ON [projects].[ContractChangeRequest] ([ProjectId]) WHERE [Status] = 'Requested'")]
     [InlineData("CONSTRAINT [CK_ProjectContract_Value] CHECK ([AwardOrderValue] IS NULL OR [AwardOrderValue] > 0)")]

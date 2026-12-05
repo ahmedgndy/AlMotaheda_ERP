@@ -5,6 +5,16 @@ Update at the end of each task: what changed, tests actually run, what is pendin
 ## Current
 - 2026-12-04 G4 fixed on `development` (duplicate supplier invoice across manual supply and Procurement).
 
+## Done — 2026-12-05 customer certificates (مستخلصات العميل), spec §3
+- Backend (Projects): gross, deductions, net, certificate date, description; drafts (Draft → Submitted, edited with
+  PUT); list filters (status, search, period); net totals. Migration `ClientCertificateNetAndDrafts` (additive: three
+  columns with defaults, two CHECK constraints widened, one added). Tests: Projects module.
+- Flutter: certificate form (gross/deductions/live net, save draft or send), searchable and filterable list, a
+  certificate page with figures, history and several photos/files at once; archive uploads, image previews and
+  downloads now work in the web app.
+- Not built: cash received against a certificate (a collection needs its own transaction, treasury account and
+  ledger posting — owner decision on where collections land).
+
 ## Done — 2026-12-04 G4
 - Duplicate check (normalized number, supplier applock) in manual create/edit and Procurement invoice record → 409
   `invoice_exists`; read-only `GET /api/suppliers/invoice-conflicts` for old duplicates; supplier payment `source`

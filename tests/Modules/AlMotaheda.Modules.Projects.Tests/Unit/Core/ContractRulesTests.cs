@@ -89,4 +89,28 @@ public sealed class ContractRulesTests
         Assert.False(totals.OverContract);
         Assert.False(Assert.Single(totals.Positions).ExceedsContract);
     }
+
+    [Fact]
+    public void The_net_is_the_gross_minus_deductions_and_drafts_count_nowhere()
+    {
+        var totals = CertificateFigures.Compute(1_000_000m,
+        [
+            new CertificateRow(Id: 1, Number: 1, CertificateStatus.Approved, 300_000m, Deductions: 30_000m),
+            new CertificateRow(Id: 2, Number: 2, CertificateStatus.Approved, 200_000m),
+            new CertificateRow(Id: 3, Number: 3, CertificateStatus.Submitted, 100_000m, Deductions: 5_000m),
+            new CertificateRow(Id: 4, Number: 4, CertificateStatus.Draft, 900_000m, Deductions: 1_000m),
+        ]);
+
+        // The contract is measured with the gross; what the client owes is the net.
+        Assert.Equal(500_000m, totals.Approved);
+        Assert.Equal(30_000m, totals.ApprovedDeductions);
+        Assert.Equal(470_000m, totals.ApprovedNet);
+        Assert.Equal(100_000m, totals.Pending);
+        Assert.Equal(95_000m, totals.PendingNet);
+        Assert.Equal(500_000m, totals.Remaining);
+        Assert.Equal(1, totals.DraftCount);
+        Assert.Equal(2, totals.ApprovedCount);
+        Assert.Equal(1, totals.PendingCount);
+        Assert.False(totals.Positions.Single(position => position.Id == 4).ExceedsContract);
+    }
 }

@@ -19,12 +19,18 @@ internal sealed record CertificateEventView(string Action, decimal Amount, strin
 /// <param name="CumulativeApproved">The approved total up to this certificate, in number order.</param>
 /// <param name="ExceedsContract">Approved past the contract value, or waiting and approving it would go past it. A flag, never a block.</param>
 /// <param name="DocumentCount">Archive documents linked to it (the evidence).</param>
+/// <param name="Amount">The gross certified for the period.</param>
+/// <param name="Net">The gross minus the deductions: what the client owes for it (not cash received).</param>
 internal sealed record CertificateView(
     int Id,
     int Number,
     DateOnly PeriodFrom,
     DateOnly PeriodTo,
     decimal Amount,
+    decimal Deductions,
+    decimal Net,
+    DateOnly? CertificateDate,
+    string? Description,
     string? ClientReference,
     string? Notes,
     string Status,
@@ -43,13 +49,17 @@ internal sealed record CertificateListView(CertificateTotals Totals, IReadOnlyLi
 /// <summary>
 /// Client payment certificates (المستخلصات) of a project: <c>/api/projects/{pid}/client-certificates</c>. Every
 /// endpoint needs income View and income See money (by default the Executive and the Accountant; anyone else only
-/// when an Executive grants it), checked here on the server. Recording and correcting need income Create; deciding
-/// needs income Approve and is never done by the person who recorded it.
+/// when an Executive grants it), checked here on the server. Recording, editing a draft and correcting need income
+/// Create; deciding needs income Approve and is never done by the person who sent it for review. A certificate saved
+/// with <c>submit: false</c> is a draft: edited freely, counted nowhere, sent for review later.
 /// </summary>
 internal static class ClientCertificateEndpoints
 {
+    /// <param name="Amount">The gross.</param>
+    /// <param name="Submit">False saves a draft; missing or true sends it for review.</param>
     internal sealed record CertificateBody(
-        string? PeriodFrom, string? PeriodTo, decimal? Amount, string? ClientReference, string? Notes, string? IdempotencyKey, string? RowVersion);
+        string? PeriodFrom, string? PeriodTo, decimal? Amount, string? ClientReference, string? Notes, string? IdempotencyKey, string? RowVersion,
+        decimal? Deductions = null, string? CertificateDate = null, string? Description = null, bool? Submit = null);
 
     internal sealed record DecisionBody(string? Note, string? RowVersion);
 
@@ -68,12 +78,12 @@ internal static class ClientCertificateEndpoints
         projects.MapPost("/{projectId:int}/client-certificates", RecordAsync)
             .RequirePermission(ContractAccess.IncomeModule, PermissionAction.Create)
             .WithName("RecordClientCertificate")
-            .WithSummary("Record a client certificate for a period; it waits for review by someone else");
+            .WithSummary("Record a client certificate for a period (gross, deductions, net); it waits for review by someone else, or stays a draft with submit false");
 
         projects.MapPut("/{projectId:int}/client-certificates/{certificateId:int}", ResubmitAsync)
             .RequirePermission(ContractAccess.IncomeModule, PermissionAction.Create)
             .WithName("ResubmitClientCertificate")
-            .WithSummary("Correct a returned certificate and send it for review again");
+            .WithSummary("Edit a draft (and send it with submit true), or correct a returned certificate and send it for review again");
 
         foreach (var (action, outcome) in new[]
                  {
@@ -94,17 +104,55 @@ internal static class ClientCertificateEndpoints
     internal static bool SeesCertificates(ProjectCaller caller) =>
         caller.Principal.HasPermission(ContractAccess.IncomeModule, PermissionAction.View) && ContractAccess.SeesValue(caller);
 
-    internal static async Task<Results<Ok<CertificateListView>, ProblemHttpResult>> ListAsync(
+    /// <summary>
+    /// The project's certificates with the project-wide totals. The optional filters (<paramref name="status"/>, a
+    /// <paramref name="search"/> in the number, reference, description and notes, and a period overlapping
+    /// <paramref name="from"/>..<paramref name="to"/>) narrow the items only, never the totals.
+    /// </summary>
+    internal static async Task<Results<Ok<CertificateListView>, ValidationProblem, ProblemHttpResult>> ListAsync(
         int projectId, HttpContext httpContext, ProjectsDbContext db, IProjectAccess access, IRecordDocuments documents,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken, string? status = null, string? search = null, string? from = null, string? to = null)
     {
         if (await CheckAsync(httpContext, projectId, access, cancellationToken) is { } refusal)
         {
             return refusal;
         }
 
-        return TypedResults.Ok(await LoadListAsync(db, documents, projectId, cancellationToken));
+        var errors = new ValidationErrors();
+        CertificateStatus? wanted = null;
+        if (Input.Clean(status) is { } name)
+        {
+            if (Enum.TryParse<CertificateStatus>(name, ignoreCase: true, out var parsed) && Enum.IsDefined(parsed))
+            {
+                wanted = parsed;
+            }
+            else
+            {
+                errors.Add("status", $"The status must be one of {string.Join(", ", Enum.GetNames<CertificateStatus>())}.");
+            }
+        }
+
+        var start = Input.OptionalDate(from, errors, "from", "The start of the search period");
+        var end = Input.OptionalDate(to, errors, "to", "The end of the search period");
+        if (errors.HasErrors)
+        {
+            return ProjectProblems.Validation(errors);
+        }
+
+        var list = await LoadListAsync(db, documents, projectId, cancellationToken);
+        var text = Input.Clean(search);
+        var items = list.Items
+            .Where(item => wanted is null || item.Status == wanted.ToString())
+            .Where(item => start is null || item.PeriodTo >= start)
+            .Where(item => end is null || item.PeriodFrom <= end)
+            .Where(item => text is null
+                           || item.Number.ToString(System.Globalization.CultureInfo.InvariantCulture) == text.TrimStart('#')
+                           || Contains(item.ClientReference, text) || Contains(item.Description, text) || Contains(item.Notes, text))
+            .ToList();
+        return TypedResults.Ok(list with { Items = items });
     }
+
+    private static bool Contains(string? value, string text) => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true;
 
     internal static async Task<Results<Ok<CertificateView>, ProblemHttpResult>> GetAsync(
         int projectId, int certificateId, HttpContext httpContext, ProjectsDbContext db, IProjectAccess access, IRecordDocuments documents,
@@ -168,20 +216,21 @@ internal static class ClientCertificateEndpoints
 
         var number = (await db.ClientCertificates.Where(row => row.ProjectId == projectId).MaxAsync(row => (int?)row.Number, cancellationToken) ?? 0) + 1;
         var now = clock.UtcNow;
+        var draft = request.Submit == false;
         var certificate = new ClientCertificate
         {
             ProjectId = projectId,
             Number = number,
-            PeriodFrom = fields!.Value.From,
-            PeriodTo = fields.Value.To,
-            Amount = fields.Value.Amount,
-            ClientReference = fields.Value.Reference,
-            Notes = fields.Value.Notes,
+            Status = draft ? CertificateStatus.Draft : CertificateStatus.Submitted,
             SubmittedAt = now,
             SubmittedBy = caller.UserId,
             IdempotencyKey = idempotencyKey,
         };
-        certificate.Events.Add(new ClientCertificateEvent { Action = CertificateAction.Submitted, Amount = certificate.Amount, At = now, By = caller.UserId });
+        Apply(certificate, fields!.Value);
+        certificate.Events.Add(new ClientCertificateEvent
+        {
+            Action = draft ? CertificateAction.Drafted : CertificateAction.Submitted, Amount = certificate.Amount, At = now, By = caller.UserId,
+        });
         db.ClientCertificates.Add(certificate);
 
         try
@@ -229,25 +278,30 @@ internal static class ClientCertificateEndpoints
             return ContractProblems.CertificateNotFound();
         }
 
-        // Only a returned certificate is corrected; a waiting one is decided first, a decided one is final.
-        if (certificate.Status != CertificateStatus.Returned)
+        // Only a draft is edited and a returned certificate corrected; a waiting one is decided first, a decided one is final.
+        if (certificate.Status is not (CertificateStatus.Draft or CertificateStatus.Returned))
         {
-            return WorkspaceProblems.WrongStatus($"Only a returned certificate is corrected and sent again. This one is {certificate.Status}.");
+            return WorkspaceProblems.WrongStatus(
+                $"Only a draft is edited, or a returned certificate corrected and sent again. This one is {certificate.Status}.");
         }
 
-        certificate.Move(CertificateStatus.Submitted);
-        certificate.PeriodFrom = fields!.Value.From;
-        certificate.PeriodTo = fields.Value.To;
-        certificate.Amount = fields.Value.Amount;
-        certificate.ClientReference = fields.Value.Reference;
-        certificate.Notes = fields.Value.Notes;
+        // A returned certificate is always sent again; a draft is sent only when asked, otherwise it stays a draft.
+        var action = certificate.Status == CertificateStatus.Returned
+            ? CertificateAction.Resubmitted
+            : request.Submit == true ? CertificateAction.Submitted : CertificateAction.Edited;
+        if (action != CertificateAction.Edited)
+        {
+            certificate.Move(CertificateStatus.Submitted);
+        }
+
+        Apply(certificate, fields!.Value);
         certificate.SubmittedAt = clock.UtcNow;
         certificate.SubmittedBy = caller.UserId;
         certificate.DecidedAt = null;
         certificate.DecidedBy = null;
         db.ClientCertificateEvents.Add(new ClientCertificateEvent
         {
-            CertificateId = certificate.Id, Action = CertificateAction.Resubmitted, Amount = certificate.Amount, At = clock.UtcNow, By = caller.UserId,
+            CertificateId = certificate.Id, Action = action, Amount = certificate.Amount, At = clock.UtcNow, By = caller.UserId,
         });
         db.Entry(certificate).Property(row => row.RowVersion).OriginalValue = rowVersion!;
 
@@ -354,11 +408,22 @@ internal static class ClientCertificateEndpoints
         return write && project.WritesBlocked ? ProjectProblems.CompletedProject() : null;
     }
 
-    private static (DateOnly From, DateOnly To, decimal Amount, string? Reference, string? Notes)? Parse(CertificateBody request, ValidationErrors errors)
+    private readonly record struct CertificateFields(
+        DateOnly From, DateOnly To, decimal Amount, decimal Deductions, DateOnly? Date, string? Description, string? Reference, string? Notes);
+
+    private static CertificateFields? Parse(CertificateBody request, ValidationErrors errors)
     {
         var from = Input.RequiredDate(request.PeriodFrom, errors, "periodFrom", "The start of the period");
         var to = Input.RequiredDate(request.PeriodTo, errors, "periodTo", "The end of the period");
         var amount = NumberInput.RequiredMoney(request.Amount, errors, "amount", "The certified amount");
+        var deductions = 0m;
+        if (request.Deductions is { } held && held != 0m)
+        {
+            deductions = NumberInput.RequiredMoney(held, errors, "deductions", "The deductions") ?? 0m;
+        }
+
+        var date = Input.OptionalDate(request.CertificateDate, errors, "certificateDate", "The certificate date");
+        var description = Input.OptionalText(request.Description, ClientCertificateConfiguration.DescriptionMaxLength, errors, "description", "The description");
         var reference = Input.OptionalText(request.ClientReference, ClientCertificateConfiguration.ReferenceMaxLength, errors, "clientReference", "The client reference");
         var notes = Input.OptionalText(request.Notes, ClientCertificateConfiguration.NotesMaxLength, errors, "notes", "The notes");
         if (from is { } start && to is { } end && end < start)
@@ -366,7 +431,26 @@ internal static class ClientCertificateEndpoints
             errors.Add("periodTo", "The period can't end before it starts.");
         }
 
-        return errors.HasErrors ? null : (from!.Value, to!.Value, amount!.Value, reference, notes);
+        if (amount is { } gross && deductions > gross)
+        {
+            errors.Add("deductions", "The deductions can't be more than the gross amount.");
+        }
+
+        return errors.HasErrors
+            ? null
+            : new CertificateFields(from!.Value, to!.Value, amount!.Value, deductions, date, description, reference, notes);
+    }
+
+    private static void Apply(ClientCertificate certificate, CertificateFields fields)
+    {
+        certificate.PeriodFrom = fields.From;
+        certificate.PeriodTo = fields.To;
+        certificate.Amount = fields.Amount;
+        certificate.Deductions = fields.Deductions;
+        certificate.CertificateDate = fields.Date;
+        certificate.Description = fields.Description;
+        certificate.ClientReference = fields.Reference;
+        certificate.Notes = fields.Notes;
     }
 
     internal static async Task<CertificateListView> LoadListAsync(
@@ -380,7 +464,7 @@ internal static class ClientCertificateEndpoints
             .Where(certificate => certificate.ProjectId == projectId)
             .OrderByDescending(certificate => certificate.Number)
             .ToListAsync(cancellationToken);
-        var totals = CertificateFigures.Compute(value, rows.Select(row => new CertificateRow(row.Id, row.Number, row.Status, row.Amount)));
+        var totals = CertificateFigures.Compute(value, rows.Select(row => new CertificateRow(row.Id, row.Number, row.Status, row.Amount, row.Deductions)));
         var counts = await documents.CountAsync(ProjectRecordKinds.ClientCertificate, rows.Select(row => row.Id).ToList(), cancellationToken);
         var positions = totals.Positions.ToDictionary(position => position.Id);
         return new CertificateListView(totals, rows.Select(row => ViewOf(row, positions[row.Id], counts.GetValueOrDefault(row.Id), null)).ToList());
@@ -404,7 +488,8 @@ internal static class ClientCertificateEndpoints
     }
 
     private static CertificateView ViewOf(ClientCertificate row, CertificatePosition position, int documentCount, IReadOnlyList<CertificateEventView>? history) => new(
-        row.Id, row.Number, row.PeriodFrom, row.PeriodTo, row.Amount, row.ClientReference, row.Notes, row.Status.ToString(),
+        row.Id, row.Number, row.PeriodFrom, row.PeriodTo, row.Amount, row.Deductions, row.Amount - row.Deductions, row.CertificateDate, row.Description,
+        row.ClientReference, row.Notes, row.Status.ToString(),
         position.CumulativeApproved, position.ExceedsContract, documentCount, row.SubmittedAt, row.SubmittedBy, row.DecidedAt, row.DecidedBy,
         history, RowVersions.Format(row.RowVersion));
 }

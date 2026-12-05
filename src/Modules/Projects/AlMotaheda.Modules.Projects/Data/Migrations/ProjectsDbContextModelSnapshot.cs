@@ -269,6 +269,9 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<DateOnly?>("CertificateDate")
+                        .HasColumnType("date");
+
                     b.Property<string>("ClientReference")
                         .HasMaxLength(100)
                         .IsUnicode(true)
@@ -279,6 +282,17 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                     b.Property<int?>("DecidedBy")
                         .HasColumnType("int");
+
+                    b.Property<decimal>("Deductions")
+                        .ValueGeneratedOnAdd()
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)")
+                        .HasDefaultValue(0m);
+
+                    b.Property<string>("Description")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<Guid?>("IdempotencyKey")
                         .HasColumnType("uniqueidentifier");
@@ -334,11 +348,13 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_ClientCertificate_Amount", "[Amount] > 0");
 
+                            t.HasCheckConstraint("CK_ClientCertificate_Deductions", "[Deductions] >= 0 AND [Deductions] <= [Amount]");
+
                             t.HasCheckConstraint("CK_ClientCertificate_Number", "[Number] >= 1");
 
                             t.HasCheckConstraint("CK_ClientCertificate_Period", "[PeriodTo] >= [PeriodFrom]");
 
-                            t.HasCheckConstraint("CK_ClientCertificate_Status", "[Status] IN ('Submitted', 'Approved', 'Returned', 'Rejected')");
+                            t.HasCheckConstraint("CK_ClientCertificate_Status", "[Status] IN ('Submitted', 'Draft', 'Approved', 'Returned', 'Rejected')");
                         });
                 });
 
@@ -379,7 +395,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                     b.ToTable("ClientCertificateEvent", "projects", t =>
                         {
-                            t.HasCheckConstraint("CK_ClientCertificateEvent_Action", "[Action] IN ('Submitted', 'Resubmitted', 'Approved', 'Returned', 'Rejected')");
+                            t.HasCheckConstraint("CK_ClientCertificateEvent_Action", "[Action] IN ('Submitted', 'Drafted', 'Edited', 'Resubmitted', 'Approved', 'Returned', 'Rejected')");
                         });
                 });
 

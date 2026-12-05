@@ -97,6 +97,7 @@ internal sealed class ClientCertificateConfiguration : IEntityTypeConfiguration<
     public const string IdempotencyIndex = "UX_ClientCertificate_IdempotencyKey";
     public const int ReferenceMaxLength = 100;
     public const int NotesMaxLength = 1000;
+    public const int DescriptionMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<ClientCertificate> builder)
     {
@@ -104,12 +105,15 @@ internal sealed class ClientCertificateConfiguration : IEntityTypeConfiguration<
         {
             table.HasCheckConstraint("CK_ClientCertificate_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<CertificateStatus>())})");
             table.HasCheckConstraint("CK_ClientCertificate_Amount", "[Amount] > 0");
+            table.HasCheckConstraint("CK_ClientCertificate_Deductions", "[Deductions] >= 0 AND [Deductions] <= [Amount]");
             table.HasCheckConstraint("CK_ClientCertificate_Period", "[PeriodTo] >= [PeriodFrom]");
             table.HasCheckConstraint("CK_ClientCertificate_Number", "[Number] >= 1");
         });
 
         builder.Property(certificate => certificate.ClientReference).HasMaxLength(ReferenceMaxLength).IsUnicode();
         builder.Property(certificate => certificate.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(certificate => certificate.Description).HasMaxLength(DescriptionMaxLength).IsUnicode();
+        builder.Property(certificate => certificate.Deductions).HasDefaultValue(0m);
         builder.Property(certificate => certificate.Status).HasConversion<string>().HasMaxLength(30);
         builder.Property(certificate => certificate.RowVersion).IsRowVersion();
 

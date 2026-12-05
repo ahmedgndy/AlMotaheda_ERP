@@ -70,6 +70,15 @@ The client contract (`Features/Contract`, `docs/project-workspace/18-module-audi
 | `GET/POST …/client-certificates`, `GET/PUT …/client-certificates/{cid}` | income View + See money; writing needs income Create |
 | `POST …/client-certificates/{cid}/approve\|return\|reject` | income Approve + See money, never the recorder |
 
+Client certificates (مستخلصات العميل) carry the gross (`amount`), `deductions` (never above the gross) and the `net`
+(gross minus deductions, computed, never stored), an optional `certificateDate` and `description`. `submit: false`
+saves a draft (counted nowhere, editable with `PUT`, sent later with `submit: true`); a returned certificate is always
+sent again. The contract is measured with the gross; `totals.approvedNet` is what the client owes for the approved
+certificates. Recording a certificate records no cash: a collection is its own transaction (not built yet). The
+evidence (several photos and files) is archive documents linked as `ClientCertificate`. `GET …/client-certificates`
+takes `status`, `search` (number, reference, description, notes), `from` and `to` (period overlap); they narrow the
+items, never the totals.
+
 `GET /api/projects` parameters: `search` (code, names, client), `status` (repeat for several), `assignedTo=me`,
 `sort` (`code`, `name`, `startDate` newest first, `endDate`, `status`), `page`, `pageSize` (at most 100).
 The response includes `countsByStatus` for the counters.

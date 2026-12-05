@@ -194,4 +194,84 @@ public sealed class ClientContractTests(SqlServerFixture database)
         Assert.Equal("own_record", await CodeOf(await api.SendAsync(HttpMethod.Post, $"{certificates}/{executiveOwn.Id()}/approve", cast.Executive,
             new { rowVersion = executiveOwn.GetProperty("rowVersion").GetString() })));
     }
+
+    [DatabaseFact]
+    public async Task A_certificate_carries_gross_deductions_and_net_and_a_draft_is_edited_before_it_is_sent()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        await EnsureStatus(await api.SendAsync(HttpMethod.Put, $"/api/projects/{cast.ProjectId}/contract", cast.Executive,
+            new { awardOrderValue = 1_000_000m }), HttpStatusCode.OK);
+        var certificates = $"/api/projects/{cast.ProjectId}/client-certificates";
+
+        // Deductions above the gross are refused.
+        var tooMuch = await api.SendAsync(HttpMethod.Post, certificates, cast.Accountant,
+            new { periodFrom = "2026-01-01", periodTo = "2026-01-31", amount = 100_000m, deductions = 100_001m });
+        Assert.Equal(HttpStatusCode.BadRequest, tooMuch.StatusCode);
+
+        // A draft: saved, counted nowhere, nobody can decide it yet.
+        var draft = await Json(await api.SendAsync(HttpMethod.Post, certificates, cast.Accountant,
+            new
+            {
+                periodFrom = "2026-01-01", periodTo = "2026-01-31", amount = 300_000m, deductions = 30_000m, certificateDate = "2026-02-03",
+                description = "Excavation and foundations", clientReference = "CL-77", submit = false,
+            }));
+        Assert.Equal("Draft", draft.GetProperty("status").GetString());
+        Assert.Equal(270_000m, draft.Money("net"));
+        Assert.Equal("2026-02-03", draft.GetProperty("certificateDate").GetString());
+        Assert.Equal("invalid_status", await CodeOf(await api.SendAsync(HttpMethod.Post, $"{certificates}/{draft.Id()}/approve", cast.Executive,
+            new { rowVersion = draft.GetProperty("rowVersion").GetString() })));
+
+        var totals = (await Json(await api.SendAsync(HttpMethod.Get, certificates, cast.Accountant))).GetProperty("totals");
+        Assert.Equal(0m, totals.Money("approved"));
+        Assert.Equal(0m, totals.Money("pending"));
+        Assert.Equal(1, totals.GetProperty("draftCount").GetInt32());
+
+        // Edited as a draft, then sent for review.
+        var edited = await Json(await api.SendAsync(HttpMethod.Put, $"{certificates}/{draft.Id()}", cast.Accountant,
+            new
+            {
+                periodFrom = "2026-01-01", periodTo = "2026-01-31", amount = 320_000m, deductions = 32_000m, description = "Excavation and foundations",
+                submit = false, rowVersion = draft.GetProperty("rowVersion").GetString(),
+            }));
+        Assert.Equal("Draft", edited.GetProperty("status").GetString());
+        var sent = await Json(await api.SendAsync(HttpMethod.Put, $"{certificates}/{draft.Id()}", cast.Accountant,
+            new
+            {
+                periodFrom = "2026-01-01", periodTo = "2026-01-31", amount = 320_000m, deductions = 32_000m, description = "Excavation and foundations",
+                submit = true, rowVersion = edited.GetProperty("rowVersion").GetString(),
+            }));
+        Assert.Equal("Submitted", sent.GetProperty("status").GetString());
+
+        var approved = await Json(await api.SendAsync(HttpMethod.Post, $"{certificates}/{draft.Id()}/approve", cast.Executive,
+            new { rowVersion = sent.GetProperty("rowVersion").GetString() }));
+        Assert.Equal(["Drafted", "Edited", "Submitted", "Approved"],
+            approved.GetProperty("history").EnumerateArray().Select(entry => entry.GetProperty("action").GetString()));
+
+        // An approved certificate is final: no more edits.
+        Assert.Equal("invalid_status", await CodeOf(await api.SendAsync(HttpMethod.Put, $"{certificates}/{draft.Id()}", cast.Accountant,
+            new { periodFrom = "2026-01-01", periodTo = "2026-01-31", amount = 1m, rowVersion = approved.GetProperty("rowVersion").GetString() })));
+
+        // The contract is measured with the gross; the net is what the client owes. Recording a certificate records no cash.
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, certificates, cast.Accountant,
+            new { periodFrom = "2026-02-01", periodTo = "2026-02-28", amount = 100_000m, deductions = 10_000m, description = "Concrete works" }), HttpStatusCode.Created);
+        var list = await Json(await api.SendAsync(HttpMethod.Get, certificates, cast.Accountant));
+        totals = list.GetProperty("totals");
+        Assert.Equal(320_000m, totals.Money("approved"));
+        Assert.Equal(32_000m, totals.Money("approvedDeductions"));
+        Assert.Equal(288_000m, totals.Money("approvedNet"));
+        Assert.Equal(100_000m, totals.Money("pending"));
+        Assert.Equal(90_000m, totals.Money("pendingNet"));
+        Assert.Equal(680_000m, totals.Money("remaining"));
+
+        // Filters narrow the items only, never the totals.
+        var waiting = await Json(await api.SendAsync(HttpMethod.Get, $"{certificates}?status=Submitted", cast.Accountant));
+        Assert.Equal("Concrete works", Assert.Single(waiting.GetProperty("items").EnumerateArray()).GetProperty("description").GetString());
+        Assert.Equal(320_000m, waiting.GetProperty("totals").Money("approved"));
+        var found = await Json(await api.SendAsync(HttpMethod.Get, $"{certificates}?search=excavation", cast.Accountant));
+        Assert.Equal(draft.Id(), Assert.Single(found.GetProperty("items").EnumerateArray()).Id());
+        var february = await Json(await api.SendAsync(HttpMethod.Get, $"{certificates}?from=2026-02-10&to=2026-02-20", cast.Accountant));
+        Assert.Equal("Concrete works", Assert.Single(february.GetProperty("items").EnumerateArray()).GetProperty("description").GetString());
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Get, $"{certificates}?status=Paid", cast.Accountant)).StatusCode);
+    }
 }

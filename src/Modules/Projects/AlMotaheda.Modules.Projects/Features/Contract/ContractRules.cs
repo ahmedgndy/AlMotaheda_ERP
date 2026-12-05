@@ -15,8 +15,12 @@ internal static class ContractSchedule
             : null;
 }
 
-/// <summary>One certificate as the figures read it.</summary>
-internal sealed record CertificateRow(int Id, int Number, CertificateStatus Status, decimal Amount);
+/// <summary>One certificate as the figures read it: <paramref name="Amount"/> is the gross.</summary>
+internal sealed record CertificateRow(int Id, int Number, CertificateStatus Status, decimal Amount, decimal Deductions = 0m)
+{
+    /// <summary>What the client owes for it: the gross minus what the client holds back.</summary>
+    public decimal Net => Amount - Deductions;
+}
 
 /// <summary>A certificate's place in the running total.</summary>
 /// <param name="CumulativeApproved">The approved total up to and including this certificate (approved ones only; others carry the total before them).</param>
@@ -26,6 +30,8 @@ internal sealed record CertificatePosition(int Id, decimal CumulativeApproved, b
 /// <summary>The project's certified figures against the contract value.</summary>
 /// <param name="Remaining">Contract value minus approved; negative when certified past the value (never clamped). Null with no value.</param>
 /// <param name="Overrun">How far approved is above the contract value; zero when within it or with no value.</param>
+/// <param name="Approved">The approved gross: the work certified, measured against the contract value.</param>
+/// <param name="ApprovedNet">The approved gross minus its deductions: what the client owes for the approved certificates. It is not cash received.</param>
 internal sealed record CertificateTotals(
     decimal? ContractValue,
     decimal Approved,
@@ -35,11 +41,16 @@ internal sealed record CertificateTotals(
     bool OverContract,
     int ApprovedCount,
     int PendingCount,
-    IReadOnlyList<CertificatePosition> Positions);
+    IReadOnlyList<CertificatePosition> Positions,
+    decimal ApprovedDeductions = 0m,
+    decimal ApprovedNet = 0m,
+    decimal PendingNet = 0m,
+    int DraftCount = 0);
 
 /// <summary>
 /// The certified total of a project, with no database access: approved certificates add up in number order; waiting
-/// ones are shown apart and never counted as certified; returned and rejected ones count nowhere. Going past the
+/// ones are shown apart and never counted as certified; drafts, returned and rejected ones count nowhere. The
+/// contract comparison uses the gross; the net (after deductions) is what the client owes. Going past the
 /// contract value is reported as it is (a negative remaining and an overrun), never cut to zero.
 /// </summary>
 internal static class CertificateFigures
@@ -53,8 +64,11 @@ internal static class CertificateFigures
 
         var approved = 0m;
         var pending = 0m;
+        var approvedDeductions = 0m;
+        var pendingNet = 0m;
         var approvedCount = 0;
         var pendingCount = 0;
+        var draftCount = 0;
         var positions = new List<CertificatePosition>(rows.Count);
 
         foreach (var row in rows)
@@ -63,15 +77,18 @@ internal static class CertificateFigures
             {
                 case CertificateStatus.Approved:
                     approved += row.Amount;
+                    approvedDeductions += row.Deductions;
                     approvedCount++;
                     positions.Add(new CertificatePosition(row.Id, approved, approved > contractValue));
                     break;
                 case CertificateStatus.Submitted:
                     pending += row.Amount;
+                    pendingNet += row.Net;
                     pendingCount++;
                     positions.Add(new CertificatePosition(row.Id, approved, totalApproved + row.Amount > contractValue));
                     break;
                 default:
+                    draftCount += row.Status == CertificateStatus.Draft ? 1 : 0;
                     positions.Add(new CertificatePosition(row.Id, approved, false));
                     break;
             }
@@ -81,6 +98,7 @@ internal static class CertificateFigures
         var overrun = contractValue is { } value && approved > value ? approved - value : 0m;
 
         return new CertificateTotals(
-            contractValue, approved, pending, remaining, overrun, overrun > 0, approvedCount, pendingCount, positions);
+            contractValue, approved, pending, remaining, overrun, overrun > 0, approvedCount, pendingCount, positions,
+            approvedDeductions, approved - approvedDeductions, pendingNet, draftCount);
     }
 }
