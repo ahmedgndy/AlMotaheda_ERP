@@ -34,6 +34,13 @@ payments. The design is in `docs/project-workspace/04-subcontractors.md` (rules 
   picks) is never paid more than is owed now (409 `exceeds_outstanding`). The company ledger shows quantity, unit,
   unit price, work total, paid and remaining per work line, work waiting for review (`WorkPending`, not in the
   balance), and filters (`projectId`, `from`, `to`, `search`, `type`, `pricingMethod`).
+- **One amount, oldest first (S10):** `GET …/subcontracts/{cid}/payment-preview?amount=` (money viewers) returns
+  how an amount would settle approved work oldest first after what is already pending, with each line's paid,
+  pending, allocated and remaining-after, the contract `figures` and `fits`. A payment request with no
+  `allocations` is settled that way when the money leaves. `open-work`, the project subcontract list
+  (`pendingPayments` per contract and in total), the company account and the payment-request result carry
+  `figures` / `pendingPayments`: open Finance requests and unconfirmed custody cash, shown apart from paid. A refused
+  amount names what is pending (409 `exceeds_outstanding`).
 - **Pricing methods (S8):** each work entry takes `pricingMethod` (absent = `Quantity`, as before): `Quantity`
   (quantity, unit, unit price), `FixedAmount` (`agreedAmount` only; stored as 1 `Lot` × the amount), `Hourly`, `Daily`,
   `PerTrip` (quantity = hours, days or whole trips, `unitPrice` = the rate; stored in `Other`, `Day`, `Trip`) and
@@ -108,6 +115,7 @@ answers 404. A completed project takes no change except from an Executive (409 `
 | Endpoint | Needs |
 |---|---|
 | `GET /api/subcontractors` (`search`, `specialty`, `status`, `page`, `pageSize`) | subcontractors View |
+| `GET /api/subcontractors/directory` (`search`: names, contact, phone, email or `#id`; `projectId`; `status`; paging) | subcontractors View. Each company once, with its projects among the caller's own and, with See money, its account summary over those projects (`ContractAccount`). A project the caller doesn't see filters to nothing |
 | `GET /api/subcontractors/{id}` | subcontractors View |
 | `POST /api/subcontractors` | subcontractors Create |
 | `PUT /api/subcontractors/{id}` | subcontractors Edit |
@@ -133,7 +141,8 @@ answers 404. A completed project takes no change except from an Executive (409 `
 | `GET /api/projects/{pid}/subcontracts/{cid}/versions` | subcontractors View (terms with See money) |
 | `GET`, `POST /api/projects/{pid}/subcontracts/{cid}/amendments` | subcontractors View / Create or Edit |
 | `POST /api/projects/{pid}/subcontract-amendments/{id}/approve`, `/reject` | subcontractors Approve + active Executive, not the requester |
-| `POST /api/projects/{pid}/subcontracts/{cid}/payment-requests` | subcontractors Create (Company or Custody; never above what is owed) |
+| `POST /api/projects/{pid}/subcontracts/{cid}/payment-requests` | subcontractors Create (Company or Custody; never above what is owed less what is pending) |
+| `GET /api/projects/{pid}/subcontracts/{cid}/payment-preview?amount=` | subcontractors View + money viewers (read only, oldest-first split) |
 | `GET /api/projects/{pid}/subcontract-cash-payments` | subcontractors View (own) or custody Approve (all) |
 | `POST /api/projects/{pid}/subcontract-cash-payments/{id}/confirm`, `/reject` | custody Approve, not the recorder or holder |
 

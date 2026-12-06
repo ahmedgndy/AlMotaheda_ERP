@@ -227,6 +227,11 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
 | `POST /api/custody-transfers/{id}/disburse`, `/receive` | custody View; rules in §3. `{ on?, reference?, note?, rowVersion }` |
 | `POST /api/custody-transfers/{id}/cancel` | the requester, a reviewer or an Executive. `{ reason, rowVersion }` |
 | `POST /api/custody-transfers/{id}/reverse` | custody Approve, never whoever disbursed or received it (409 `own_record`). `{ reason, rowVersion }` |
+| `GET /api/custody-funding/providers?search=` | custody View or Create. The caller's own custodies (with `available`) and the eligible providers (active Accountant, EngineerProject or Office custody held by an active user; `available` only with custody/finance See money). Decision S9 |
+| `POST /api/custody-funding` | custody View or Create; the destination must be the caller's own custody. `{ providerAccountId, destinationAccountId, amount, reason, projectId?, neededBy?, notes?, evidenceDocumentId?, evidenceReference?, idempotencyKey }`. 409 `funding_self`, `funding_account_ineligible` |
+| `GET /api/custody-funding?box=toMe\|mine\|all&status&page&pageSize` | custody View or Create (`all`: custody reviewers). Items plus the caller's summary (to decide, waiting, received, provided) |
+| `POST /api/custody-transfers/{id}/fund` | the provider only (holder of the source custody), never the requester. `{ on?, note?, rowVersion }`. Approves, disburses and receives in one transaction; strict balance check (409 `not_enough_custody`) |
+| `POST /api/custody-transfers/{id}/decline` | the provider only. `{ note, rowVersion }`. A funding request refuses approve/reject/disburse/receive with 409 `funding_decided_by_provider` |
 | `GET /api/payroll-batches`, `GET /{id}` | custody View + See money |
 | `POST /api/payroll-batches` | custody Approve. `{ kind, periodFrom, periodTo, salarySheetId?, holderUserId?, parentAccountId?, nameAr?, nameEn?, notes?, allocations: [{ projectId, amount }] }` |
 | `POST /api/payroll-batches/{id}/close` | custody Approve. `{ note?, rowVersion }` |

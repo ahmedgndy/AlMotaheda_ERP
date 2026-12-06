@@ -49,7 +49,8 @@ internal sealed record SubcontractView(
     int? SubmittedBy = null,
     DateTime? ReviewedAt = null,
     int? ReviewedBy = null,
-    string? ReviewNote = null)
+    string? ReviewNote = null,
+    decimal? PendingPayments = null)
 {
     public static SubcontractView From(
         ContractListRow row, ContractAccount account, bool seesMoney, IReadOnlyDictionary<int, ProjectItemRef>? itemNames = null)

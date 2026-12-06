@@ -47,7 +47,12 @@ internal sealed record CustodyAccountView(
 /// <summary>One movement of an account Finance ledgers, oldest first, with the running posted balance after it.</summary>
 internal sealed record CustodyMovementView(
     long Id, DateOnly EntryDate, string Kind, string Status, decimal Amount, decimal BalanceAfter, string SourceType, int SourceId,
-    int? TransferId, int? PaymentRequestId, long? ReversesMovementId, string? Reason, string? Reference, DateTime CreatedAt, PersonView? CreatedBy);
+    int? TransferId, int? PaymentRequestId, long? ReversesMovementId, string? Reason, string? Reference, DateTime CreatedAt, PersonView? CreatedBy,
+    FundingLink? Funding = null);
+
+/// <summary>On a statement line of a funding (S9): which way it went, the other person, and the transfer both statements share.</summary>
+/// <param name="Direction"><c>In</c> (تمويل وارد من) or <c>Out</c> (تمويل صادر إلى).</param>
+internal sealed record FundingLink(string Direction, PersonView? Counterparty, int CounterpartyAccountId, int TransferId, string TransferNumber, string Status);
 
 /// <summary>Who may see and do what on a custody account, and the views, shared by every custody slice.</summary>
 internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers ledgers, IUserDirectory users)
@@ -112,7 +117,26 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
         var movements = await ledgers.Movements(account.Id)
             .OrderBy(movement => movement.EntryDate).ThenBy(movement => movement.Id)
             .ToListAsync(cancellationToken);
-        var people = await users.FindAsync(movements.Select(movement => movement.CreatedBy).Distinct().ToList(), cancellationToken);
+        var transferIds = movements.Select(movement => movement.TransferId).OfType<int>().Distinct().ToList();
+        var fundings = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transferIds.Contains(transfer.Id) && transfer.IsFundingRequest)
+            .Select(transfer => new { transfer.Id, transfer.Number, transfer.Status, transfer.SourceAccountId, transfer.DestinationAccountId })
+            .ToDictionaryAsync(transfer => transfer.Id, cancellationToken);
+        var otherIds = fundings.Values.SelectMany(transfer => new[] { transfer.SourceAccountId, transfer.DestinationAccountId }).OfType<int>().Where(id => id != account.Id).Distinct().ToList();
+        var otherHolders = await db.CustodyAccounts.AsNoTracking().Where(other => otherIds.Contains(other.Id)).ToDictionaryAsync(other => other.Id, other => other.HolderUserId, cancellationToken);
+        var people = await users.FindAsync(movements.Select(movement => movement.CreatedBy).Concat(otherHolders.Values.OfType<int>()).Distinct().ToList(), cancellationToken);
+
+        FundingLink? FundingOf(CustodyMovement movement)
+        {
+            if (movement.TransferId is not { } transferId || !fundings.TryGetValue(transferId, out var transfer))
+            {
+                return null;
+            }
+
+            var incoming = transfer.DestinationAccountId == account.Id;
+            var otherId = (incoming ? transfer.SourceAccountId : transfer.DestinationAccountId)!.Value;
+            return new FundingLink(incoming ? "In" : "Out", Person(otherHolders.GetValueOrDefault(otherId), people), otherId, transfer.Id, transfer.Number, transfer.Status.ToString());
+        }
 
         decimal balance = 0;
         var lines = new List<CustodyMovementView>();
@@ -126,7 +150,7 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
             lines.Add(new CustodyMovementView(
                 movement.Id, movement.EntryDate, movement.Kind.ToString(), movement.Status.ToString(), movement.Amount, balance, movement.SourceType,
                 movement.SourceId, movement.TransferId, movement.PaymentRequestId, movement.ReversesMovementId, movement.Reason, movement.Reference,
-                movement.CreatedAt, Person(movement.CreatedBy, people)));
+                movement.CreatedAt, Person(movement.CreatedBy, people), FundingOf(movement)));
         }
 
         return lines;

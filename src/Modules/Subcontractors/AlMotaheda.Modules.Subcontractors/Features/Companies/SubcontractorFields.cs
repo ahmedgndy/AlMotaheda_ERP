@@ -133,7 +133,7 @@ internal sealed record SubcontractorView(
 /// <summary>The company list query, as <see cref="IQueryable{T}"/> so a test can prove it translates.</summary>
 internal static class SubcontractorQueries
 {
-    /// <summary>Search in the names, the contact and the phone; filter by specialty and status; order by English name.</summary>
+    /// <summary>Search in the names, the contact, the phone, the email and the company number; filter by specialty and status; order by English name.</summary>
     public static IQueryable<Subcontractor> Search(
         SubcontractorsDbContext db, string? search, SubcontractorSpecialty? specialty, SubcontractorStatus? status)
     {
@@ -141,11 +141,14 @@ internal static class SubcontractorQueries
 
         if (search is { } text)
         {
+            var number = int.TryParse(text.TrimStart('#'), out var id) ? id : 0;
             query = query.Where(company =>
                 company.NameEn.Contains(text)
                 || company.NameAr.Contains(text)
                 || (company.ContactName != null && company.ContactName.Contains(text))
-                || (company.Phone != null && company.Phone.Contains(text)));
+                || (company.Phone != null && company.Phone.Contains(text))
+                || (company.Email != null && company.Email.Contains(text))
+                || company.Id == number);
         }
 
         if (specialty is { } wantedSpecialty)

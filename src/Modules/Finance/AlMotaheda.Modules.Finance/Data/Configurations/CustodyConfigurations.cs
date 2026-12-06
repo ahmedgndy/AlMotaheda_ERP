@@ -140,6 +140,7 @@ internal sealed class CustodyTransferConfiguration : IEntityTypeConfiguration<Cu
     public const int NotesMaxLength = 1000;
     public const int NoteMaxLength = 1000;
     public const int EvidenceMaxLength = 200;
+    public const int ReasonMaxLength = 500;
 
     public void Configure(EntityTypeBuilder<CustodyTransfer> builder)
     {
@@ -164,6 +165,10 @@ internal sealed class CustodyTransferConfiguration : IEntityTypeConfiguration<Cu
             table.HasCheckConstraint(
                 "CK_CustodyTransfer_Disbursed",
                 "[Status] NOT IN ('Disbursed', 'Received', 'Reversed') OR ([DisbursedAt] IS NOT NULL AND [DisbursedBy] IS NOT NULL AND [DisbursedOn] IS NOT NULL)");
+            // A funding request moves cash between two custodies and always says why.
+            table.HasCheckConstraint(
+                "CK_CustodyTransfer_Funding",
+                "[IsFundingRequest] = 0 OR ([SourceKind] = 'Custody' AND [DestinationKind] = 'Custody' AND [Reason] IS NOT NULL)");
             table.HasCheckConstraint(
                 "CK_CustodyTransfer_Received",
                 "[Status] <> 'Received' OR ([ReceivedAt] IS NOT NULL AND [ReceivedBy] IS NOT NULL AND [ReceivedOn] IS NOT NULL)");
@@ -186,6 +191,8 @@ internal sealed class CustodyTransferConfiguration : IEntityTypeConfiguration<Cu
         builder.Property(transfer => transfer.DecisionNote).HasMaxLength(NoteMaxLength).IsUnicode();
         builder.Property(transfer => transfer.DisbursementReference).HasMaxLength(ReferenceMaxLength).IsUnicode();
         builder.Property(transfer => transfer.CloseReason).HasMaxLength(NoteMaxLength).IsUnicode();
+        builder.Property(transfer => transfer.IsFundingRequest).HasDefaultValue(false);
+        builder.Property(transfer => transfer.Reason).HasMaxLength(ReasonMaxLength).IsUnicode();
         builder.Property(transfer => transfer.RowVersion).IsRowVersion();
 
         builder.HasIndex(transfer => transfer.IdempotencyKey).IsUnique().HasDatabaseName(IdempotencyKeyIndex);

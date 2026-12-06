@@ -243,6 +243,19 @@ internal sealed class CustodyTransfer
     /// <summary>Made by the client for each form. The same key twice returns the same transfer.</summary>
     public Guid IdempotencyKey { get; set; }
 
+    /// <summary>
+    /// A funding request (S9): asked for by the destination's holder from a named provider, the holder of the source.
+    /// Only the provider decides it, and approving it pays it in one step: the source debit and the destination credit
+    /// are posted together. It reserves nothing on the source while it waits, so asking can't freeze someone's cash.
+    /// </summary>
+    public bool IsFundingRequest { get; set; }
+
+    /// <summary>Why the funding is needed (required on a funding request).</summary>
+    public string? Reason { get; set; }
+
+    /// <summary>When the requester needs the cash, if they said.</summary>
+    public DateOnly? NeededBy { get; set; }
+
     public byte[] RowVersion { get; set; } = [];
 
     public List<CustodyTransferEvent> Events { get; } = [];
@@ -259,8 +272,11 @@ internal sealed class CustodyTransfer
 
     public bool CanMoveTo(CustodyTransferStatus target) => Flow.Allows(_status, target);
 
-    /// <summary>Open: the amount is reserved on the source until it is disbursed, rejected or cancelled.</summary>
-    public bool ReservesSource => _status is CustodyTransferStatus.Requested or CustodyTransferStatus.Approved;
+    /// <summary>
+    /// Open: the amount is reserved on the source until it is disbursed, rejected or cancelled. A funding request
+    /// reserves nothing: it is paid at once when its provider approves it, or not at all.
+    /// </summary>
+    public bool ReservesSource => !IsFundingRequest && _status is CustodyTransferStatus.Requested or CustodyTransferStatus.Approved;
 
     /// <summary>Disbursed but not received: the cash is on its way to the destination.</summary>
     public bool InTransit => _status == CustodyTransferStatus.Disbursed;

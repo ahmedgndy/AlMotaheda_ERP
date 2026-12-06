@@ -512,6 +512,14 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
                     b.Property<Guid>("IdempotencyKey")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("IsFundingRequest")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bit")
+                        .HasDefaultValue(false);
+
+                    b.Property<DateOnly?>("NeededBy")
+                        .HasColumnType("date");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .IsUnicode(true)
@@ -536,6 +544,11 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
                         .HasMaxLength(30)
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
+
+                    b.Property<string>("Reason")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<DateTime?>("ReceivedAt")
                         .HasColumnType("datetime2(3)");
@@ -609,6 +622,8 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
                             t.HasCheckConstraint("CK_CustodyTransfer_Disbursed", "[Status] NOT IN ('Disbursed', 'Received', 'Reversed') OR ([DisbursedAt] IS NOT NULL AND [DisbursedBy] IS NOT NULL AND [DisbursedOn] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_CustodyTransfer_Ends", "[SourceKind] = 'Treasury' OR [DestinationKind] = 'Treasury' OR [SourceAccountId] <> [DestinationAccountId]");
+
+                            t.HasCheckConstraint("CK_CustodyTransfer_Funding", "[IsFundingRequest] = 0 OR ([SourceKind] = 'Custody' AND [DestinationKind] = 'Custody' AND [Reason] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_CustodyTransfer_Purpose", "[Purpose] IN ('CustodyAdvance', 'CustodyReturn')");
 

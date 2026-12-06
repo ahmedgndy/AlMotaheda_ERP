@@ -117,6 +117,26 @@ internal static class FinanceProblems
     public static ProblemHttpResult OnlyTheHolder(string what) =>
         ApiProblem.ForbiddenResult($"Only the holder of this custody account, or a custody reviewer, can {what}.");
 
+    public const string FundingDecidedByProvider = "funding_decided_by_provider";
+    public const string FundingNotARequest = "not_a_funding_request";
+    public const string FundingSelf = "funding_self";
+    public const string FundingIneligible = "funding_account_ineligible";
+
+    public static ProblemHttpResult DecidedByProvider() =>
+        Conflict(FundingDecidedByProvider, "This is a funding request: only its provider approves (and pays) or declines it.");
+
+    public static ProblemHttpResult NotAFundingRequest() =>
+        Conflict(FundingNotARequest, "This transfer is not a funding request.");
+
+    public static ProblemHttpResult OnlyTheProvider() =>
+        ApiProblem.ForbiddenResult("Only the person asked for the funding (the holder of the source custody) can decide it.");
+
+    public static ProblemHttpResult SelfFunding() =>
+        Conflict(FundingSelf, "You can't ask yourself for funding: move cash between your own custodies with a transfer.");
+
+    public static ProblemHttpResult FundingAccountIneligible(string title) =>
+        Conflict(FundingIneligible, title);
+
     public static ProblemHttpResult NotYourCustody() =>
         ApiProblem.ForbiddenResult("A transfer is asked for out of a custody you answer for; only an Executive draws on someone else's.");
 

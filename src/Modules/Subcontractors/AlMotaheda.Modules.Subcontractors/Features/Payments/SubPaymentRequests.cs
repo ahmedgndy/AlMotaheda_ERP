@@ -64,7 +64,24 @@ internal sealed record CashPaymentView(
 }
 
 /// <summary>The answer of a payment request: the Finance request (Company) or the cash payment waiting for review (Custody).</summary>
-internal sealed record PaymentRequestResult(string Funding, PaymentRequestRef? FinanceRequest, CashPaymentView? CashPayment);
+/// <param name="Figures">The account after this request: paid (only money that left), pending (this request until it is
+/// paid) and what may still be paid. <c>null</c> on a repeat.</param>
+internal sealed record PaymentRequestResult(string Funding, PaymentRequestRef? FinanceRequest, CashPaymentView? CashPayment, PayableFigures? Figures = null);
+
+/// <summary>
+/// What an account owes and may be paid now (<see cref="ContractAccount"/> plus what is on its way).
+/// </summary>
+/// <param name="PaidTotal">Payments not voided: money that has left. A request not paid yet is never in it.</param>
+/// <param name="OutstandingWork">Approved work not settled by a payment: executed − applied.</param>
+/// <param name="PendingPayments">Held by payment requests not paid yet and custody cash waiting for review.</param>
+/// <param name="PayableNow">What a new payment may be: dueNow − pending, never below zero.</param>
+internal sealed record PayableFigures(
+    decimal Executed, decimal PaidTotal, decimal OutstandingWork, decimal RetentionHeld, decimal DueNow, decimal PendingPayments, decimal PayableNow)
+{
+    public static PayableFigures Of(ContractAccount account, decimal pending) => new(
+        account.Executed, account.PaidTotal, account.OutstandingWork, account.RetentionHeld, account.DueNow, pending,
+        SubPaymentRequestRules.Requestable(account.DueNow, pending, 0));
+}
 
 /// <summary>
 /// <c>POST /api/projects/{pid}/subcontracts/{cid}/payment-requests</c>: the site engineer asks to pay a subcontractor
@@ -216,10 +233,10 @@ internal static class SubPaymentRequests
         }
 
         var shared = SharedTransaction.Of(db);
-        var requestable = await RequestableAsync(db, requests, projectId, contractId, null, shared, cancellationToken);
-        if (!SubPaymentRequestRules.Fits(requestable, amount.Value))
+        var figures = await FiguresAsync(db, requests, projectId, contractId, null, shared, cancellationToken);
+        if (!SubPaymentRequestRules.Fits(figures.PayableNow, amount.Value))
         {
-            return SubcontractorsProblems.OverOutstanding(requestable);
+            return SubcontractorsProblems.OverOutstanding(figures.PayableNow, figures.PendingPayments);
         }
 
         if (picks is not null && await WorkAllocations.CheckAsync(db, contractId, picks, cancellationToken) is { } notPayable)
@@ -251,7 +268,8 @@ internal static class SubPaymentRequests
 
             await transaction.CommitAsync(cancellationToken);
             log.PaymentRequested(caller.UserId, projectId, contractId, created.Id);
-            return TypedResults.Created($"/api/payment-requests/{created.Id}", new PaymentRequestResult(nameof(PaymentFunding.Company), created, null));
+            var after = await ReadFiguresAsync(db, requests, projectId, contractId, cancellationToken);
+            return TypedResults.Created($"/api/payment-requests/{created.Id}", new PaymentRequestResult(nameof(PaymentFunding.Company), created, null, after));
         }
 
         var now = clock.UtcNow;
@@ -304,9 +322,10 @@ internal static class SubPaymentRequests
         log.CashPaymentRecorded(caller.UserId, projectId, contractId, cash.Id, caller.UserId);
 
         var people = await users.FindAsync([caller.UserId], cancellationToken);
+        var afterCash = await ReadFiguresAsync(db, requests, projectId, contractId, cancellationToken);
         return TypedResults.Created(
             $"/api/projects/{projectId}/subcontract-cash-payments",
-            new PaymentRequestResult(nameof(PaymentFunding.Custody), null, CashPaymentView.From(cash, people, seesAmount: true)));
+            new PaymentRequestResult(nameof(PaymentFunding.Custody), null, CashPaymentView.From(cash, people, seesAmount: true), afterCash));
     }
 
     internal static async Task<Results<Ok<ListResponse>, ProblemHttpResult>> ListAsync(
@@ -497,6 +516,16 @@ internal static class SubPaymentRequests
     /// </summary>
     internal static async Task<decimal> RequestableAsync(
         SubcontractorsDbContext db, IPaymentRequests requests, int projectId, int contractId, int? exceptCashPaymentId, SharedTransaction shared,
+        CancellationToken cancellationToken) =>
+        (await FiguresAsync(db, requests, projectId, contractId, exceptCashPaymentId, shared, cancellationToken)).PayableNow;
+
+    /// <summary>
+    /// The one calculation of what an account owes and may be paid now: the payment checks, the payment form (open
+    /// work), the allocation preview and the answer of a payment all read it, so they can't disagree. In the caller's
+    /// transaction (Finance's reservations need it; a read takes no lock).
+    /// </summary>
+    internal static async Task<PayableFigures> FiguresAsync(
+        SubcontractorsDbContext db, IPaymentRequests requests, int projectId, int contractId, int? exceptCashPaymentId, SharedTransaction shared,
         CancellationToken cancellationToken)
     {
         // The project's contract terms are a handful of rows (decision G5); the one asked for is picked in memory.
@@ -510,7 +539,15 @@ internal static class SubPaymentRequests
             .Where(payment => payment.ContractId == contractId && payment.Status == CashPaymentStatus.Pending && payment.Id != exceptCashPaymentId)
             .SumAsync(payment => (decimal?)payment.Amount, cancellationToken) ?? 0;
 
-        return SubPaymentRequestRules.Requestable(account.DueNow, reserved, pendingCash);
+        return PayableFigures.Of(account, reserved + pendingCash);
+    }
+
+    /// <summary><see cref="FiguresAsync"/> for a read: Finance's reservations are read in a transaction shared with this module.</summary>
+    internal static async Task<PayableFigures> ReadFiguresAsync(
+        SubcontractorsDbContext db, IPaymentRequests requests, int projectId, int contractId, CancellationToken cancellationToken)
+    {
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        return await FiguresAsync(db, requests, projectId, contractId, null, SharedTransaction.Of(db), cancellationToken);
     }
 
     private static async Task<Results<Created<PaymentRequestResult>, Ok<PaymentRequestResult>, ValidationProblem, ProblemHttpResult>?> RepeatAsync(

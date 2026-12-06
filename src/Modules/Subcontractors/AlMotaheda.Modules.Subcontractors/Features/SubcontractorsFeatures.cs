@@ -27,6 +27,7 @@ internal static class SubcontractorsFeatures
     public static void Map(IEndpointRouteBuilder api)
     {
         ListSubcontractors.Map(api);
+        SubcontractorDirectory.Map(api);
         GetSubcontractor.Map(api);
         CreateSubcontractor.Map(api);
         UpdateSubcontractor.Map(api);
@@ -55,6 +56,7 @@ internal static class SubcontractorsFeatures
         RecordSubPayment.Map(api);
         VoidSubPayment.Map(api);
         SubPaymentRequests.Map(api);
+        PaymentPreview.Map(api);
 
         Review.ContractReviewEndpoints.Map(api);
         Review.ContractAmendments.Map(api);

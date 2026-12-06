@@ -131,10 +131,10 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
     public IQueryable<CustodyMovement> Movements(int accountId) =>
         db.CustodyMovements.AsNoTracking().Where(movement => movement.AccountId == accountId);
 
-    /// <summary>Open transfers out of the account: reserved until disbursed.</summary>
+    /// <summary>Open transfers out of the account: reserved until disbursed. A funding request waiting for its provider reserves nothing.</summary>
     public IQueryable<CustodyTransfer> OpenTransfersOut(int accountId) =>
         db.CustodyTransfers.AsNoTracking()
-            .Where(transfer => transfer.SourceAccountId == accountId
+            .Where(transfer => transfer.SourceAccountId == accountId && !transfer.IsFundingRequest
                                && (transfer.Status == CustodyTransferStatus.Requested || transfer.Status == CustodyTransferStatus.Approved));
 
     /// <summary>Transfers disbursed to the account and not received yet.</summary>

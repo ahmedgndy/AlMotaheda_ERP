@@ -165,7 +165,8 @@ internal static class GetSubcontractorAccount
         IReadOnlyList<SubLedgerEntry> Ledger,
         int Page,
         int PageSize,
-        int TotalCount);
+        int TotalCount,
+        decimal PendingPayments = 0);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/subcontractors/{subcontractorId:int}/account", HandleAsync)
@@ -374,7 +375,8 @@ internal static class GetSubcontractorAccount
             newestFirst.Skip((page - 1) * pageSize).Take(pageSize).ToList(),
             page,
             pageSize,
-            newestFirst.Count));
+            newestFirst.Count,
+            engagements.Sum(engagement => engagement.PendingPayments)));
     }
 }
 

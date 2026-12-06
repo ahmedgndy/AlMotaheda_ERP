@@ -1,5 +1,6 @@
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Subcontractors.Common;
 using AlMotaheda.Modules.Subcontractors.Data;
@@ -23,7 +24,9 @@ namespace AlMotaheda.Modules.Subcontractors.Features.Contracts;
 internal static class ListSubcontracts
 {
     /// <param name="Totals">The sums over every contract of the project, whatever the filter. <c>null</c> without See money.</param>
-    internal sealed record Response(IReadOnlyList<SubcontractView> Items, ContractTotals? Totals);
+    /// <param name="PendingPayments">Over every contract: payments asked for and not paid yet (approval, receipt, bank) and
+    /// custody cash waiting for review. Never part of <c>paidTotal</c>. <c>null</c> without See money.</param>
+    internal sealed record Response(IReadOnlyList<SubcontractView> Items, ContractTotals? Totals, decimal? PendingPayments = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/projects/{projectId:int}/subcontracts", HandleAsync)
@@ -37,6 +40,7 @@ internal static class ListSubcontracts
         SubcontractorsDbContext db,
         IProjectAccess access,
         IProjectItems projectItems,
+        IPaymentRequests requests,
         CancellationToken cancellationToken,
         string? status = null)
     {
@@ -80,14 +84,52 @@ internal static class ListSubcontracts
             contract => ContractAccount.Compute(contract.Terms, workByContract[contract.Id], paymentsByContract[contract.Id]));
 
         var seesMoney = caller.SeesMoney;
+        var pending = seesMoney ? await PendingAsync(db, requests, contracts.Select(contract => contract.Id).ToArray(), cancellationToken) : new Dictionary<int, decimal>();
         var itemNames = await projectItems.FindAsync(
             projectId, contracts.Select(contract => contract.ProjectItemId).OfType<int>().Distinct().ToList(), cancellationToken);
         var items = contracts
             .Where(contract => statusFilter is null || contract.Status == statusFilter)
-            .Select(contract => SubcontractView.From(contract, accounts[contract.Id], seesMoney, itemNames))
+            .Select(contract => SubcontractView.From(contract, accounts[contract.Id], seesMoney, itemNames) with
+            {
+                PendingPayments = seesMoney ? pending.GetValueOrDefault(contract.Id) : null,
+            })
             .ToList();
 
-        return TypedResults.Ok(new Response(items, seesMoney ? ContractTotals.Sum(accounts.Values) : null));
+        return TypedResults.Ok(new Response(items, seesMoney ? ContractTotals.Sum(accounts.Values) : null, seesMoney ? pending.Values.Sum() : null));
+    }
+
+    /// <summary>
+    /// Per contract: open payment requests (Finance reads them in a transaction shared with this module; a read only) and
+    /// custody cash waiting for review.
+    /// </summary>
+    internal static async Task<Dictionary<int, decimal>> PendingAsync(
+        SubcontractorsDbContext db, IPaymentRequests requests, int[] contractIds, CancellationToken cancellationToken)
+    {
+        var result = new Dictionary<int, decimal>();
+        if (contractIds.Length == 0)
+        {
+            return result;
+        }
+
+        await using (await db.Database.BeginTransactionAsync(cancellationToken))
+        {
+            foreach (var (contractId, amount) in await requests.ReservedAsync(PaidRecordTypes.SubContract, contractIds, SharedTransaction.Of(db), cancellationToken))
+            {
+                result[contractId] = amount;
+            }
+        }
+
+        var cash = await db.SubCashPayments.AsNoTracking()
+            .Where(payment => contractIds.Contains(payment.ContractId) && payment.Status == CashPaymentStatus.Pending)
+            .GroupBy(payment => payment.ContractId)
+            .Select(group => new { ContractId = group.Key, Amount = group.Sum(payment => payment.Amount) })
+            .ToListAsync(cancellationToken);
+        foreach (var row in cash)
+        {
+            result[row.ContractId] = result.GetValueOrDefault(row.ContractId) + row.Amount;
+        }
+
+        return result;
     }
 }
 

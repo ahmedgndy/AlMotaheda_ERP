@@ -18,7 +18,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody", "CustodyFundingRequests"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -26,6 +26,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_PaymentRequest_Amount] CHECK ([Amount] > 0)")]
     [InlineData("CONSTRAINT [CK_PaymentRequest_Paid] CHECK ([Status] NOT IN ('Paid', 'Reversed') OR ([PaidOn] IS NOT NULL AND [SourcePaymentId] IS NOT NULL))")]
     [InlineData("CONSTRAINT [CK_LedgerEntry_Amount] CHECK ([Amount] <> 0)")]
+    [InlineData("CONSTRAINT [CK_CustodyTransfer_Funding] CHECK ([IsFundingRequest] = 0 OR ([SourceKind] = 'Custody' AND [DestinationKind] = 'Custody' AND [Reason] IS NOT NULL))")]
     [InlineData("CREATE UNIQUE INDEX [UX_PaymentRequest_IdempotencyKey] ON [finance].[PaymentRequest] ([IdempotencyKey])")]
     [InlineData("CREATE UNIQUE INDEX [UX_PaymentRequest_SourcePayment] ON [finance].[PaymentRequest] ([SourceType], [SourcePaymentId]) WHERE [SourcePaymentId] IS NOT NULL AND [Status] = 'Paid'")]
     [InlineData("CREATE UNIQUE INDEX [UX_LedgerEntry_Reverses] ON [finance].[LedgerEntry] ([ReversesEntryId]) WHERE [ReversesEntryId] IS NOT NULL")]

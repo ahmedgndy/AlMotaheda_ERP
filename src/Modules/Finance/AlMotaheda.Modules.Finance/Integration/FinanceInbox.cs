@@ -23,7 +23,7 @@ internal sealed class FinanceInboxSource(FinanceDbContext db) : IWorkInboxSource
         if (query.Caller.HasPermission(FinancePermissions.Payments, PermissionAction.Approve))
         {
             var transfers = await db.CustodyTransfers.AsNoTracking()
-                .Where(transfer => transfer.Status == CustodyTransferStatus.Requested && transfer.RequestedBy != me)
+                .Where(transfer => transfer.Status == CustodyTransferStatus.Requested && transfer.RequestedBy != me && !transfer.IsFundingRequest)
                 .OrderBy(transfer => transfer.RequestedAt)
                 .Take(query.Limit)
                 .Select(transfer => new { transfer.Id, transfer.Number, transfer.ProjectId, transfer.Amount, transfer.Purpose, transfer.RequestedAt, transfer.RequestedBy, transfer.Notes })
@@ -45,6 +45,18 @@ internal sealed class FinanceInboxSource(FinanceDbContext db) : IWorkInboxSource
                     row.Request.Events.OrderBy(step => step.Id).FirstOrDefault()?.At ?? row.Request.RequestedDate.ToDateTime(TimeOnly.MinValue),
                     $"{row.Request.Number} · {row.Request.Purpose} · {row.Request.PayeeType}", seesMoney ? row.Request.Amount : null, row.SubmittedBy, row.Request.Notes)));
         }
+
+        // Funding requests sent to the caller as provider (S9): they approve and pay, or decline. Their own amount: they hold the source.
+        var fundings = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transfer.IsFundingRequest && transfer.Status == CustodyTransferStatus.Requested && transfer.RequestedBy != me
+                               && db.CustodyAccounts.Any(account => account.Id == transfer.SourceAccountId && account.HolderUserId == me))
+            .OrderBy(transfer => transfer.RequestedAt)
+            .Take(query.Limit)
+            .Select(transfer => new { transfer.Id, transfer.Number, transfer.ProjectId, transfer.Amount, transfer.RequestedAt, transfer.RequestedBy, transfer.Reason })
+            .ToListAsync(cancellationToken);
+        items.AddRange(fundings.Select(transfer => new WorkInboxItem(
+            WorkInboxReasons.Review, WorkInboxRecordTypes.CustodyTransfer, transfer.ProjectId, transfer.Id, null, DateOnly.FromDateTime(transfer.RequestedAt),
+            transfer.RequestedAt, $"{transfer.Number} · funding request", transfer.Amount, transfer.RequestedBy, transfer.Reason)));
 
         // Cash handed out to a custody the caller holds: they confirm receiving it.
         var receivable = await db.CustodyTransfers.AsNoTracking()

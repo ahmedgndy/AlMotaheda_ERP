@@ -51,7 +51,12 @@ internal sealed record CustodyTransferView(
     string? CloseReason,
     bool Overdrawn,
     IReadOnlyList<PaymentEventView> Events,
-    string RowVersion);
+    string RowVersion,
+    bool IsFundingRequest = false,
+    string? Reason = null,
+    DateOnly? NeededBy = null,
+    PersonView? Provider = null,
+    PersonView? Recipient = null);
 
 /// <summary>The result of one step: nothing to report, or the problem to answer with (nothing is saved).</summary>
 internal sealed record TransferOutcome(ProblemHttpResult? Problem)
@@ -191,6 +196,11 @@ internal sealed class CustodyTransferWorkflow(
     /// </summary>
     public async Task<TransferOutcome> ApproveAsync(CustodyTransfer transfer, CustodyAccount? source, FinanceCaller caller, string? note, CancellationToken cancellationToken)
     {
+        if (transfer.IsFundingRequest)
+        {
+            return new TransferOutcome(FinanceProblems.DecidedByProvider());
+        }
+
         if (transfer.RequestedBy == caller.UserId && !caller.IsExecutive)
         {
             return new TransferOutcome(FinanceProblems.OwnRequest());
@@ -212,6 +222,11 @@ internal sealed class CustodyTransferWorkflow(
 
     public TransferOutcome Reject(CustodyTransfer transfer, FinanceCaller caller, string note)
     {
+        if (transfer.IsFundingRequest)
+        {
+            return new TransferOutcome(FinanceProblems.DecidedByProvider());
+        }
+
         if (transfer.RequestedBy == caller.UserId && !caller.IsExecutive)
         {
             return new TransferOutcome(FinanceProblems.OwnRequest());
@@ -233,6 +248,11 @@ internal sealed class CustodyTransferWorkflow(
     public async Task<TransferOutcome> DisburseAsync(
         CustodyTransfer transfer, CustodyAccount? source, CustodyAccount? destination, FinanceCaller caller, DateOnly on, string? reference, CancellationToken cancellationToken)
     {
+        if (transfer.IsFundingRequest)
+        {
+            return new TransferOutcome(FinanceProblems.DecidedByProvider());
+        }
+
         if (!transfer.CanMoveTo(CustodyTransferStatus.Disbursed))
         {
             return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
@@ -297,6 +317,11 @@ internal sealed class CustodyTransferWorkflow(
     public async Task<TransferOutcome> ReceiveAsync(
         CustodyTransfer transfer, CustodyAccount? destination, FinanceCaller caller, DateOnly on, string? note, CancellationToken cancellationToken)
     {
+        if (transfer.IsFundingRequest)
+        {
+            return new TransferOutcome(FinanceProblems.DecidedByProvider());
+        }
+
         if (!transfer.CanMoveTo(CustodyTransferStatus.Received))
         {
             return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
@@ -335,6 +360,97 @@ internal sealed class CustodyTransferWorkflow(
             destination, CustodyMovementKind.TransferIn,
             new CustodyLedgerWrite(destination.ReferenceId ?? 0, destination.HolderUserId, transfer.Amount, on, CustodyLedgerSources.Transfer, transfer.Id, transfer.DisbursementReference ?? transfer.Number, transfer.Notes, caller.UserId),
             transfer.Id, SharedTransaction.Of(db), cancellationToken);
+        return TransferOutcome.Done;
+    }
+
+    /// <summary>
+    /// Approve and pay a funding request (S9): only its provider, who answers for the source, never the requester. The
+    /// provider's available cash must cover it whatever the balance policy, and both accounts must be active with an
+    /// active holder. Approve, pay-out and receipt are recorded together and the two movements (the source debit, the
+    /// destination credit, equal amounts) are posted in the caller's transaction: both or neither.
+    /// </summary>
+    public async Task<TransferOutcome> FundAsync(
+        CustodyTransfer transfer, CustodyAccount? source, CustodyAccount? destination, FinanceCaller caller, DateOnly on, string? note, CancellationToken cancellationToken)
+    {
+        if (!transfer.IsFundingRequest || source is null || destination is null)
+        {
+            return new TransferOutcome(FinanceProblems.NotAFundingRequest());
+        }
+
+        if (transfer.RequestedBy == caller.UserId || !await ledgers.IsAccountableAsync(source, caller.UserId, cancellationToken))
+        {
+            return new TransferOutcome(FinanceProblems.OnlyTheProvider());
+        }
+
+        if (!transfer.CanMoveTo(CustodyTransferStatus.Approved))
+        {
+            return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
+        }
+
+        if (source.Status == CustodyAccountStatus.Closed || destination.Status == CustodyAccountStatus.Closed)
+        {
+            return new TransferOutcome(FinanceProblems.AccountClosed());
+        }
+
+        var holders = await users.FindAsync(new[] { source.HolderUserId, destination.HolderUserId }.OfType<int>().Distinct().ToList(), cancellationToken);
+        if (destination.HolderUserId is not { } recipientId || !holders.TryGetValue(recipientId, out var recipient) || !recipient.IsActive)
+        {
+            return new TransferOutcome(FinanceProblems.FundingAccountIneligible("The requester's account can't receive funding: its holder is disabled."));
+        }
+
+        foreach (var account in new[] { source, destination })
+        {
+            if (await ledgers.ClosedPeriodOfAsync(account.Id, on, cancellationToken) is { } closed)
+            {
+                return new TransferOutcome(FinanceProblems.ClosedPeriod(closed));
+            }
+        }
+
+        // Never more than the provider has available now, whatever the balance policy: a funding is not an overdraft.
+        var available = (await ledgers.FiguresAsync(source, cancellationToken)).Available;
+        if (transfer.Amount > available)
+        {
+            return new TransferOutcome(FinanceProblems.NotEnoughCustody(available, transfer.Amount));
+        }
+
+        var now = clock.UtcNow;
+        transfer.Approve(caller.UserId, now, note);
+        transfer.Disburse(caller.UserId, now, on, transfer.Number);
+        transfer.Receive(caller.UserId, now, on, note);
+        await db.SaveChangesAsync(cancellationToken);
+
+        var providerName = source.HolderUserId is { } providerId && holders.TryGetValue(providerId, out var provider) ? provider.NameAr : source.NameAr;
+        var shared = SharedTransaction.Of(db);
+        await ledgers.WithdrawAsync(
+            source, CustodyMovementKind.TransferOut,
+            new CustodyLedgerWrite(source.ReferenceId ?? 0, source.HolderUserId, transfer.Amount, on, CustodyLedgerSources.Transfer, transfer.Id, transfer.Number, FundingNotes.Out(recipient.NameAr), caller.UserId),
+            transfer.Id, null, shared, cancellationToken);
+        await ledgers.ReceiveAsync(
+            destination, CustodyMovementKind.TransferIn,
+            new CustodyLedgerWrite(destination.ReferenceId ?? 0, destination.HolderUserId, transfer.Amount, on, CustodyLedgerSources.Transfer, transfer.Id, transfer.Number, FundingNotes.In(providerName), caller.UserId),
+            transfer.Id, shared, cancellationToken);
+        return TransferOutcome.Done;
+    }
+
+    /// <summary>Decline a funding request with a reason: only its provider. Nothing moves.</summary>
+    public async Task<TransferOutcome> DeclineAsync(CustodyTransfer transfer, CustodyAccount? source, FinanceCaller caller, string note, CancellationToken cancellationToken)
+    {
+        if (!transfer.IsFundingRequest || source is null)
+        {
+            return new TransferOutcome(FinanceProblems.NotAFundingRequest());
+        }
+
+        if (transfer.RequestedBy == caller.UserId || !await ledgers.IsAccountableAsync(source, caller.UserId, cancellationToken))
+        {
+            return new TransferOutcome(FinanceProblems.OnlyTheProvider());
+        }
+
+        if (!transfer.CanMoveTo(CustodyTransferStatus.Rejected))
+        {
+            return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
+        }
+
+        transfer.Reject(caller.UserId, clock.UtcNow, note);
         return TransferOutcome.Done;
     }
 
@@ -478,8 +594,10 @@ internal sealed class CustodyTransferWorkflow(
     {
         var accountIds = new[] { transfer.SourceAccountId, transfer.DestinationAccountId }.OfType<int>().Distinct().ToList();
         var accounts = await db.CustodyAccounts.AsNoTracking().Where(account => accountIds.Contains(account.Id)).ToDictionaryAsync(account => account.Id, cancellationToken);
+        var providerId = transfer.SourceAccountId is { } sourceAccountId && accounts.TryGetValue(sourceAccountId, out var sourceAccount) ? sourceAccount.HolderUserId : null;
+        var recipientId = transfer.DestinationAccountId is { } destinationAccountId && accounts.TryGetValue(destinationAccountId, out var destinationAccount) ? destinationAccount.HolderUserId : null;
         var people = await users.FindAsync(
-            new[] { transfer.RequestedBy, transfer.DecidedBy, transfer.DisbursedBy, transfer.ReceivedBy, transfer.ClosedBy }.OfType<int>()
+            new[] { transfer.RequestedBy, transfer.DecidedBy, transfer.DisbursedBy, transfer.ReceivedBy, transfer.ClosedBy, providerId, recipientId }.OfType<int>()
                 .Concat(transfer.Events.Select(entry => entry.ActorUserId)).Distinct().ToList(), cancellationToken);
         var seesMoney = caller.SeesAllCustody || caller.SeesAmounts
                         || accounts.Values.Any(account => account.HolderUserId == caller.UserId)
@@ -507,11 +625,21 @@ internal sealed class CustodyTransferWorkflow(
             transfer.Events.OrderBy(entry => entry.Id)
                 .Select(entry => new PaymentEventView(entry.Action, entry.FromStatus?.ToString(), entry.ToStatus.ToString(), CustodyAccountViews.Person(entry.ActorUserId, people)!, entry.At, entry.Note))
                 .ToList(),
-            RowVersions.Format(transfer.RowVersion));
+            RowVersions.Format(transfer.RowVersion),
+            transfer.IsFundingRequest, transfer.Reason, transfer.NeededBy,
+            CustodyAccountViews.Person(providerId, people), CustodyAccountViews.Person(recipientId, people));
     }
 
     private static string? NameOf(TransferEndpointKind kind, LedgerAccount? treasury, int? accountId, IReadOnlyDictionary<int, CustodyAccount> accounts) =>
         kind == TransferEndpointKind.Treasury
             ? treasury?.ToString()
             : accountId is { } id && accounts.TryGetValue(id, out var account) ? $"{account.Number} {account.NameEn}" : null;
+}
+
+/// <summary>The words a funding leaves on both statements (the owner's wording, S9), with the transfer number as the reference.</summary>
+internal static class FundingNotes
+{
+    public static string In(string providerName) => $"تمويل وارد من {providerName}";
+
+    public static string Out(string recipientName) => $"تمويل صادر إلى {recipientName}";
 }

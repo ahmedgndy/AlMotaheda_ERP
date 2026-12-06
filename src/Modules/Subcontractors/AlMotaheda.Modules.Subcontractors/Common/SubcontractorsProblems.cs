@@ -163,8 +163,10 @@ internal static class SubcontractorsProblems
     public static ProblemHttpResult CashPaymentNotFound() => NotFound("cash payment");
 
     /// <summary>A payment request is never more than what is owed on approved work now.</summary>
-    public static ProblemHttpResult OverOutstanding(decimal outstanding) =>
-        Conflict(ExceedsOutstanding, $"This is more than what is owed on approved work now ({outstanding:0.00}).");
+    public static ProblemHttpResult OverOutstanding(decimal outstanding, decimal pending = 0) =>
+        Conflict(ExceedsOutstanding, pending > 0
+            ? $"This is more than what may be paid now ({outstanding:0.00}): {pending:0.00} is already in payments waiting to be paid (approval, receipt or bank)."
+            : $"This is more than what is owed on approved work now ({outstanding:0.00}).");
 
     /// <summary>Only an active Executive (checked in the database) decides this.</summary>
     public static ProblemHttpResult ExecutiveOnly() =>

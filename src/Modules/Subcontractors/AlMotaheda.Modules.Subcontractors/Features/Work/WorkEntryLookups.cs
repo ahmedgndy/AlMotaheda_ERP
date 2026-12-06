@@ -3,7 +3,9 @@ using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Subcontractors.Common;
 using AlMotaheda.Modules.Subcontractors.Data;
+using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Subcontractors.Features.Accounts;
+using AlMotaheda.Modules.Subcontractors.Features.Payments;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -25,7 +27,11 @@ internal static class WorkEntryLookups
         decimal Amount, decimal Paid, decimal Remaining, string Status, int? ProjectItemId, int CreatedBy,
         string PricingMethod = PricingMethods.Quantity, string? RateUnit = null);
 
-    internal sealed record OpenWorkResponse(int ContractId, string Model, IReadOnlyList<OpenWorkItem> Items, decimal Outstanding, decimal PendingReview);
+    /// <param name="Outstanding">Approved work not paid yet (Σ remaining of approved items).</param>
+    /// <param name="Figures">The account's paid, pending and payable-now figures (<see cref="PayableFigures"/>): a new payment is
+    /// never more than <c>payableNow</c>.</param>
+    internal sealed record OpenWorkResponse(
+        int ContractId, string Model, IReadOnlyList<OpenWorkItem> Items, decimal Outstanding, decimal PendingReview, PayableFigures? Figures = null);
 
     /// <param name="LastPricingMethod">How it was priced last time: a hint the form starts from, never a rule.</param>
     internal sealed record DescriptionItem(
@@ -48,7 +54,8 @@ internal static class WorkEntryLookups
     }
 
     internal static async Task<Results<Ok<OpenWorkResponse>, ProblemHttpResult>> OpenWorkAsync(
-        int projectId, int contractId, HttpContext httpContext, SubcontractorsDbContext db, IProjectAccess access, CancellationToken cancellationToken)
+        int projectId, int contractId, HttpContext httpContext, SubcontractorsDbContext db, IProjectAccess access, IPaymentRequests requests,
+        CancellationToken cancellationToken)
     {
         if (await access.FindVisibleAsync(httpContext.User, projectId, cancellationToken) is null)
         {
@@ -64,6 +71,23 @@ internal static class WorkEntryLookups
             return SubcontractorsProblems.ContractNotFound();
         }
 
+        var items = await OpenItemsAsync(db, contractId, cancellationToken);
+        var figures = await SubPaymentRequests.ReadFiguresAsync(db, requests, projectId, contractId, cancellationToken);
+        return TypedResults.Ok(new OpenWorkResponse(
+            contractId,
+            model.Value.ToString(),
+            items,
+            items.Where(item => item.Status == nameof(WorkStatus.Approved)).Sum(item => item.Remaining),
+            items.Where(item => item.Status == nameof(WorkStatus.Recorded)).Sum(item => item.Remaining),
+            figures));
+    }
+
+    /// <summary>
+    /// The account's work not fully paid (approved and waiting for review), oldest first: date, then measurements before
+    /// manpower, then id: the order the settlement pays it in (<see cref="SubSettlement"/>).
+    /// </summary>
+    internal static async Task<List<OpenWorkItem>> OpenItemsAsync(SubcontractorsDbContext db, int contractId, CancellationToken cancellationToken)
+    {
         var measurements = await db.ProgressMeasurements.AsNoTracking()
             .Where(measurement => measurement.ContractItem.ContractId == contractId && measurement.Status != WorkStatus.Rejected)
             .Select(measurement => new OpenWorkItem(
@@ -83,17 +107,11 @@ internal static class WorkEntryLookups
                 0, sheet.Status.ToString(), sheet.ProjectItemId, sheet.CreatedBy, PricingMethods.Daily))
             .ToListAsync(cancellationToken);
 
-        var items = measurements.Concat(sheets)
+        return measurements.Concat(sheets)
             .Select(item => item with { Remaining = item.Amount - item.Paid })
             .Where(item => item.Remaining > 0)
-            .OrderBy(item => item.Date).ThenBy(item => item.Kind).ThenBy(item => item.Id)
+            .OrderBy(item => item.Date).ThenBy(item => item.Kind == nameof(WorkKind.Measurement) ? 0 : 1).ThenBy(item => item.Id)
             .ToList();
-        return TypedResults.Ok(new OpenWorkResponse(
-            contractId,
-            model.Value.ToString(),
-            items,
-            items.Where(item => item.Status == nameof(WorkStatus.Approved)).Sum(item => item.Remaining),
-            items.Where(item => item.Status == nameof(WorkStatus.Recorded)).Sum(item => item.Remaining)));
     }
 
     internal static async Task<Results<Ok<DescriptionsResponse>, ProblemHttpResult>> DescriptionsAsync(
