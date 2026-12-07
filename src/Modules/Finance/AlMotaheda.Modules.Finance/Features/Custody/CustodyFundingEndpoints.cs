@@ -45,7 +45,7 @@ internal sealed record FundingSummary(
 internal static class CustodyFundingEndpoints
 {
     /// <summary>The kinds that can give or receive funding: held by a person, spent freely. A payroll batch is earmarked, a vehicle has no holder user.</summary>
-    internal static readonly string[] EligibleKinds = [CustodyAccountKinds.Accountant, CustodyAccountKinds.EngineerProject, CustodyAccountKinds.Office];
+    internal static readonly string[] EligibleKinds = [CustodyAccountKinds.Executive, CustodyAccountKinds.Accountant, CustodyAccountKinds.EngineerProject, CustodyAccountKinds.Office];
 
     internal sealed record ProvidersResponse(IReadOnlyList<FundingAccountView> MyAccounts, IReadOnlyList<FundingAccountView> Providers, bool SeesBalances);
 
@@ -78,7 +78,7 @@ internal static class CustodyFundingEndpoints
         api.MapGet("/custody-funding/providers", ProvidersAsync)
             .RequireAnyPermission(custodyPeople)
             .WithName("ListFundingProviders")
-            .WithSummary("Who you can ask for funding (active custody accounts of other active holders: accountant, project or office custody; search by name or account number) and your own accounts that can receive it. Balances only for whoever may see them");
+            .WithSummary("Who you can ask for funding (active custody accounts of other active holders: Executive, accountant, project or office custody; search by name or account number) and your own accounts that can receive it. Balances only for whoever may see them");
 
         api.MapPost("/custody-funding", RequestAsync)
             .RequireAnyPermission(custodyPeople)
@@ -244,12 +244,12 @@ internal static class CustodyFundingEndpoints
 
         if (!EligibleKinds.Contains(provider.Kind) || provider.HolderUserId is null)
         {
-            return FinanceProblems.FundingAccountIneligible("This custody can't provide funding: only an accountant's, a project or an office custody held by a person can.");
+            return FinanceProblems.FundingAccountIneligible("This custody can't provide funding: only an Executive's, an accountant's, a project or an office custody held by a person can.");
         }
 
         if (!EligibleKinds.Contains(destination.Kind))
         {
-            return FinanceProblems.FundingAccountIneligible("This custody can't receive funding: only an accountant's, a project or an office custody can.");
+            return FinanceProblems.FundingAccountIneligible("This custody can't receive funding: only an Executive's, an accountant's, a project or an office custody can.");
         }
 
         if (provider.Status == CustodyAccountStatus.Closed || destination.Status == CustodyAccountStatus.Closed)

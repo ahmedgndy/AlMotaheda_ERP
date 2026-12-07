@@ -114,6 +114,9 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
 
     public CustodyBalancePolicy Policy => policy;
 
+    /// <summary>Whether money out of <paramref name="account"/> must fit in what it has: under policy Block every custody; an Executive custody always (S12: never overdrawn).</summary>
+    public bool IsStrict(CustodyAccount account) => policy.Blocks || account.Kind == CustodyAccountKinds.Executive;
+
     /// <summary>The module that keeps the ledger of <paramref name="kind"/>, or <c>null</c> when Finance keeps it.</summary>
     public ICustodyLedgerSource? SourceOf(string kind) =>
         CustodyAccountKinds.IsLedgeredByFinance(kind) ? null : sources.SingleOrDefault(source => source.Kind == kind);
@@ -270,7 +273,7 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
     {
         if (account.IsLedgeredByFinance)
         {
-            if (policy.Blocks)
+            if (IsStrict(account))
             {
                 var figures = await FiguresAsync(account, cancellationToken);
                 // The transfer being disbursed is still counted as reserved: it is what the money is for.

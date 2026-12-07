@@ -180,7 +180,10 @@ internal static class CustodyAccountEndpoints
 {
     internal sealed record ListResponse(IReadOnlyList<CustodyAccountView> Items, bool SeesAll, string BalancePolicy);
 
-    internal sealed record AccountResponse(CustodyAccountView Account, IReadOnlyList<CustodyMovementView> Movements, string BalancePolicy);
+    /// <param name="Received">Posted cash received by transfer (TransferIn), for an account Finance ledgers; null otherwise.</param>
+    /// <param name="Sent">Posted cash handed out by transfer (TransferOut, as a positive amount), for an account Finance ledgers; null otherwise.</param>
+    internal sealed record AccountResponse(
+        CustodyAccountView Account, IReadOnlyList<CustodyMovementView> Movements, string BalancePolicy, decimal? Received = null, decimal? Sent = null);
 
     internal sealed record OpenRequest(string? Kind, int? HolderUserId, int? ReferenceId, int? ParentAccountId, string? NameAr, string? NameEn, string? Notes);
 
@@ -202,6 +205,11 @@ internal static class CustodyAccountEndpoints
             .RequirePermission(FinancePermissions.Custody, PermissionAction.Approve)
             .WithName("OpenCustodyAccount")
             .WithSummary("Open a custody account (custody Approve): Accountant, EngineerProject or Vehicle, under a parent. 409 custody_account_exists");
+
+        api.MapPost("/custody-accounts/executive", OpenExecutiveAsync)
+            .RequirePermission(FinancePermissions.Custody, PermissionAction.View)
+            .WithName("OpenMyExecutiveCustody")
+            .WithSummary("The calling Executive's own custody (S12): returned when it exists (200), opened at a zero balance otherwise (201). Active Executives only (403)");
 
         api.MapPost("/custody-accounts/{accountId:int}/close", CloseAsync)
             .RequirePermission(FinancePermissions.Custody, PermissionAction.Approve)
@@ -276,8 +284,17 @@ internal static class CustodyAccountEndpoints
             return FinanceProblems.CustodyAccountNotFound();
         }
 
-        return TypedResults.Ok(new AccountResponse(
-            await views.ViewAsync(account, caller, cancellationToken), await views.StatementAsync(account, cancellationToken), policy.Value));
+        var movements = await views.StatementAsync(account, cancellationToken);
+        return TypedResults.Ok(Response(await views.ViewAsync(account, caller, cancellationToken), account, movements, policy.Value));
+    }
+
+    private static AccountResponse Response(CustodyAccountView view, CustodyAccount account, IReadOnlyList<CustodyMovementView> movements, string policy)
+    {
+        // Totals of what came in and went out by transfer, from the same posted statement (no second ledger).
+        decimal? Sum(string kind) => account.IsLedgeredByFinance && view.Posted is not null
+            ? Math.Abs(movements.Where(line => line.Kind == kind && line.Status == nameof(CustodyMovementStatus.Posted)).Sum(line => line.Amount))
+            : null;
+        return new AccountResponse(view, movements, policy, Sum(nameof(CustodyMovementKind.TransferIn)), Sum(nameof(CustodyMovementKind.TransferOut)));
     }
 
     internal static async Task<Results<Created<CustodyAccountView>, ValidationProblem, ProblemHttpResult>> OpenAsync(
@@ -348,6 +365,64 @@ internal static class CustodyAccountEndpoints
 
         log.CustodyAccountOpened(caller.UserId, draft!.Id, draft.Kind, draft.HolderUserId);
         return TypedResults.Created($"/api/custody-accounts/{draft.Id}", await views.ViewAsync(draft, caller, cancellationToken));
+    }
+
+    /// <summary>
+    /// The Executive's own custody (S12): one active <c>Executive</c> account per Executive, opened on first use at a zero
+    /// balance by the Executive themself (an active Executive on a live session, checked in the database). Idempotent:
+    /// asking again, or two asks at once, return the same account.
+    /// </summary>
+    internal static async Task<Results<Ok<AccountResponse>, Created<AccountResponse>, ValidationProblem, ProblemHttpResult>> OpenExecutiveAsync(
+        HttpContext httpContext,
+        FinanceDbContext db,
+        CustodyLedgers ledgers,
+        CustodyAccountViews views,
+        CustodyBalancePolicy policy,
+        IUserDirectory users,
+        IExecutiveCheck executives,
+        CompanyClock clock,
+        FinanceLog log,
+        CancellationToken cancellationToken)
+    {
+        if (FinanceCaller.From(httpContext.User) is not { } caller || !caller.IsExecutive
+            || caller.SessionId is not { } session || !await executives.IsActiveExecutiveAsync(caller.UserId, session, cancellationToken))
+        {
+            return ApiProblem.ForbiddenResult("Only an active Executive has an Executive custody.");
+        }
+
+        async Task<CustodyAccount?> ExistingAsync() => await db.CustodyAccounts.AsNoTracking().SingleOrDefaultAsync(
+            account => account.Kind == CustodyAccountKinds.Executive && account.HolderUserId == caller.UserId && account.Status == CustodyAccountStatus.Active, cancellationToken);
+
+        async Task<AccountResponse> ViewOf(CustodyAccount account) =>
+            Response(await views.ViewAsync(account, caller, cancellationToken), account, await views.StatementAsync(account, cancellationToken), policy.Value);
+
+        if (await ExistingAsync() is { } existing)
+        {
+            return TypedResults.Ok(await ViewOf(existing));
+        }
+
+        var errors = new ValidationErrors();
+        var draft = await CustodyAccountOpening.PrepareAsync(
+            db, ledgers, users, CustodyAccountKinds.Executive, caller.UserId, null, null, null, null, null, caller.UserId, clock.UtcNow, errors, cancellationToken);
+        if (errors.HasErrors)
+        {
+            return FinanceProblems.Validation(errors);
+        }
+
+        db.CustodyAccounts.Add(draft!);
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, CustodyAccountConfiguration.ActiveIndex))
+        {
+            // Opened by a second tab at the same moment: the one that won is the Executive's custody.
+            db.ChangeTracker.Clear();
+            return TypedResults.Ok(await ViewOf((await ExistingAsync())!));
+        }
+
+        log.CustodyAccountOpened(caller.UserId, draft!.Id, draft.Kind, draft.HolderUserId);
+        return TypedResults.Created($"/api/custody-accounts/{draft.Id}", await ViewOf(draft));
     }
 
     internal static async Task<Results<Ok<CustodyAccountView>, ValidationProblem, ProblemHttpResult>> CloseAsync(
@@ -453,6 +528,24 @@ internal static class CustodyAccountOpening
 
                 break;
 
+            case CustodyAccountKinds.Executive:
+                if (holderUserId is null)
+                {
+                    errors.Add("holderUserId", "An Executive custody needs its holder.");
+                }
+
+                if (referenceId is not null)
+                {
+                    errors.Add("referenceId", "An Executive custody has no reference.");
+                }
+
+                if (parentAccountId is not null)
+                {
+                    errors.Add("parentAccountId", "An Executive custody is at the top: it has no parent.");
+                }
+
+                break;
+
             case CustodyAccountKinds.EngineerProject:
                 if (holderUserId is null)
                 {
@@ -499,6 +592,10 @@ internal static class CustodyAccountOpening
             {
                 errors.Add("holderUserId", "The holder must be an active user.");
             }
+            else if (kind == CustodyAccountKinds.Executive && found.RoleCode != AccessRoles.Executive)
+            {
+                errors.Add("holderUserId", "An Executive custody is held by an Executive.");
+            }
             else
             {
                 (targetAr, targetEn) = (found.NameAr, found.NameEn);
@@ -543,8 +640,8 @@ internal static class CustodyAccountOpening
             HolderUserId = holderUserId,
             ReferenceId = referenceId,
             ParentAccountId = parentAccountId,
-            NameAr = nameAr ?? targetAr ?? kind,
-            NameEn = nameEn ?? targetEn ?? kind,
+            NameAr = nameAr ?? (kind == CustodyAccountKinds.Executive ? $"عهدة المدير التنفيذي – {targetAr}" : targetAr) ?? kind,
+            NameEn = nameEn ?? (kind == CustodyAccountKinds.Executive ? $"Executive custody – {targetEn}" : targetEn) ?? kind,
             Notes = notes,
             OpenedAt = now,
             OpenedBy = actorUserId,

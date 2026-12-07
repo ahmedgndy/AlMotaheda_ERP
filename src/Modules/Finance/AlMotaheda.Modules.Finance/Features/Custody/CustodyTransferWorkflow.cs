@@ -570,11 +570,11 @@ internal sealed class CustodyTransferWorkflow(
     /// <summary>
     /// The balance rule, checked when a transfer is asked for and again when it is approved: the treasury never goes below
     /// zero (a bank or cash box can't); a custody follows the company's balance policy (refused under Block, flagged
-    /// under Warn). <paramref name="reservedByIt"/> is what the transfer itself already holds back on the source.
+    /// under Warn), except an Executive custody, which is never overdrawn (S12). <paramref name="reservedByIt"/> is what the transfer itself already holds back on the source.
     /// </summary>
     public async Task<ProblemHttpResult?> ShortOnSourceAsync(LedgerAccount? treasuryAccount, CustodyAccount? source, decimal amount, decimal reservedByIt, CancellationToken cancellationToken)
     {
-        if (source is not null && !policy.Blocks)
+        if (source is not null && !ledgers.IsStrict(source))
         {
             return null;
         }

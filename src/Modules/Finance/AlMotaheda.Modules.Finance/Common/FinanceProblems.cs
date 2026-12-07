@@ -137,6 +137,12 @@ internal static class FinanceProblems
     public static ProblemHttpResult FundingAccountIneligible(string title) =>
         Conflict(FundingIneligible, title);
 
+    public static ProblemHttpResult RecipientNotAllowed() =>
+        ApiProblem.ForbiddenResult("Cash goes to an active person's custody (an Executive's, an accountant's, a project or an office custody) or a vehicle; a payroll batch is funded by a custody reviewer.");
+
+    public static ProblemHttpResult ExecutiveCustodyInactive() =>
+        Conflict(FundingIneligible, "This Executive custody's holder is no longer an active Executive.");
+
     public static ProblemHttpResult NotYourCustody() =>
         ApiProblem.ForbiddenResult("A transfer is asked for out of a custody you answer for; only an Executive draws on someone else's.");
 

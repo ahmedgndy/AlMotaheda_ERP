@@ -406,6 +406,11 @@ internal static class CustodyTransferEndpoints
             {
                 return FinanceProblems.SourceIsDestination();
             }
+
+            if (await RecipientProblemAsync(destinationAccount, sourceAccount, caller, users, cancellationToken) is { } refused)
+            {
+                return refused;
+            }
         }
 
         // A return goes up: to the parent, the treasury, or any account a reviewer names.
@@ -525,11 +530,51 @@ internal static class CustodyTransferEndpoints
             }
 
             await db.SaveChangesAsync(cancellationToken);
+
+            // Into the Executive's own custody (S12): the cash is already in their hands, so it is received now, in the
+            // same transaction, through the usual receipt (the destination's TransferIn movement). No confirm-to-self step.
+            if (destinationAccount is { Kind: CustodyAccountKinds.Executive } && destinationAccount.HolderUserId == caller.UserId)
+            {
+                var received = await workflow.ReceiveAsync(transfer, destinationAccount, caller, clock.Today, null, cancellationToken);
+                if (received.Problem is { } notReceived)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    return notReceived;
+                }
+
+                await db.SaveChangesAsync(cancellationToken);
+            }
         }
 
         await transaction.CommitAsync(cancellationToken);
         log.TransferRequested(caller.UserId, transfer.Id, transfer.Purpose);
         return TypedResults.Created($"/api/custody-transfers/{transfer.Id}", await workflow.ViewAsync(transfer, caller, cancellationToken));
+    }
+
+    /// <summary>
+    /// Who cash may go to (S12). An Executive custody only while its holder is an active Executive. Anyone who is
+    /// neither an Executive nor a custody reviewer sends only to their own custody, to an active person's custody of an
+    /// eligible kind (an Executive's, an accountant's, a project or an office custody) or to a vehicle; never into a
+    /// payroll batch, which a reviewer funds (a return up to the account that funded the source stays allowed). Checked on
+    /// the server whatever the screen offered.
+    /// </summary>
+    private static async Task<ProblemHttpResult?> RecipientProblemAsync(
+        CustodyAccount destination, CustodyAccount? source, FinanceCaller caller, IUserDirectory users, CancellationToken cancellationToken)
+    {
+        var holder = destination.HolderUserId is { } holderId ? (await users.FindAsync([holderId], cancellationToken)).GetValueOrDefault(holderId) : null;
+        if (destination.Kind == CustodyAccountKinds.Executive && holder is not { IsActive: true, RoleCode: AccessRoles.Executive })
+        {
+            return FinanceProblems.ExecutiveCustodyInactive();
+        }
+
+        if (caller.IsExecutive || caller.ReviewsCustody || destination.HolderUserId == caller.UserId || destination.Id == source?.ParentAccountId)
+        {
+            return null;
+        }
+
+        var eligible = destination.Kind == CustodyAccountKinds.Vehicle
+            || (CustodyFundingEndpoints.EligibleKinds.Contains(destination.Kind) && holder is { IsActive: true });
+        return eligible ? null : FinanceProblems.RecipientNotAllowed();
     }
 
     private static async Task<CustodyAccount?> ResolveDestinationAsync(

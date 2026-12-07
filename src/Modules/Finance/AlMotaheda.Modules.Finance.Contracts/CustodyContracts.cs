@@ -4,7 +4,7 @@ namespace AlMotaheda.Modules.Finance.Contracts;
 
 /// <summary>The kinds of custody account Finance registers (<c>finance.CustodyAccount.Kind</c>). Stored by name.</summary>
 /// <remarks>
-/// Finance keeps the movements of <see cref="Accountant"/> and <see cref="PayrollBatch"/> accounts itself. The
+/// Finance keeps the movements of <see cref="Accountant"/>, <see cref="Executive"/> and <see cref="PayrollBatch"/> accounts itself. The
 /// movements of an <see cref="EngineerProject"/> account are the project custody of the Projects module
 /// (<c>projects.CustodyEntry</c>) and those of a <see cref="Vehicle"/> account are the vehicle custody of the Fleet
 /// module (<c>fleet.VehicleCustodyEntry</c>), and those of an <see cref="Office"/> account are the office cash custody
@@ -19,10 +19,13 @@ public static class CustodyAccountKinds
     public const string Vehicle = "Vehicle";
     public const string Office = "Office";
 
-    public static IReadOnlyList<string> All { get; } = [Accountant, PayrollBatch, EngineerProject, Vehicle, Office];
+    /// <summary>The Executive Manager's own custody (S12): held by an active Executive, no reference, one per Executive, ledgered by Finance like an accountant's.</summary>
+    public const string Executive = "Executive";
+
+    public static IReadOnlyList<string> All { get; } = [Accountant, PayrollBatch, EngineerProject, Vehicle, Office, Executive];
 
     /// <summary>Kinds whose movements live in <c>finance.CustodyMovement</c>.</summary>
-    public static bool IsLedgeredByFinance(string kind) => kind is Accountant or PayrollBatch;
+    public static bool IsLedgeredByFinance(string kind) => kind is Accountant or PayrollBatch or Executive;
 }
 
 /// <summary>

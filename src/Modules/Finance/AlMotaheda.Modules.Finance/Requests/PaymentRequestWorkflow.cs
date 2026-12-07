@@ -256,7 +256,7 @@ internal sealed class PaymentRequestWorkflow(
             var figures = await custody.FiguresAsync(account, cancellationToken);
             // This request's own reservation is what it spends: add it back before comparing.
             var available = figures.Available + request.Amount;
-            if (custody.Policy.Blocks && request.Amount > available)
+            if (custody.IsStrict(account) && request.Amount > available)
             {
                 return new StepOutcome(FinanceProblems.NotEnoughCustody(available, request.Amount));
             }

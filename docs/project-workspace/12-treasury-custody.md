@@ -122,6 +122,11 @@ Reports, Finance (HR moved before Fleet: Fleet's driver keys point at `hr.Employ
   `custody_insufficient`). The treasury (Bank, Cash) never goes negative under either policy: approving or paying out a
   transfer, and paying a payment request from the treasury, above what it holds is refused (409 `treasury_insufficient`,
   QA 2026-10-27 F-04/F-15).
+- **Executive custody (S12)**: kind `Executive`, Finance-ledgered, one per active Executive, opened on demand by
+  `POST /api/custody-accounts/executive` at a zero balance. It is never overdrawn (409 `custody_insufficient`) under
+  either policy. The Executive's own transfer into it is approved, paid out and received at once; out of it, approved
+  and paid out at once (the recipient confirms receipt). A sender who is neither an Executive nor a custody reviewer
+  sends only to a person's custody (Executive, Accountant, EngineerProject, Office) or a vehicle (403 otherwise).
 - **Transfer lifecycle**: `Requested` → `Approved` (payments Approve; never the requester: 409 `own_record`) or
   `Rejected` (a note) or `Cancelled`; `Approved` → `Disbursed` (treasury: finance Edit; custody: its holder or a
   custody reviewer) or `Cancelled`; `Disbursed` → `Received` (destination holder or custody reviewer; a vehicle

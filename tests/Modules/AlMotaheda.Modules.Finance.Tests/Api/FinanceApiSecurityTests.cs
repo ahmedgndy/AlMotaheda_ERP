@@ -32,6 +32,7 @@ public sealed class FinanceApiSecurityTests
         { "GET", "/api/custody-accounts/1", "custody:V" },
         { "POST", "/api/custody-accounts", "custody:A" },
         { "POST", "/api/custody-accounts/1/close", "custody:A" },
+        { "POST", "/api/custody-accounts/executive", "custody:V" },
         { "GET", "/api/custody-accounts/1/cash-counts", "custody:V" },
         { "POST", "/api/custody-accounts/1/cash-counts", "custody:CA" },
         { "GET", "/api/custody-accounts/1/adjustments", "custody:V" },
