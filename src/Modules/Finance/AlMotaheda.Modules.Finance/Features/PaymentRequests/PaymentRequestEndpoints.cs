@@ -20,18 +20,21 @@ namespace AlMotaheda.Modules.Finance.Features.PaymentRequests;
 
 /// <summary>
 /// <c>GET /api/payment-requests</c>: the requests the caller may see, newest first, with the count per status (the
-/// Executive's queue is <c>status=Submitted</c>). Amounts only with payments See money.
+/// Executive's queue is <c>status=Submitted</c>; <c>pending=true</c> is every request whose money has not left yet:
+/// Submitted, Approved, SentToBank or Failed). <c>search</c> finds a number, reference or note. Amounts only with
+/// payments See money.
 /// </summary>
 internal static class ListPaymentRequests
 {
     internal sealed record Response(
-        IReadOnlyList<PaymentRequestRow> Items, int Page, int PageSize, int TotalCount, IReadOnlyDictionary<string, int> CountsByStatus);
+        IReadOnlyList<PaymentRequestRow> Items, int Page, int PageSize, int TotalCount, IReadOnlyDictionary<string, int> CountsByStatus,
+        decimal? TotalAmount = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/payment-requests", HandleAsync)
             .RequirePermission(FinancePermissions.Payments, PermissionAction.View)
             .WithName(nameof(ListPaymentRequests))
-            .WithSummary("List payment requests (status, payeeType, payeeId, projectId, sourceType; page, pageSize) with counts per status");
+            .WithSummary("List payment requests (status, pending, payeeType, payeeId, projectId, sourceType, recordType+recordId, search; page, pageSize) with counts per status");
 
     internal static async Task<Results<Ok<Response>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         HttpContext httpContext,
@@ -44,6 +47,10 @@ internal static class ListPaymentRequests
         int? payeeId = null,
         int? projectId = null,
         string? sourceType = null,
+        bool pending = false,
+        string? search = null,
+        string? recordType = null,
+        int? recordId = null,
         int page = 1,
         int pageSize = Paging.DefaultPageSize)
     {
@@ -66,6 +73,18 @@ internal static class ListPaymentRequests
             errors.Add("sourceType", $"sourceType must be one of: {string.Join(", ", PaymentSourceTypes.All)}.");
         }
 
+        var wantedRecordType = Input.Clean(recordType);
+        if ((wantedRecordType is null) != (recordId is null))
+        {
+            errors.Add("recordId", "recordType and recordId go together.");
+        }
+
+        var wantedSearch = Input.Clean(search);
+        if (wantedSearch is { Length: > 100 })
+        {
+            errors.Add("search", "search is at most 100 characters.");
+        }
+
         Paging.Validate(page, pageSize, errors);
         if (errors.HasErrors)
         {
@@ -73,7 +92,7 @@ internal static class ListPaymentRequests
         }
 
         var visible = await caller.VisibleProjectsAsync(projects, cancellationToken);
-        var filter = new RequestFilter(wantedStatus, wantedPayeeType, payeeId, projectId, wantedSourceType, visible);
+        var filter = new RequestFilter(wantedStatus, wantedPayeeType, payeeId, projectId, wantedSourceType, visible, pending, wantedSearch, wantedRecordType, recordId);
 
         var query = PaymentRequestViews.Query(db, filter);
         var totalCount = await query.CountAsync(cancellationToken);
@@ -88,7 +107,9 @@ internal static class ListPaymentRequests
             page,
             pageSize,
             totalCount,
-            counts.ToDictionary(entry => entry.Key.ToString(), entry => entry.Count)));
+            counts.ToDictionary(entry => entry.Key.ToString(), entry => entry.Count),
+            // The sum of every matching request (not only this page), for whoever sees money: the pending card's figure.
+            caller.SeesAmounts ? await query.SumAsync(request => (decimal?)request.Amount, cancellationToken) ?? 0 : null));
     }
 }
 

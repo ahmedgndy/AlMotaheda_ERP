@@ -22,6 +22,7 @@ internal sealed class FinanceInboxSource(FinanceDbContext db) : IWorkInboxSource
 
         if (query.Caller.HasPermission(FinancePermissions.Payments, PermissionAction.Approve))
         {
+            var executive = FinanceCaller.From(query.Caller)?.IsExecutive == true;
             var transfers = await db.CustodyTransfers.AsNoTracking()
                 .Where(transfer => transfer.Status == CustodyTransferStatus.Requested && transfer.RequestedBy != me && !transfer.IsFundingRequest)
                 .OrderBy(transfer => transfer.RequestedAt)
@@ -39,7 +40,9 @@ internal sealed class FinanceInboxSource(FinanceDbContext db) : IWorkInboxSource
                 .ToListAsync(cancellationToken);
             items.AddRange(requests
                 .Select(request => (Request: request, SubmittedBy: request.Events.OrderBy(step => step.Id).FirstOrDefault()?.ActorUserId))
-                .Where(row => row.SubmittedBy != me)
+                // Nobody decides their own request, except an active Executive (S7): theirs waits for nobody else, so it is
+                // theirs to pay (with its receipt) or cancel, and it must not vanish from every queue.
+                .Where(row => row.SubmittedBy != me || executive)
                 .Select(row => new WorkInboxItem(
                     WorkInboxReasons.Review, WorkInboxRecordTypes.PaymentRequest, row.Request.ProjectId, row.Request.Id, null, row.Request.RequestedDate,
                     row.Request.Events.OrderBy(step => step.Id).FirstOrDefault()?.At ?? row.Request.RequestedDate.ToDateTime(TimeOnly.MinValue),

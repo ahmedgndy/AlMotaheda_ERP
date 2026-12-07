@@ -162,6 +162,77 @@ public sealed class SubcontractorPaymentTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task Pending_payments_open_with_their_creator_reach_the_executive_and_are_decided_once_without_paying()
+    {
+        await using var api = await ProjectsApi.StartAsync(database, new Dictionary<string, string?> { ["Finance:PaymentEvidenceRequired"] = "true" });
+        var cast = await api.CastAsync("SUB-PAY-REVIEW");
+        var toto = await api.CreateCompanyAsync(cast.Executive, "Ahmed Toto");
+        var account = await RecordEntriesAsync(api, cast.Executive, cast.ProjectId, toto);
+
+        // The manager asks for 20,000; the Executive's own 30,000 waits for its receipt (as on production).
+        var byManager = await RequestAsync(api, cast.Manager, cast.ProjectId, account.ContractId, 20_000m);
+        await EnsureStatus(byManager, HttpStatusCode.Created);
+        var managers = (await Json(byManager)).GetProperty("financeRequest").Id();
+        var byExecutive = await RequestAsync(api, cast.Executive, cast.ProjectId, account.ContractId, 30_000m);
+        await EnsureStatus(byExecutive, HttpStatusCode.Created);
+        var executives = (await Json(byExecutive)).GetProperty("financeRequest").Id();
+
+        // Both reach the Executive's queue: the manager's, and their own (an Executive decides their own; it must not vanish).
+        var inbox = await Json(await api.SendAsync(HttpMethod.Get, "/api/inbox", cast.Executive));
+        var queued = inbox.GetProperty("items").EnumerateArray().Where(item => item.GetProperty("recordType").GetString() == "PaymentRequest")
+            .Select(item => item.GetProperty("recordId").GetInt32()).ToList();
+        Assert.Contains(managers, queued);
+        Assert.Contains(executives, queued);
+
+        // The pending card opens its requests: this company on this project, every status that has not paid, the same total.
+        var pendingQuery = $"/api/payment-requests?pending=true&payeeType=Subcontractor&payeeId={toto}&projectId={cast.ProjectId}&sourceType=SubcontractPayment";
+        var pending = await Json(await api.SendAsync(HttpMethod.Get, pendingQuery, cast.Executive));
+        Assert.Equal((2, 50_000m), (pending.GetProperty("totalCount").GetInt32(), pending.Money("totalAmount")));
+        var managerRow = pending.GetProperty("items").EnumerateArray().Single(row => row.Id() == managers);
+        Assert.Equal(cast.ManagerId, managerRow.GetProperty("createdBy").GetProperty("id").GetInt32());
+        Assert.Equal((20_000m, "Submitted"), (managerRow.Money("amount"), managerRow.GetProperty("status").GetString()));
+        var onContract = await Json(await api.SendAsync(HttpMethod.Get, $"/api/payment-requests?pending=true&recordType=SubContract&recordId={account.ContractId}", cast.Executive));
+        Assert.Equal((2, 50_000m), (onContract.GetProperty("totalCount").GetInt32(), onContract.Money("totalAmount")));
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Get, "/api/payment-requests?recordType=SubContract", cast.Executive)).StatusCode);
+        var number = managerRow.GetProperty("number").GetString();
+        Assert.Equal(managers, Assert.Single((await Json(await api.SendAsync(HttpMethod.Get, $"/api/payment-requests?pending=true&search={number}", cast.Executive))).GetProperty("items").EnumerateArray()).Id());
+
+        // Its details: what it pays and who asked.
+        var detail = await Json(await api.SendAsync(HttpMethod.Get, $"/api/payment-requests/{managers}", cast.Executive));
+        Assert.Equal(account.ContractId, Assert.Single(detail.GetProperty("lines").EnumerateArray()).GetProperty("recordId").GetInt32());
+        Assert.Equal(cast.ManagerId, detail.GetProperty("events")[0].GetProperty("actor").GetProperty("id").GetInt32());
+
+        // Approved is not paid: the accountant pays it later. Still pending, nothing paid, no ledger row.
+        var approved = await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{managers}/approve", cast.Executive,
+            new { note = "OK", rowVersion = await RowVersionAsync(api, cast.Executive, managers) });
+        await EnsureStatus(approved, HttpStatusCode.OK);
+        Assert.Equal("Approved", (await Json(approved)).GetProperty("request").GetProperty("status").GetString());
+        var figures = (await OpenWorkAsync(api, cast.Executive, cast.ProjectId, account.ContractId)).GetProperty("figures");
+        Assert.Equal((0m, 50_000m), (figures.Money("paidTotal"), figures.Money("pendingPayments")));
+        Assert.Empty(await LedgerAsync(api, cast.ProjectId));
+        Assert.Equal(2, (await Json(await api.SendAsync(HttpMethod.Get, pendingQuery, cast.Executive))).GetProperty("totalCount").GetInt32());
+
+        // Deciding twice is refused; rejecting needs a reason; a rejected request frees its amount and can't be approved.
+        var twice = await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{managers}/approve", cast.Executive,
+            new { rowVersion = await RowVersionAsync(api, cast.Executive, managers) });
+        Assert.Equal(HttpStatusCode.Conflict, twice.StatusCode);
+        Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{executives}/reject", cast.Executive,
+            new { rowVersion = await RowVersionAsync(api, cast.Executive, executives) })).StatusCode);
+        await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{executives}/reject", cast.Executive,
+            new { note = "No receipt", rowVersion = await RowVersionAsync(api, cast.Executive, executives) }), HttpStatusCode.OK);
+        Assert.Equal(HttpStatusCode.Conflict, (await api.SendAsync(HttpMethod.Post, $"/api/payment-requests/{executives}/approve-and-pay", cast.Executive,
+            new { paidOn = "2026-03-12", rowVersion = await RowVersionAsync(api, cast.Executive, executives) })).StatusCode);
+        var left = await Json(await api.SendAsync(HttpMethod.Get, pendingQuery, cast.Executive));
+        Assert.Equal((1, 20_000m), (left.GetProperty("totalCount").GetInt32(), left.Money("totalAmount")));
+        Assert.Equal(20_000m, (await OpenWorkAsync(api, cast.Executive, cast.ProjectId, account.ContractId)).GetProperty("figures").Money("pendingPayments"));
+        Assert.Equal(0, await api.QuerySubAsync(db => db.SubPayments.CountAsync(payment => payment.ContractId == account.ContractId)));
+
+        // The manager hears of the approval of their request.
+        var told = await WaitForNoticeAsync(api, cast.Manager, "RecordApproved");
+        Assert.Contains(told, notice => notice.GetProperty("entityKey").GetString() == managers.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    [DatabaseFact]
     public async Task Overpayment_bad_amounts_resends_and_concurrent_payments_never_pay_an_entry_twice()
     {
         await using var api = await ProjectsApi.StartAsync(database);
@@ -268,4 +339,21 @@ public sealed class SubcontractorPaymentTests(SqlServerFixture database)
             .ToList());
 
     private sealed record LedgerTotal(string Account, decimal Total);
+
+    /// <summary>Notices are dispatched after the commit: wait until one of <paramref name="type"/> is stored.</summary>
+    private static async Task<List<JsonElement>> WaitForNoticeAsync(ProjectsApi api, Session session, string type)
+    {
+        var timer = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            var found = (await Json(await api.SendAsync(HttpMethod.Get, "/api/notifications?pageSize=100", session))).GetProperty("items").EnumerateArray()
+                .Where(item => item.GetProperty("type").GetString() == type).ToList();
+            if (found.Count > 0 || timer.Elapsed > TimeSpan.FromSeconds(30))
+            {
+                return found;
+            }
+
+            await Task.Delay(250);
+        }
+    }
 }

@@ -58,7 +58,8 @@ internal sealed record PaymentRequestDetails(
 
 /// <summary>Filters of the payment request list.</summary>
 internal sealed record RequestFilter(
-    PaymentRequestStatus? Status, string? PayeeType, int? PayeeId, int? ProjectId, string? SourceType, IReadOnlySet<int>? VisibleProjects);
+    PaymentRequestStatus? Status, string? PayeeType, int? PayeeId, int? ProjectId, string? SourceType, IReadOnlySet<int>? VisibleProjects,
+    bool Pending = false, string? Search = null, string? RecordType = null, int? RecordId = null);
 
 /// <summary>Builds the request views, with payee and user names loaded once per page.</summary>
 internal sealed class PaymentRequestViews(FinanceDbContext db, IEnumerable<IPaymentSource> sources, IUserDirectory users)
@@ -77,6 +78,27 @@ internal sealed class PaymentRequestViews(FinanceDbContext db, IEnumerable<IPaym
         if (filter.Status is { } status)
         {
             query = query.Where(request => request.Status == status);
+        }
+
+        // Pending (قيد الصرف): every request whose money has not left yet, the statuses that reserve it.
+        if (filter.Pending)
+        {
+            var open = PaymentRequestRules.Open;
+            query = query.Where(request => open.Contains(request.Status));
+        }
+
+        // What it pays: one record (a subcontract's pending figure opens the requests on that contract only).
+        if (filter.RecordType is { } recordType && filter.RecordId is { } recordId)
+        {
+            query = query.Where(request => request.Lines.Any(line => line.RecordType == recordType && line.RecordId == recordId));
+        }
+
+        // A number (PAY-000006 or 6), a reference or words of the notes.
+        if (filter.Search is { } search)
+        {
+            var number = int.TryParse(search.TrimStart('#'), out var id) ? id : (int?)null;
+            query = query.Where(request => request.Number.Contains(search) || (request.Reference != null && request.Reference.Contains(search))
+                                           || (request.Notes != null && request.Notes.Contains(search)) || request.Id == number);
         }
 
         if (filter.PayeeType is { } payeeType)
