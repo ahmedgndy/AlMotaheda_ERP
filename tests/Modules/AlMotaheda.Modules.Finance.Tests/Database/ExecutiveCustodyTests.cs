@@ -10,7 +10,7 @@ using static AlMotaheda.Modules.Finance.Tests.Database.TreasuryCustodyTests;
 namespace AlMotaheda.Modules.Finance.Tests.Database;
 
 /// <summary>
-/// The Executive's own custody (S12): a real Finance-ledgered custody account, opened at a zero balance by the
+/// The Executive's own custody (S12): a real custody account (on the person ledger since S13), opened at a zero balance by the
 /// Executive, that receives (from the treasury, from an engineer) and sends (to an engineer, to the accountant) through
 /// the one custody transfer workflow. Each transfer moves each side once with one shared number; the Executive's own
 /// transfers wait for nobody; others' transfers to the Executive keep their approval; the Executive custody is never
@@ -53,6 +53,9 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM finance.LedgerEntry").SingleAsync(),
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM finance.PaymentRequest").SingleAsync(),
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM projects.ProjectExpense").SingleAsync()));
+
+    private static Task<int> EntriesOfAsync(ProjectsApi api, int transferId) =>
+        api.Access.QueryAsync(db => db.Database.SqlQueryRaw<int>($"SELECT COUNT(*) AS [Value] FROM projects.CustodyEntry WHERE SourceType = 'CustodyTransfer' AND SourceId = {transferId}").SingleAsync());
 
     private static Task<int> MovementsOfAsync(ProjectsApi api, int transferId) =>
         api.Access.QueryAsync(db => db.Database.SqlQueryRaw<int>($"SELECT COUNT(*) AS [Value] FROM finance.CustodyMovement WHERE TransferId = {transferId}").SingleAsync());
@@ -144,9 +147,14 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
         Assert.Equal(35_000m, statement.Money("received"));
         Assert.Equal(10_000m, statement.Money("sent"));
         Assert.Equal(4, statement.GetProperty("movements").GetArrayLength());
-        Assert.Equal(1, await MovementsOfAsync(api, fromTreasury.Id()));
-        Assert.Equal(2, await MovementsOfAsync(api, toAccountant.Id()));
-        Assert.Equal(1, await MovementsOfAsync(api, toEngineer2.Id())); // the engineer's side is the project custody ledger
+        // S13: the Executive's and the engineer's custodies are on the person ledger (projects.CustodyEntry), the
+        // accountant's on Finance's; the treasury's side is its ledger entry.
+        Assert.Equal(0, await MovementsOfAsync(api, fromTreasury.Id()));
+        Assert.Equal(1, await EntriesOfAsync(api, fromTreasury.Id()));
+        Assert.Equal(1, await MovementsOfAsync(api, toAccountant.Id()));
+        Assert.Equal(1, await EntriesOfAsync(api, toAccountant.Id()));
+        Assert.Equal(0, await MovementsOfAsync(api, toEngineer2.Id()));
+        Assert.Equal(2, await EntriesOfAsync(api, toEngineer2.Id()));
 
         // 12. Moving cash between custodies is no expense, no payment request, no treasury entry.
         Assert.Equal(spending, await SpendingRowsAsync(api));

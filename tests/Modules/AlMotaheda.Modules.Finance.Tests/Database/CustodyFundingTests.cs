@@ -63,9 +63,9 @@ public sealed class CustodyFundingTests(SqlServerFixture database)
     private static async Task<int> ReceiveAsync(ProjectsApi api, Session holder, JsonElement transfer) =>
         (await Stepped(api, holder, transfer, "receive")).GetProperty("destinationAccountId").GetInt32();
 
-    private static object Ask(int providerAccountId, int destinationAccountId, decimal amount, Guid? key = null, string? reason = "Rebar delivery on site") => new
+    private static object Ask(int providerAccountId, int destinationAccountId, decimal amount, Guid? key = null, string? reason = "Rebar delivery on site", int? projectId = null) => new
     {
-        providerAccountId, destinationAccountId, amount, reason, notes = "Needed before the pour", idempotencyKey = (key ?? Guid.NewGuid()).ToString(),
+        providerAccountId, destinationAccountId, amount, reason, notes = "Needed before the pour", idempotencyKey = (key ?? Guid.NewGuid()).ToString(), projectId,
     };
 
     private static async Task<JsonElement> AskedAsync(ProjectsApi api, Session requester, object body)
@@ -97,11 +97,14 @@ public sealed class CustodyFundingTests(SqlServerFixture database)
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM finance.PaymentRequest").SingleAsync(),
             await db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS [Value] FROM projects.ProjectExpense").SingleAsync()));
 
-    private static async Task<List<JsonElement>> ProjectCustodyLinesAsync(ProjectsApi api, Crew crew, Session holder)
+    // S13: a funding is the person's, not a project's: it is on the holder's custody statement (with no project).
+    private static async Task<List<JsonElement>> FundingLinesAsync(ProjectsApi api, Crew crew, int accountId, string direction, int transferId)
     {
-        var response = await api.SendAsync(HttpMethod.Get, $"/api/projects/{crew.ProjectId}/custody/{holder.UserId}", crew.Executive);
+        var response = await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{accountId}", crew.Executive);
         await EnsureStatus(response, HttpStatusCode.OK);
-        return (await Json(response)).GetProperty("lines").EnumerateArray().ToList();
+        return (await Json(response)).GetProperty("movements").EnumerateArray()
+            .Where(line => line.TryGetProperty("funding", out var link) && link.ValueKind == JsonValueKind.Object && link.GetProperty("direction").GetString() == direction && link.GetProperty("transferId").GetInt32() == transferId)
+            .ToList();
     }
 
     private static async Task<JsonElement> ListAsync(ProjectsApi api, Session session, string box)
@@ -128,12 +131,12 @@ public sealed class CustodyFundingTests(SqlServerFixture database)
 
         // 1. The request: nothing moves and nothing is reserved on the provider; the same form twice is one request.
         var key = Guid.NewGuid();
-        var request = await AskedAsync(api, crew.Engineer1, Ask(crew.Engineer2Account, crew.Engineer1Account, 5_000m, key));
+        var request = await AskedAsync(api, crew.Engineer1, Ask(crew.Engineer2Account, crew.Engineer1Account, 5_000m, key, projectId: crew.ProjectId));
         Assert.Equal(("Requested", true), (request.GetProperty("status").GetString(), request.GetProperty("isFundingRequest").GetBoolean()));
         Assert.Equal(crew.Engineer2.UserId, request.GetProperty("provider").GetProperty("id").GetInt32());
         Assert.Equal(crew.Engineer1.UserId, request.GetProperty("recipient").GetProperty("id").GetInt32());
         Assert.Equal(crew.ProjectId, request.GetProperty("projectId").GetInt32());
-        var again = await api.SendAsync(HttpMethod.Post, "/api/custody-funding", crew.Engineer1, Ask(crew.Engineer2Account, crew.Engineer1Account, 5_000m, key));
+        var again = await api.SendAsync(HttpMethod.Post, "/api/custody-funding", crew.Engineer1, Ask(crew.Engineer2Account, crew.Engineer1Account, 5_000m, key, projectId: crew.ProjectId));
         Assert.Equal(HttpStatusCode.OK, again.StatusCode);
         Assert.Equal(request.Id(), (await Json(again)).Id());
         Assert.Equal(20_000m, await AvailableAsync(api, crew, crew.Engineer2Account));
@@ -173,8 +176,8 @@ public sealed class CustodyFundingTests(SqlServerFixture database)
         Assert.Equal(spendingBefore, await SpendingRowsAsync(api));
 
         // 18. Both statements show the funding, in the owner's words, pointing at the same transfer.
-        var incoming = (await ProjectCustodyLinesAsync(api, crew, crew.Engineer1)).Where(line => line.GetProperty("description").GetString()?.Contains("تمويل وارد من") == true).ToList();
-        var outgoing = (await ProjectCustodyLinesAsync(api, crew, crew.Engineer2)).Where(line => line.GetProperty("description").GetString()?.Contains("تمويل صادر إلى") == true).ToList();
+        var incoming = await FundingLinesAsync(api, crew, crew.Engineer1Account, "In", request.Id());
+        var outgoing = await FundingLinesAsync(api, crew, crew.Engineer2Account, "Out", request.Id());
         Assert.Equal(5_000m, Assert.Single(incoming).Money("amount"));
         Assert.Equal(-5_000m, Assert.Single(outgoing).Money("amount"));
         Assert.Equal(1, (await ListAsync(api, crew.Engineer1, "mine")).GetProperty("summary").GetProperty("receivedCount").GetInt32());

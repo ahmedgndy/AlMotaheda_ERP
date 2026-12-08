@@ -18,12 +18,12 @@ namespace AlMotaheda.Modules.Projects.Integration;
 internal sealed class CustodyLedgerContract(
     DbContextOptions<ProjectsDbContext> options,
     ProjectsDbContext db,
-    IOptions<ProjectsOptions> settings,
     CompanyClock clock,
     ProjectsLog log) : ICustodyLedger
 {
+    /// <summary>The person's custody across every project (S13); <paramref name="projectId"/> is the record's project.</summary>
     public Task<decimal> BalanceAsync(int projectId, int holderUserId, CancellationToken cancellationToken) =>
-        CustodyQueries.BalanceAsync(db, projectId, holderUserId, cancellationToken);
+        CustodyQueries.BalanceAsync(db, holderUserId, cancellationToken);
 
     public Task<bool> CanHoldAsync(int projectId, int holderUserId, CancellationToken cancellationToken) =>
         db.ProjectMembers.AsNoTracking().AnyAsync(member => member.ProjectId == projectId && member.UserId == holderUserId && member.EndDate == null, cancellationToken);
@@ -36,14 +36,14 @@ internal sealed class CustodyLedgerContract(
         }
 
         await using var joined = await JoinAsync(transaction, cancellationToken);
-        if (!await CustodyLock.TryAcquireAsync(joined, outflow.ProjectId, outflow.HolderUserId, cancellationToken))
+        if (!await CustodyLock.TryAcquireAsync(joined, outflow.HolderUserId, cancellationToken))
         {
             throw new CustodyRefusedException(CustodyRefusedException.Busy, "This custody is being updated by someone else. Try again in a moment.");
         }
 
-        if (settings.Value.BlocksCustodyOverdraft)
+        // S13: a person's custody is never overdrawn, whatever the policy; the balance is theirs across every project.
         {
-            var balance = await CustodyQueries.BalanceAsync(joined, outflow.ProjectId, outflow.HolderUserId, cancellationToken);
+            var balance = await CustodyQueries.BalanceAsync(joined, outflow.HolderUserId, cancellationToken);
             if (outflow.Amount > balance)
             {
                 throw new CustodyRefusedException(
@@ -96,7 +96,7 @@ internal sealed class CustodyLedgerContract(
             return;
         }
 
-        if (!await CustodyLock.TryAcquireAsync(joined, entry!.ProjectId, entry.HolderUserId, cancellationToken))
+        if (!await CustodyLock.TryAcquireAsync(joined, entry!.HolderUserId, cancellationToken))
         {
             throw new CustodyRefusedException(CustodyRefusedException.Busy, "This custody is being updated by someone else. Try again in a moment.");
         }
@@ -104,7 +104,7 @@ internal sealed class CustodyLedgerContract(
         entry.Status = to;
         entry.UpdatedAt = clock.UtcNow;
         await joined.SaveChangesAsync(cancellationToken);
-        log.CustodyOutflowMoved(entry.ProjectId, entry.Id, sourceType, sourceId, to.ToString());
+        log.CustodyOutflowMoved(entry.ProjectId ?? 0, entry.Id, sourceType, sourceId, to.ToString());
     }
 
     private Task<ProjectsDbContext> JoinAsync(SharedTransaction transaction, CancellationToken cancellationToken) =>
@@ -132,7 +132,7 @@ internal sealed class CustodyFundingSource(
 
         await using var joined = await transaction.JoinAsync(options, ProjectsDatabase.Configure, joinedOptions => new ProjectsDbContext(joinedOptions), cancellationToken);
 
-        if (!await CustodyLock.TryAcquireAsync(joined, projectId, settlement.PayeeId, cancellationToken))
+        if (!await CustodyLock.TryAcquireAsync(joined, settlement.PayeeId, cancellationToken))
         {
             throw new PaymentNotPayableException("The custody is busy. Try again in a moment.");
         }
@@ -172,15 +172,24 @@ internal sealed class CustodyFundingSource(
 /// return of the same <c>projects.CustodyEntry</c> ledger the purchases and weekly payroll draw from, in Finance's
 /// transaction and under the custody's lock. One ledger per custody: nothing is kept twice.
 /// </summary>
-internal sealed class ProjectCustodyLedgerSource(
+internal class ProjectCustodyLedgerSource(
     DbContextOptions<ProjectsDbContext> options,
     ProjectsDbContext db,
-    IOptions<ProjectsOptions> settings,
     IEnumerable<IRecordDocuments> documents,
     CompanyClock clock,
     ProjectsLog log) : ICustodyLedgerSource
 {
-    public string Kind => CustodyAccountKinds.EngineerProject;
+    public virtual string Kind => CustodyAccountKinds.EngineerProject;
+
+    /// <summary>
+    /// The project the account's lines are read from: the project of a (legacy) engineer's project custody; <c>null</c>
+    /// for a person's custody (S13), which reads the holder's lines on every project.
+    /// </summary>
+    protected virtual int? Scope(int referenceId) => referenceId;
+
+    /// <summary>The project a transfer's money in or out is written against: none for a person's custody.</summary>
+    protected virtual int? ProjectOfWrite(int referenceId) => referenceId;
+
 
     /// <summary>
     /// The custody's period figures for the central custody page. Unsupported = approved purchases and expenses
@@ -194,7 +203,7 @@ internal sealed class ProjectCustodyLedgerSource(
             return CustodyActivity.Empty;
         }
 
-        var movements = (await CustodyQueries.MovementsAsync(db, referenceId, holder, cancellationToken)).Select(row => row.Movement).ToList();
+        var movements = (await CustodyQueries.MovementsAsync(db, Scope(referenceId), holder, cancellationToken)).Select(row => row.Movement).ToList();
         var evidence = await EvidenceAsync(movements, cancellationToken);
         var inPeriod = movements.Where(movement => !movement.Pending && movement.Date >= from && movement.Date <= to && movement.Status != nameof(CustodyEntryStatus.Released)).ToList();
         var spent = inPeriod.Where(movement => movement.Kind is null or CustodyEntryKind.Payroll or CustodyEntryKind.Payment or CustodyEntryKind.AdjustmentOut).ToList();
@@ -219,7 +228,7 @@ internal sealed class ProjectCustodyLedgerSource(
             return new CustodyStatementPage([], 0);
         }
 
-        var movements = (await CustodyQueries.MovementsAsync(db, referenceId, holder, cancellationToken)).Select(row => row.Movement)
+        var movements = (await CustodyQueries.MovementsAsync(db, Scope(referenceId), holder, cancellationToken)).Select(row => row.Movement)
             .Where(movement => (from == null || movement.Date >= from) && (to == null || movement.Date <= to))
             .OrderByDescending(movement => movement.Date).ThenByDescending(movement => movement.RecordedAt)
             .ToList();
@@ -229,7 +238,7 @@ internal sealed class ProjectCustodyLedgerSource(
             pageRows.Select(movement => new CustodyStatementLine(
                 movement.Date, movement.Type, movement.Status, movement.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? movement.Amount : -movement.Amount,
                 movement.SourceType, movement.SourceId, null, movement.Description,
-                movement.Kind is not null || evidence.Contains((movement.SourceType, movement.SourceId)), movement.RecordedBy, referenceId)).ToList(),
+                movement.Kind is not null || evidence.Contains((movement.SourceType, movement.SourceId)), movement.RecordedBy, movement.ProjectId)).ToList(),
             movements.Count);
     }
 
@@ -251,7 +260,7 @@ internal sealed class ProjectCustodyLedgerSource(
         return supported;
     }
 
-    public async Task<CustodyTarget?> FindAsync(int referenceId, int? holderUserId, CancellationToken cancellationToken)
+    public virtual async Task<CustodyTarget?> FindAsync(int referenceId, int? holderUserId, CancellationToken cancellationToken)
     {
         if (holderUserId is not { } holder)
         {
@@ -273,7 +282,7 @@ internal sealed class ProjectCustodyLedgerSource(
 
     public async Task<CustodyLedgerFigures> FiguresAsync(int referenceId, int? holderUserId, CancellationToken cancellationToken)
     {
-        var figures = CustodyBalance.Compute((await CustodyQueries.MovementsAsync(db, referenceId, holderUserId, cancellationToken)).Select(row => row.Movement));
+        var figures = CustodyBalance.Compute((await CustodyQueries.MovementsAsync(db, Scope(referenceId), holderUserId, cancellationToken)).Select(row => row.Movement));
 
         // Finance's figures: posted = what posted movements leave (received − returned − approved spending ± adjustments),
         // pending = cash spent on records not reviewed yet; Finance's available is posted − pending − reserved. The
@@ -295,14 +304,15 @@ internal sealed class ProjectCustodyLedgerSource(
         }
 
         await using var joined = await transaction.JoinAsync(options, ProjectsDatabase.Configure, joinedOptions => new ProjectsDbContext(joinedOptions), cancellationToken);
-        if (!await CustodyLock.TryAcquireAsync(joined, write.ReferenceId, holder, cancellationToken))
+        if (!await CustodyLock.TryAcquireAsync(joined, holder, cancellationToken))
         {
             throw new CustodyLedgerRefusedException(CustodyLedgerRefusedException.Busy, "This custody is being updated by someone else. Try again in a moment.");
         }
 
-        if (!cashIn && settings.Value.BlocksCustodyOverdraft)
+        // S13: money out of a person's custody must fit in what they hold across every project, whatever the policy.
+        if (!cashIn)
         {
-            var balance = await CustodyQueries.BalanceAsync(joined, write.ReferenceId, holder, cancellationToken);
+            var balance = await CustodyQueries.BalanceAsync(joined, holder, cancellationToken);
             if (write.Amount > balance)
             {
                 throw new CustodyLedgerRefusedException(CustodyLedgerRefusedException.Insufficient, $"The custody holds {Math.Max(balance, 0):0.00}, less than {write.Amount:0.00}.");
@@ -312,7 +322,7 @@ internal sealed class ProjectCustodyLedgerSource(
         var adjustment = write.SourceType == CustodyLedgerSources.Adjustment;
         var entry = new CustodyEntry
         {
-            ProjectId = write.ReferenceId,
+            ProjectId = ProjectOfWrite(write.ReferenceId),
             HolderUserId = holder,
             Kind = adjustment ? (cashIn ? CustodyEntryKind.AdjustmentIn : CustodyEntryKind.AdjustmentOut) : cashIn ? CustodyEntryKind.Funding : CustodyEntryKind.Return,
             Amount = write.Amount,
@@ -328,8 +338,51 @@ internal sealed class ProjectCustodyLedgerSource(
         };
         joined.CustodyEntries.Add(entry);
         await joined.SaveChangesAsync(cancellationToken);
-        log.CustodyTransferWritten(write.ActorUserId, write.ReferenceId, entry.Id, holder, write.SourceType, write.SourceId, entry.Kind.ToString());
+        log.CustodyTransferWritten(write.ActorUserId, entry.ProjectId ?? 0, entry.Id, holder, write.SourceType, write.SourceId, entry.Kind.ToString());
     }
 
     private static string? Clip(string? text, int maxLength) => text is null || text.Length <= maxLength ? text : text[..maxLength];
+}
+
+/// <summary>
+/// A person's own custody (S13: custody belongs to the employee, not to a project): kind Employee. One account per
+/// person; its ledger is the same <c>projects.CustodyEntry</c> and custody-paid records, read for the holder on every
+/// project. A transfer's money in or out has no project; each spending line keeps the project it was spent on.
+/// </summary>
+internal class EmployeeCustodyLedgerSource(
+    DbContextOptions<ProjectsDbContext> options,
+    ProjectsDbContext db,
+    IEnumerable<IRecordDocuments> documents,
+    IUserDirectory users,
+    CompanyClock clock,
+    ProjectsLog log) : ProjectCustodyLedgerSource(options, db, documents, clock, log)
+{
+    public override string Kind => CustodyAccountKinds.Employee;
+
+    protected override int? Scope(int referenceId) => null;
+
+    protected override int? ProjectOfWrite(int referenceId) => null;
+
+    /// <summary>The person, when they are an active user: a person's custody has no project to check.</summary>
+    public override async Task<CustodyTarget?> FindAsync(int referenceId, int? holderUserId, CancellationToken cancellationToken)
+    {
+        if (holderUserId is not { } holder || (await users.FindAsync([holder], cancellationToken)).GetValueOrDefault(holder) is not { IsActive: true } person)
+        {
+            return null;
+        }
+
+        return new CustodyTarget(referenceId, holder, person.NameAr, person.NameEn, null);
+    }
+}
+
+/// <summary>The Executive Manager's own custody (S12) on the same person ledger as every employee (S13).</summary>
+internal sealed class ExecutiveCustodyLedgerSource(
+    DbContextOptions<ProjectsDbContext> options,
+    ProjectsDbContext db,
+    IEnumerable<IRecordDocuments> documents,
+    IUserDirectory users,
+    CompanyClock clock,
+    ProjectsLog log) : EmployeeCustodyLedgerSource(options, db, documents, users, clock, log)
+{
+    public override string Kind => CustodyAccountKinds.Executive;
 }

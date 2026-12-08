@@ -45,7 +45,7 @@ internal sealed record FundingSummary(
 internal static class CustodyFundingEndpoints
 {
     /// <summary>The kinds that can give or receive funding: held by a person, spent freely. A payroll batch is earmarked, a vehicle has no holder user.</summary>
-    internal static readonly string[] EligibleKinds = [CustodyAccountKinds.Executive, CustodyAccountKinds.Accountant, CustodyAccountKinds.EngineerProject, CustodyAccountKinds.Office];
+    internal static readonly string[] EligibleKinds = [CustodyAccountKinds.Executive, CustodyAccountKinds.Employee, CustodyAccountKinds.Accountant, CustodyAccountKinds.EngineerProject, CustodyAccountKinds.Office];
 
     internal sealed record ProvidersResponse(IReadOnlyList<FundingAccountView> MyAccounts, IReadOnlyList<FundingAccountView> Providers, bool SeesBalances);
 

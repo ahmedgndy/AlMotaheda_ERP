@@ -4,8 +4,8 @@ namespace AlMotaheda.Modules.Finance.Contracts;
 
 /// <summary>The kinds of custody account Finance registers (<c>finance.CustodyAccount.Kind</c>). Stored by name.</summary>
 /// <remarks>
-/// Finance keeps the movements of <see cref="Accountant"/>, <see cref="Executive"/> and <see cref="PayrollBatch"/> accounts itself. The
-/// movements of an <see cref="EngineerProject"/> account are the project custody of the Projects module
+/// Finance keeps the movements of <see cref="Accountant"/> and <see cref="PayrollBatch"/> accounts itself. The
+/// movements of a person's custody (<see cref="Employee"/>, <see cref="Executive"/>; S13) and of a legacy <see cref="EngineerProject"/> account are the custody of the Projects module
 /// (<c>projects.CustodyEntry</c>) and those of a <see cref="Vehicle"/> account are the vehicle custody of the Fleet
 /// module (<c>fleet.VehicleCustodyEntry</c>), and those of an <see cref="Office"/> account are the office cash custody
 /// of the Office module (<c>office.OfficeLedgerEntry</c>): each module keeps one ledger for the money it answers for,
@@ -15,17 +15,27 @@ public static class CustodyAccountKinds
 {
     public const string Accountant = "Accountant";
     public const string PayrollBatch = "PayrollBatch";
+    /// <summary>Legacy (before S13): an engineer's custody on one project. No new one is opened; each was merged into its holder's <see cref="Employee"/> custody.</summary>
     public const string EngineerProject = "EngineerProject";
     public const string Vehicle = "Vehicle";
     public const string Office = "Office";
 
-    /// <summary>The Executive Manager's own custody (S12): held by an active Executive, no reference, one per Executive, ledgered by Finance like an accountant's.</summary>
+    /// <summary>The Executive Manager's own custody (S12): held by an active Executive, no reference, one per Executive, on the person ledger like an employee's (S13).</summary>
     public const string Executive = "Executive";
 
-    public static IReadOnlyList<string> All { get; } = [Accountant, PayrollBatch, EngineerProject, Vehicle, Office, Executive];
+    /// <summary>
+    /// An employee's own custody (S13): held by an active user, no reference, one per person, whatever their projects.
+    /// Ledgered by Projects for the holder on every project; each spending line keeps its project.
+    /// </summary>
+    public const string Employee = "Employee";
+
+    public static IReadOnlyList<string> All { get; } = [Accountant, PayrollBatch, EngineerProject, Vehicle, Office, Executive, Employee];
 
     /// <summary>Kinds whose movements live in <c>finance.CustodyMovement</c>.</summary>
-    public static bool IsLedgeredByFinance(string kind) => kind is Accountant or PayrollBatch or Executive;
+    public static bool IsLedgeredByFinance(string kind) => kind is Accountant or PayrollBatch;
+
+    /// <summary>A person's own custody (S13): one per person, never overdrawn, independent of projects.</summary>
+    public static bool IsPersonal(string kind) => kind is Employee or Executive;
 }
 
 /// <summary>

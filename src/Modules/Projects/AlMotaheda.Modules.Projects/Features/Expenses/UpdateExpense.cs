@@ -151,14 +151,14 @@ internal static class UpdateExpense
             return priceProblem;
         }
 
-        // Paid from the recorder's custody: the corrected amount is checked against the custody (its old amount left out).
+        // Paid from the recorder's custody: the corrected amount is checked against their custody (its old amount left out; S13: never overdrawn).
         var custody = fields!.Channel == PaymentChannel.Custody
-            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, expense.Id, options.Value.BlocksCustodyOverdraft,
+            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, expense.Id, block: true,
                 caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View), cancellationToken)
             : CustodySpend.None;
         if (custody.Problem is not null)
         {
-            log.ActionRefused(caller.UserId, nameof(UpdateExpense), "more than the custody holds (policy Block)");
+            log.ActionRefused(caller.UserId, nameof(UpdateExpense), "more than the custody holds (S13)");
             return custody.Problem;
         }
 

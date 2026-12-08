@@ -25,7 +25,8 @@ internal sealed record CustodyMovement(
     int? ProjectItemId,
     string Status,
     int RecordedBy,
-    DateTime RecordedAt);
+    DateTime RecordedAt,
+    int? ProjectId = null);
 
 /// <summary>What a custody line is, as the client shows it.</summary>
 internal static class CustodyMovementTypes
@@ -44,7 +45,7 @@ internal static class CustodyMovementTypes
     public const string Expense = "Expense";
 }
 
-/// <summary>The figures of one person's custody on one project.</summary>
+/// <summary>The figures of one person's custody (all projects), or of its lines on one project.</summary>
 /// <param name="Received">Fundings paid (cash in).</param>
 /// <param name="Returned">Cash handed back to the company.</param>
 /// <param name="SpentApproved">Purchases and expenses approved, and payroll confirmed: used and accepted.</param>
@@ -126,24 +127,28 @@ internal static class CustodyBalance
 }
 
 /// <summary>The custody queries, as <see cref="IQueryable{T}"/> so tests can prove they translate.</summary>
+/// <remarks>
+/// Custody belongs to the person (S13): the balance, the checks and the lock are the holder's across every project.
+/// Each line keeps the project it was spent on, so a project's screens filter by it (<c>projectId</c>).
+/// </remarks>
 internal static class CustodyQueries
 {
     /// <summary>
-    /// The custody entries (fundings, returns, payroll) of a project, of one holder or all, that still count:
-    /// released payroll is left out.
+    /// The custody entries (fundings, returns, payroll) of one holder or all, on one project or every project (and
+    /// none), that still count: released payroll is left out.
     /// </summary>
-    public static IQueryable<CustodyEntry> Entries(ProjectsDbContext db, int projectId, int? holderUserId) =>
+    public static IQueryable<CustodyEntry> Entries(ProjectsDbContext db, int? projectId, int? holderUserId) =>
         db.CustodyEntries.AsNoTracking()
-            .Where(entry => entry.ProjectId == projectId && entry.Status != CustodyEntryStatus.Released)
+            .Where(entry => (projectId == null || entry.ProjectId == projectId) && entry.Status != CustodyEntryStatus.Released)
             .Where(entry => holderUserId == null || entry.HolderUserId == holderUserId);
 
     /// <summary>
-    /// The purchases and site expenses paid from custody on a project (by their recorder), not rejected, with their
-    /// adjusted amount (approved corrections included).
+    /// The purchases and site expenses paid from custody (by their recorder), on one project or every project, not
+    /// rejected, with their adjusted amount (approved corrections included).
     /// </summary>
-    public static IQueryable<CustodyExpenseRow> Expenses(ProjectsDbContext db, int projectId, int? holderUserId) =>
+    public static IQueryable<CustodyExpenseRow> Expenses(ProjectsDbContext db, int? projectId, int? holderUserId) =>
         db.ProjectExpenses.AsNoTracking()
-            .Where(expense => expense.ProjectId == projectId && expense.Channel == PaymentChannel.Custody && expense.Status != ExpenseStatus.Rejected)
+            .Where(expense => (projectId == null || expense.ProjectId == projectId) && expense.Channel == PaymentChannel.Custody && expense.Status != ExpenseStatus.Rejected)
             .Where(expense => holderUserId == null || expense.CreatedBy == holderUserId)
             .Select(expense => new CustodyExpenseRow(
                 expense.Id,
@@ -155,11 +160,15 @@ internal static class CustodyQueries
                     .Sum(adjustment => (decimal?)adjustment.Amount) ?? 0),
                 expense.Kind == ExpenseKind.Supply ? expense.ItemName : expense.Description,
                 expense.ProjectItemId,
-                expense.CreatedAt));
+                expense.CreatedAt,
+                expense.ProjectId));
 
-    /// <summary>Every movement of a project's custodies (or one holder's), flat, for <see cref="CustodyBalance"/>.</summary>
+    /// <summary>
+    /// Every movement of the custodies (or one holder's), flat, for <see cref="CustodyBalance"/>: on one project, or on
+    /// every project with <paramref name="projectId"/> <c>null</c> (the person's whole custody).
+    /// </summary>
     public static async Task<IReadOnlyList<(int HolderUserId, CustodyMovement Movement)>> MovementsAsync(
-        ProjectsDbContext db, int projectId, int? holderUserId, CancellationToken cancellationToken)
+        ProjectsDbContext db, int? projectId, int? holderUserId, CancellationToken cancellationToken)
     {
         var entries = await Entries(db, projectId, holderUserId).ToListAsync(cancellationToken);
         var expenses = await Expenses(db, projectId, holderUserId).ToListAsync(cancellationToken);
@@ -167,30 +176,30 @@ internal static class CustodyQueries
         return entries
             .Select(entry => (entry.HolderUserId, new CustodyMovement(
                 entry.EntryDate, entry.Kind, entry.Kind.ToString(), entry.Amount, entry.Status == CustodyEntryStatus.Pending, entry.SourceType ?? nameof(CustodyEntry),
-                entry.SourceId ?? entry.Id, entry.Notes ?? entry.Reference, null, entry.Status.ToString(), entry.CreatedBy, entry.CreatedAt)))
+                entry.SourceId ?? entry.Id, entry.Notes ?? entry.Reference, null, entry.Status.ToString(), entry.CreatedBy, entry.CreatedAt, entry.ProjectId)))
             .Concat(expenses.Select(expense => (expense.HolderUserId, new CustodyMovement(
                 expense.Date, null, expense.Kind == ExpenseKind.Supply ? CustodyMovementTypes.Purchase : CustodyMovementTypes.Expense, expense.Amount, expense.Status != ExpenseStatus.Approved, nameof(ProjectExpense), expense.Id, expense.Description,
-                expense.ProjectItemId, expense.Status.ToString(), expense.HolderUserId, expense.CreatedAt))))
+                expense.ProjectItemId, expense.Status.ToString(), expense.HolderUserId, expense.CreatedAt, expense.ProjectId))))
             .ToList();
     }
 
-    /// <summary>What one holder has in hand on a project now.</summary>
-    public static async Task<decimal> BalanceAsync(ProjectsDbContext db, int projectId, int holderUserId, CancellationToken cancellationToken) =>
-        CustodyBalance.Compute((await MovementsAsync(db, projectId, holderUserId, cancellationToken)).Select(row => row.Movement)).Balance;
+    /// <summary>What one person has in hand now, across every project: the one balance their spending is checked against.</summary>
+    public static async Task<decimal> BalanceAsync(ProjectsDbContext db, int holderUserId, CancellationToken cancellationToken) =>
+        CustodyBalance.Compute((await MovementsAsync(db, null, holderUserId, cancellationToken)).Select(row => row.Movement)).Balance;
 }
 
 /// <summary>One record paid from custody.</summary>
 internal sealed record CustodyExpenseRow(
-    int Id, int HolderUserId, DateOnly Date, ExpenseKind Kind, ExpenseStatus Status, decimal Amount, string? Description, int? ProjectItemId, DateTime CreatedAt);
+    int Id, int HolderUserId, DateOnly Date, ExpenseKind Kind, ExpenseStatus Status, decimal Amount, string? Description, int? ProjectItemId, DateTime CreatedAt, int ProjectId);
 
 /// <summary>
-/// One custody's movements run one at a time: a purchase, a payroll outflow and a return each take this lock inside
-/// their transaction, so two of them can't both pass the balance check.
+/// One person's custody movements run one at a time: a purchase, a payroll outflow and a return each take this lock
+/// inside their transaction, so two of them can't both pass the balance check, on the same project or two.
 /// </summary>
 internal static class CustodyLock
 {
-    public static string Name(int projectId, int holderUserId) => $"AlMotaheda.Projects.Custody.{projectId}.{holderUserId}";
+    public static string Name(int holderUserId) => $"AlMotaheda.Projects.Custody.Person.{holderUserId}";
 
-    public static Task<bool> TryAcquireAsync(DbContext db, int projectId, int holderUserId, CancellationToken cancellationToken) =>
-        SqlAppLock.TryAcquireAsync(db, Name(projectId, holderUserId), cancellationToken);
+    public static Task<bool> TryAcquireAsync(DbContext db, int holderUserId, CancellationToken cancellationToken) =>
+        SqlAppLock.TryAcquireAsync(db, Name(holderUserId), cancellationToken);
 }

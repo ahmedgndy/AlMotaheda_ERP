@@ -18,7 +18,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody", "CustodyFundingRequests", "ExecutiveCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody", "CustodyFundingRequests", "ExecutiveCustody", "EmployeeCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -50,7 +50,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_PaymentRequest_Purpose] CHECK ([Purpose] IN ('SupplierInvoices', 'WorkerWages', 'SubcontractWork', 'SubcontractAdvance', 'EquipmentCost', 'Salaries', 'CustodyAdvance', 'CustodyReturn', 'OfficeCustodyAdvance'))")]
     [InlineData("CONSTRAINT [CK_TreasuryAccount_Account] CHECK ([Account] IN ('Bank', 'Cash'))")]
     [InlineData("CREATE UNIQUE INDEX [UX_TreasuryAccount_Account] ON [finance].[TreasuryAccount] ([Account])")]
-    [InlineData("CONSTRAINT [CK_CustodyAccount_Kind] CHECK ([Kind] IN ('Accountant', 'PayrollBatch', 'EngineerProject', 'Vehicle', 'Office', 'Executive'))")]
+    [InlineData("CONSTRAINT [CK_CustodyAccount_Kind] CHECK ([Kind] IN ('Accountant', 'PayrollBatch', 'EngineerProject', 'Vehicle', 'Office', 'Executive', 'Employee'))")]
     [InlineData("CREATE UNIQUE INDEX [UX_CustodyAccount_Active] ON [finance].[CustodyAccount] ([Kind], [HolderUserId], [ReferenceId]) WHERE [Status] = 'Active'")]
     [InlineData("[Number] AS CONCAT('CA-', REPLICATE('0', 6 - LEN([Id])), [Id]) PERSISTED")]
     [InlineData("CONSTRAINT [CK_CustodyMovement_Amount] CHECK ([Amount] <> 0)")]

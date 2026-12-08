@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Workspace;
 using AlMotaheda.Modules.Projects.Data;
 using Microsoft.EntityFrameworkCore;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
@@ -101,6 +102,7 @@ public sealed class ExpenseWorkflowTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync();
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 10_000m); // S13: custody spending needs the cash first
         var recorded = await api.RecordAsync(cast.Engineer, cast.ProjectId, ExpenseBody(450m, "Custody"));
 
         var noNote = await api.ReviewAsync(cast.Accountant, cast.ProjectId, recorded, "return");
@@ -188,6 +190,7 @@ public sealed class ExpenseWorkflowTests(SqlServerFixture database)
         var cast = await api.CastAsync();
         var supplier = await api.CreateSupplierAsync(cast.Executive, "Steel House", "Materials");
 
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 100_000m); // S13: custody spending needs the cash first
         var custody = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 10m, 100m, "Custody"));
         var credit = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 20m, 100m, "Credit"));
 
@@ -236,8 +239,10 @@ public sealed class ExpenseWorkflowTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync();
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
+        var lab = await api.CreateSupplierAsync(cast.Executive, "Cube Lab");
         var mine = await api.RecordAsync(cast.Engineer, cast.ProjectId, ExpenseBody(100m, "Custody"));
-        var theirs = await api.RecordAsync(cast.Manager, cast.ProjectId, ExpenseBody(200m, "Custody"));
+        var theirs = await api.RecordAsync(cast.Manager, cast.ProjectId, ExpenseBody(200m, "Credit", lab)); // the manager holds no custody here
 
         var list = await api.ListExpensesAsync(cast.Engineer, cast.ProjectId);
         Assert.Equal([mine.Id()], list.GetProperty("items").EnumerateArray().Select(item => item.Id()));

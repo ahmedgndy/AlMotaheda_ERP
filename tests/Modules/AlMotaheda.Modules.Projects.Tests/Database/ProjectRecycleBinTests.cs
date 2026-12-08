@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Workspace;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Features.Projects;
 using Microsoft.EntityFrameworkCore;
@@ -117,6 +118,7 @@ public sealed class ProjectRecycleBinTests(SqlServerFixture database)
         Assert.NotNull(stored.RestoredAt);
 
         // Work goes on as before.
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await EnsureStatus(await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/expenses", cast.Engineer, ExpenseBody(50m, "Custody")), HttpStatusCode.Created);
     }
 
@@ -176,6 +178,7 @@ public sealed class ProjectRecycleBinTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync("DEL-HIST-001");
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, ExpenseBody(75m, "Custody"));
         var empty = await api.CreateProjectAsync(cast.Executive, "DEL-EMPTY-001", cast.Executive.UserId);
         var inUse = await api.CreateProjectAsync(cast.Executive, "DEL-INUSE-001", cast.Executive.UserId);
@@ -214,6 +217,7 @@ public sealed class ProjectRecycleBinTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync("DEL-OLD-001");
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, ExpenseBody(75m, "Custody"));
         await EnsureStatus(await DeleteAsync(api, cast.Executive, cast.ProjectId), HttpStatusCode.OK);
 
@@ -240,12 +244,14 @@ public sealed class ProjectRecycleBinTests(SqlServerFixture database)
         await using var api = await ProjectsApi.StartAsync(database);
         var cast = await api.CastAsync("DEL-SCAN-001");
         var empty = await api.CreateProjectAsync(cast.Executive, "DEL-SCAN-002", cast.Executive.UserId);
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, ExpenseBody(10m, "Custody"));
 
         await using var scope = api.Access.App.Services.CreateAsyncScope();
         var retention = scope.ServiceProvider.GetRequiredService<ProjectRetention>();
         // The expense (and what it brought with it) is a record of the project; only the team list doesn't count.
-        Assert.StartsWith("projects.", await retention.FirstRecordAsync(cast.ProjectId, CancellationToken.None));
+        // S13: the custody funding comes first, so its treasury row (another module) may be the first record found.
+        Assert.NotNull(await retention.FirstRecordAsync(cast.ProjectId, CancellationToken.None));
         Assert.Null(await retention.FirstRecordAsync(empty.Id(), CancellationToken.None));
     }
 

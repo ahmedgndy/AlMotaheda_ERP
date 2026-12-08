@@ -316,6 +316,12 @@ violations, HR assignments and referrals, the GPS status page (truthful "no prov
   disbursements); a project's or vehicle's own entries are governed by their modules.
 - The payroll batch of kind `Salaries` reads the sheet's entitlement from HR but its distribution is one transfer;
   the sheet itself is still paid through the existing salary payment request.
+- Person custody (S13, decision 07): a payroll batch distribution to a person's custody (`Employee` or `Executive`,
+  or a legacy `EngineerProject` request that resolves to one) must name the project it pays (`destination.referenceId`,
+  validated as an existing project). The transfer carries that `ProjectId`, and the batch's per-project allocation
+  check runs against it as before.
+- The accountant's custody stays Finance-ledgered (`CustodyMovement`) and separate from the person ledger: an
+  accountant who also spends on site does so from an `Employee` custody of their own.
 
 ## 10. Sections 12 to 18 of the second brief (engineer, accountant, approvals, central page, audit)
 

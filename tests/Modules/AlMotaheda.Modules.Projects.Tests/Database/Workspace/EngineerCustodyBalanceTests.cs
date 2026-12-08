@@ -125,6 +125,7 @@ public sealed class EngineerCustodyBalanceTests(SqlServerFixture database)
         // An expense is always charged to its recorder's custody: there is no custody to name, so none can be swapped.
         var named = Expense(100m);
         named["holderUserId"] = team.EngineerId;
+        await api.FundAsync(other, team.Executive, team.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await api.RecordAsync(other, team.ProjectId, named);
         Assert.Equal(99_900m, (await MyCustodyAsync(api, team.Engineer, team.ProjectId)).Money("balance"));
     }
@@ -166,6 +167,26 @@ public sealed class EngineerCustodyBalanceTests(SqlServerFixture database)
         // The whole custody may be spent; a cent more may not.
         await api.RecordAsync(team.Engineer, team.ProjectId, Expense(100_000m));
         Assert.Equal(0m, (await MyCustodyAsync(api, team.Engineer, team.ProjectId)).Money("balance"));
+    }
+
+    [DatabaseFact]
+    public async Task An_engineer_who_leaves_the_project_keeps_the_custody_and_the_line_names_the_project()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var team = await FundedTeamAsync(api, "BDR-ECB-007");
+        var expense = await api.RecordAsync(team.Engineer, team.ProjectId, Expense(3_000m));
+
+        // S13: the Executive ends the engineer's membership (a reassignment); the custody stays the person's.
+        var member = await api.QueryAsync(db => db.ProjectMembers.AsNoTracking().SingleAsync(row => row.ProjectId == team.ProjectId && row.UserId == team.EngineerId));
+        var ended = await api.SendAsync(HttpMethod.Post, $"/api/projects/{team.ProjectId}/members/{member.Id}/end", team.Executive,
+            new { reason = "Moved to another site", rowVersion = Convert.ToBase64String(member.RowVersion) });
+        await EnsureStatus(ended, HttpStatusCode.OK);
+
+        var overview = await OverviewAsync(api, team.Engineer);
+        Assert.Equal(97_000m, overview.GetProperty("personCustody").Money("balance"));
+        var line = Assert.Single(overview.GetProperty("recentMovements").EnumerateArray(), row => row.GetProperty("sourceId").GetInt32() == expense.Id() && row.GetProperty("sourceType").GetString() == "ProjectExpense");
+        Assert.Equal(team.ProjectId, line.GetProperty("projectId").GetInt32());
+        Assert.Equal("BDR-ECB-007", line.GetProperty("projectCode").GetString());
     }
 
     [DatabaseFact]

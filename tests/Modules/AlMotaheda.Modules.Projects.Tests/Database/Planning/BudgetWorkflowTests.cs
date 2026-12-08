@@ -1,5 +1,6 @@
 using System.Net;
 using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Workspace;
 using AlMotaheda.Modules.Projects.Data;
 using Microsoft.EntityFrameworkCore;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
@@ -190,6 +191,7 @@ public sealed class BudgetWorkflowTests(SqlServerFixture database)
         // 100 bags × 150 on credit (approved, 5,000 paid), 10 bags waiting for review, and a lab test paid in cash.
         var supply = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 100m, 150m, "Credit"));
         await api.RecordAsync(cast.Engineer, cast.ProjectId, SupplyBody(supplier, 10m, 150m, "Credit"));
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 10_000m); // S13: custody spending needs the cash first
         await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, ExpenseBody(2_500m, "Custody"));
         await api.PaidAsync(cast.Accountant, cast.ProjectId, supplier, 5_000m, (supply.Id(), 5_000m));
 

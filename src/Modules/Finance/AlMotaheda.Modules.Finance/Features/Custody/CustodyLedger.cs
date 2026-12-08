@@ -114,8 +114,8 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
 
     public CustodyBalancePolicy Policy => policy;
 
-    /// <summary>Whether money out of <paramref name="account"/> must fit in what it has: under policy Block every custody; an Executive custody always (S12: never overdrawn).</summary>
-    public bool IsStrict(CustodyAccount account) => policy.Blocks || account.Kind == CustodyAccountKinds.Executive;
+    /// <summary>Whether money out of <paramref name="account"/> must fit in what it has: under policy Block every custody; a person's own custody always (S12, S13: never overdrawn).</summary>
+    public bool IsStrict(CustodyAccount account) => policy.Blocks || CustodyAccountKinds.IsPersonal(account.Kind);
 
     /// <summary>The module that keeps the ledger of <paramref name="kind"/>, or <c>null</c> when Finance keeps it.</summary>
     public ICustodyLedgerSource? SourceOf(string kind) =>
@@ -163,7 +163,7 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
         else
         {
             var source = SourceOf(account.Kind) ?? throw new InvalidOperationException($"No module keeps the ledger of {account.Kind} custody accounts.");
-            var figures = await source.FiguresAsync(account.ReferenceId!.Value, account.HolderUserId, cancellationToken);
+            var figures = await source.FiguresAsync(account.ReferenceId ?? 0, account.HolderUserId, cancellationToken);
             (posted, pending) = (figures.Posted, figures.Pending);
         }
 

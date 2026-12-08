@@ -67,8 +67,9 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         // their own statement and account (decision P5b).
         Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, $"/api/projects/{cast.ProjectId}/custody/{cast.Engineer.UserId}", cast.Engineer)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, $"/api/custody-accounts/{engineerAccount}", cast.Engineer)).StatusCode);
-        var statement = await Get(api, cast.Accountant, $"/api/projects/{cast.ProjectId}/custody/{cast.Engineer.UserId}");
-        var line = Assert.Single(statement.GetProperty("lines").EnumerateArray());
+        // S13: a funding is the person's, with no project: it is on their custody statement, not a project's lines.
+        var statement = await Get(api, cast.Accountant, $"/api/custody-accounts/{engineerAccount}");
+        var line = Assert.Single(statement.GetProperty("movements").EnumerateArray());
         Assert.Equal((2_000m, "CustodyTransfer"), (line.GetProperty("amount").GetDecimal(), line.GetProperty("sourceType").GetString()));
 
         // E: a week of approved labor on the project is owed, not paid: the transfer paid nobody.
@@ -208,15 +209,16 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         // The cash is in the engineer's custody, and their home page shows it (decision P5b), as the central custody page
         // below does.
         var afterReceipt = await Get(api, cast.Engineer, "/api/me/overview");
-        Assert.Equal(2_000m, Assert.Single(afterReceipt.GetProperty("custody").EnumerateArray()).GetProperty("balance").GetDecimal());
+        Assert.Equal(2_000m, afterReceipt.GetProperty("personCustody").GetProperty("balance").GetDecimal()); // S13: the person's one custody
         Assert.Equal(2_000m, afterReceipt.GetProperty("custodyBalanceTotal").GetDecimal());
 
         // The engineer buys 300 of cement in cash with no receipt filed, and the Accountant (projects Approve) approves it: spent, but unsupported until a document is linked.
         var expense = await CoreApi.RecordApprovedAsync(api, cast.Engineer, cast.Accountant, cast.ProjectId, CoreApi.ExpenseBody(300m, "Custody", changes: new() { ["expenseDate"] = Iso(today) }));
         var monitor = await Get(api, cast.Executive, $"/api/custody-monitor?{period}");
         var row = Assert.Single(monitor.GetProperty("items").EnumerateArray(), item => item.GetProperty("accountId").GetInt32() == engineerAccount);
-        Assert.Equal((1_700m, 2_000m, 300m, 300m, 1, "engineer", cast.ProjectId), (row.GetProperty("posted").GetDecimal(), row.GetProperty("receivedInPeriod").GetDecimal(), row.GetProperty("spentInPeriod").GetDecimal(),
-            row.GetProperty("unsupported").GetDecimal(), row.GetProperty("unsupportedCount").GetInt32(), row.GetProperty("holderRole").GetString(), row.GetProperty("projectId").GetInt32()));
+        Assert.Equal((1_700m, 2_000m, 300m, 300m, 1, "engineer"), (row.GetProperty("posted").GetDecimal(), row.GetProperty("receivedInPeriod").GetDecimal(), row.GetProperty("spentInPeriod").GetDecimal(),
+            row.GetProperty("unsupported").GetDecimal(), row.GetProperty("unsupportedCount").GetInt32(), row.GetProperty("holderRole").GetString()));
+        Assert.Equal(JsonValueKind.Null, row.GetProperty("projectId").ValueKind); // S13: the custody is the person's, not a project's
         var detail = await Get(api, cast.Executive, $"/api/custody-monitor/{engineerAccount}?{period}");
         var expenseLine = Assert.Single(detail.GetProperty("statement").EnumerateArray(), line => line.GetProperty("sourceType").GetString() == "ProjectExpense");
         Assert.Equal((-300m, false), (expenseLine.GetProperty("amount").GetDecimal(), expenseLine.GetProperty("hasEvidence").GetBoolean()));

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Workspace;
 using Microsoft.EntityFrameworkCore;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
 using static AlMotaheda.Modules.Projects.Tests.Database.Core.CoreApi;
@@ -21,6 +22,7 @@ public sealed class ProjectItemsTests(SqlServerFixture database)
         var steel = await api.CreateItemAsync(cast.Manager, cast.ProjectId, "Steel fixing", "SteelFixing");
 
         // Linked at recording, linked by hand later, a credit invoice paid in part, and a site expense with no supplier.
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 200_000m); // S13: custody spending needs the cash first
         var linked = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId,
             SupplyBody(supplier, 100m, 1_000m, "Custody", new() { ["projectItemId"] = concrete.Id() }));
         var loose = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(supplier, 50m, 1_000m, "Credit"));
@@ -114,6 +116,7 @@ public sealed class ProjectItemsTests(SqlServerFixture database)
         Assert.Equal("Concrete", renamedItem.GetProperty("nameEn").GetString());
 
         // A record is linked: the item can't be deleted any more, only deactivated.
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         var record = await api.RecordAsync(cast.Engineer, cast.ProjectId, SupplyBody(supplier, 1m, 10m, "Custody", new() { ["projectItemId"] = item.Id() }));
         var delete = await api.SendAsync(HttpMethod.Delete, $"/api/projects/{cast.ProjectId}/items/{item.Id()}", cast.Manager);
         Assert.Equal(HttpStatusCode.Conflict, delete.StatusCode);

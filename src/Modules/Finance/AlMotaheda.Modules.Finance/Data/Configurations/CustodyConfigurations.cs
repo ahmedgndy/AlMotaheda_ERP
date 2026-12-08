@@ -54,11 +54,11 @@ internal sealed class CustodyAccountConfiguration : IEntityTypeConfiguration<Cus
             table.HasCheckConstraint("CK_CustodyAccount_Kind", $"[Kind] IN ({SqlList.Of(CustodyAccountKinds.All)})");
             table.HasCheckConstraint("CK_CustodyAccount_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<CustodyAccountStatus>())})");
 
-            // What each kind must name: an accountant's custody has a holder and no reference; an engineer's project
+            // What each kind must name: an accountant's, an Executive's and an employee's custody have a holder and no reference; an engineer's project
             // custody and a payroll batch have both; a vehicle's has only the vehicle (its driver is in Fleet).
             table.HasCheckConstraint(
                 "CK_CustodyAccount_KindFields",
-                "([Kind] IN ('Accountant', 'Executive') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NULL) "
+                "([Kind] IN ('Accountant', 'Executive', 'Employee') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NULL) "
                 + "OR ([Kind] IN ('EngineerProject', 'PayrollBatch', 'Office') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NOT NULL) "
                 + "OR ([Kind] = 'Vehicle' AND [HolderUserId] IS NULL AND [ReferenceId] IS NOT NULL)");
             table.HasCheckConstraint(

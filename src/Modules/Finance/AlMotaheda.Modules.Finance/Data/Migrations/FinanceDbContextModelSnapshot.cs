@@ -118,9 +118,9 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
                         {
                             t.HasCheckConstraint("CK_CustodyAccount_Closed", "([Status] = 'Active' AND [ClosedAt] IS NULL AND [ClosedBy] IS NULL) OR ([Status] = 'Closed' AND [ClosedAt] IS NOT NULL AND [ClosedBy] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_CustodyAccount_Kind", "[Kind] IN ('Accountant', 'PayrollBatch', 'EngineerProject', 'Vehicle', 'Office', 'Executive')");
+                            t.HasCheckConstraint("CK_CustodyAccount_Kind", "[Kind] IN ('Accountant', 'PayrollBatch', 'EngineerProject', 'Vehicle', 'Office', 'Executive', 'Employee')");
 
-                            t.HasCheckConstraint("CK_CustodyAccount_KindFields", "([Kind] IN ('Accountant', 'Executive') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NULL) OR ([Kind] IN ('EngineerProject', 'PayrollBatch', 'Office') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NOT NULL) OR ([Kind] = 'Vehicle' AND [HolderUserId] IS NULL AND [ReferenceId] IS NOT NULL)");
+                            t.HasCheckConstraint("CK_CustodyAccount_KindFields", "([Kind] IN ('Accountant', 'Executive', 'Employee') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NULL) OR ([Kind] IN ('EngineerProject', 'PayrollBatch', 'Office') AND [HolderUserId] IS NOT NULL AND [ReferenceId] IS NOT NULL) OR ([Kind] = 'Vehicle' AND [HolderUserId] IS NULL AND [ReferenceId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_CustodyAccount_Status", "[Status] IN ('Active', 'Closed')");
                         });

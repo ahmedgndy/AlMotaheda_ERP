@@ -246,6 +246,7 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         var cast = await CastAsync(api, "ENG-WS-F");
         var (contractId, lineId) = await ApprovedContractAsync(api, cast, 40_000m, 100m, 400m);
         await ApprovedMeasurementAsync(api, cast, contractId, lineId, 5m);
+        await FundEngineerAsync(api, cast, 10_000m); // S13: custody cash is paid only from what the custody holds
 
         var key = Guid.NewGuid();
         var recorded = await RequestPaymentAsync(api, cast.Engineer, cast.ProjectId, contractId, "Custody", 1_500m, key);
@@ -286,6 +287,7 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         var cast = await CastAsync(api, "ENG-WS-G");
         var (contractId, lineId) = await ApprovedContractAsync(api, cast, 40_000m, 100m, 400m);
         await ApprovedMeasurementAsync(api, cast, contractId, lineId, 5m);
+        await FundEngineerAsync(api, cast, 10_000m); // S13: custody cash is paid only from what the custody holds
 
         var key = Guid.NewGuid();
         var answers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => RequestPaymentAsync(api, cast.Engineer, cast.ProjectId, contractId, "Custody", 1_000m, key)));
@@ -308,6 +310,7 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         var cast = await CastAsync(api, "ENG-WS-K");
         var (contractId, lineId) = await ApprovedContractAsync(api, cast, 40_000m, 100m, 400m);
         await ApprovedMeasurementAsync(api, cast, contractId, lineId, 10m);
+        await FundEngineerAsync(api, cast, 10_000m); // S13: custody cash is paid only from what the custody holds
 
         var before = await api.ItemTotalsAsync(cast.ProjectId);
         var recorded = await RequestPaymentAsync(api, cast.Engineer, cast.ProjectId, contractId, "Custody", 2_000m);
@@ -319,6 +322,15 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
         Assert.Equal(before.Sum(total => total.Cost), after.Sum(total => total.Cost));
         Assert.Equal(2_000m, item.Paid);
         Assert.DoesNotContain(after, total => total.ItemId == null && total.Cost > 0);
+    }
+
+    /// <summary>The engineer's custody receives cash (a funding the Executive pays), as on site before cash is paid out of it.</summary>
+    private static async Task FundEngineerAsync(ProjectsApi api, EngineerCast cast, decimal amount)
+    {
+        var asked = await api.SendAsync(HttpMethod.Post, $"/api/projects/{cast.ProjectId}/custody/fundings", cast.Engineer,
+            new { amount, method = "Cash", requestedDate = "2026-01-05", idempotencyKey = Guid.NewGuid().ToString() });
+        await EnsureStatus(asked, HttpStatusCode.Created);
+        await api.SettleAsync(cast.Accountant, await Json(asked));
     }
 
     private sealed record EngineerCast(Session Executive, Session Manager, int ManagerId, Session Engineer, int EngineerId, Session Accountant, int ProjectId, int CompanyId, int MainItemId);

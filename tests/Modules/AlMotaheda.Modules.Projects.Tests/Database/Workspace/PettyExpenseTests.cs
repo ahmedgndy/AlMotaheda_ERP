@@ -48,7 +48,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         var onePound = PettyBody(1m, "DrinkingWater", "Drinking water for the workers");
         onePound["status"] = "Approved";
         var water = await api.RecordAsync(team.Engineer, team.ProjectId, onePound);
-        var meals = await api.RecordAsync(team.Engineer, team.ProjectId, PettyBody(5_000m, "Meals", "Meals for the concrete pour team"));
+        var meals = await api.RecordAsync(team.Engineer, team.ProjectId, PettyBody(500m, "Meals", "Meals for the concrete pour team"));
         Assert.Equal("Recorded", water.GetProperty("status").GetString());
         Assert.Equal("Recorded", meals.GetProperty("status").GetString());
         Assert.Equal(0m, water.Money("recognized"));
@@ -57,7 +57,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         // Pending: nothing is a finalized deduction (the cash is shown as spent, waiting for review).
         var pending = await FiguresAsync(api, team.Accountant, team.ProjectId, team.EngineerId);
         Assert.Equal(0m, pending.Money("spentApproved"));
-        Assert.Equal(5_001m, pending.Money("spentPending"));
+        Assert.Equal(501m, pending.Money("spentPending"));
         Assert.Equal(1_000m, pending.Money("confirmedBalance"));
 
         // Rejected: counts nowhere.
@@ -132,6 +132,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var team = await api.TeamAsync("BDR-PET-003");
+        await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 1_000m); // S13: custody spending needs the cash first
         var recorded = await api.RecordAsync(team.Engineer, team.ProjectId, PettyBody(40m, "Consumables", "Nails and wire for the formwork"));
 
         // The engineer and, by default, the project manager have no projects Approve.
@@ -145,6 +146,16 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         Assert.True(item.GetProperty("canReview").GetBoolean());
         Assert.Equal(team.EngineerId, item.GetProperty("expense").GetProperty("recorder").GetProperty("userId").GetInt32());
 
+        // S13: the Executive's own custody holds cash (a funding to the person, no project) before they spend from it.
+        await api.QueryAsync(db =>
+        {
+            db.CustodyEntries.Add(new CustodyEntry
+            {
+                HolderUserId = team.Executive.UserId, Kind = CustodyEntryKind.Funding, Amount = 1_000m, EntryDate = new DateOnly(2026, 1, 5), Method = "Cash",
+                CreatedAt = DateTime.UtcNow, CreatedBy = team.Executive.UserId,
+            });
+            return db.SaveChangesAsync();
+        });
         var executiveOwn = await api.RecordAsync(team.Executive, team.ProjectId, PettyBody(10m));
         var own = await api.ReviewAsync(team.Executive, team.ProjectId, executiveOwn, "approve");
         Assert.Equal(HttpStatusCode.Conflict, own.StatusCode);
@@ -164,6 +175,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         await using var api = await ProjectsApi.StartAsync(database);
         var team = await api.TeamAsync("BDR-PET-004");
         var (_, outsider) = await api.CreateSignedInUserAsync(team.Executive, "engineer");
+        await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 1_000m); // S13: custody spending needs the cash first
         await api.RecordAsync(team.Engineer, team.ProjectId, PettyBody(25m));
 
         var refused = await api.SendAsync(HttpMethod.Post, $"/api/projects/{team.ProjectId}/expenses", outsider, PettyBody(25m));
@@ -195,6 +207,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
         Assert.Contains("channel", (await Json(credit)).GetProperty("errors").EnumerateObject().Select(field => field.Name));
         Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Get, "/api/petty-expenses?category=Lab", team.Engineer)).StatusCode);
 
+        await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 1_000m); // S13: custody spending needs the cash first
         var key = Guid.NewGuid();
         var first = await api.SendAsync(HttpMethod.Post, path, team.Engineer, PettyBody(35m, key: key));
         Assert.Equal(HttpStatusCode.Created, first.StatusCode);
@@ -209,6 +222,7 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
     {
         await using var api = await ProjectsApi.StartAsync(database);
         var team = await api.TeamAsync("BDR-PET-006");
+        await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 1_000m); // S13: custody spending needs the cash first
         var recorded = await api.RecordAsync(team.Engineer, team.ProjectId, PettyBody(60m));
 
         var decisions = await Task.WhenAll(

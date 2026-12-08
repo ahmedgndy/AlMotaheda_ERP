@@ -581,7 +581,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(500)");
 
-                    b.Property<int>("ProjectId")
+                    b.Property<int?>("ProjectId")
                         .HasColumnType("int");
 
                     b.Property<string>("Reference")
@@ -3615,8 +3615,7 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.HasOne("AlMotaheda.Modules.Projects.Data.Project", "Project")
                         .WithMany()
                         .HasForeignKey("ProjectId")
-                        .OnDelete(DeleteBehavior.NoAction)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.NoAction);
 
                     b.Navigation("Project");
                 });

@@ -24,18 +24,25 @@ internal static class CustodySpendCheck
     public static async Task<CustodySpend> CheckAsync(
         ProjectsDbContext db, int projectId, int holderUserId, decimal amount, int? existingExpenseId, bool block, bool showBalance, CancellationToken cancellationToken)
     {
+        _ = projectId; // The record's project; the balance is the person's across every project (S13).
+        return await CheckPersonAsync(db, holderUserId, amount, existingExpenseId, block, showBalance, cancellationToken);
+    }
+
+    private static async Task<CustodySpend> CheckPersonAsync(
+        ProjectsDbContext db, int holderUserId, decimal amount, int? existingExpenseId, bool block, bool showBalance, CancellationToken cancellationToken)
+    {
         IDbContextTransaction? transaction = null;
         if (block)
         {
             transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-            if (!await CustodyLock.TryAcquireAsync(db, projectId, holderUserId, cancellationToken))
+            if (!await CustodyLock.TryAcquireAsync(db, holderUserId, cancellationToken))
             {
                 await transaction.DisposeAsync();
                 return new CustodySpend(null, Common.ProjectProblems.TryAgainLater(), false);
             }
         }
 
-        var movements = (await CustodyQueries.MovementsAsync(db, projectId, holderUserId, cancellationToken))
+        var movements = (await CustodyQueries.MovementsAsync(db, null, holderUserId, cancellationToken))
             .Select(row => row.Movement)
             .Where(movement => !(movement.SourceType == nameof(ProjectExpense) && movement.SourceId == existingExpenseId));
         var balance = CustodyBalance.Compute(movements).Balance;

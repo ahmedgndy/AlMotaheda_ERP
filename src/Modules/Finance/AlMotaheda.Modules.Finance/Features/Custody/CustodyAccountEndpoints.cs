@@ -8,6 +8,7 @@ using AlMotaheda.Modules.Finance.Data;
 using AlMotaheda.Modules.Finance.Data.Configurations;
 using AlMotaheda.Modules.Finance.Requests;
 using AlMotaheda.Modules.Finance.Security;
+using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -48,14 +49,17 @@ internal sealed record CustodyAccountView(
 internal sealed record CustodyMovementView(
     long Id, DateOnly EntryDate, string Kind, string Status, decimal Amount, decimal BalanceAfter, string SourceType, int SourceId,
     int? TransferId, int? PaymentRequestId, long? ReversesMovementId, string? Reason, string? Reference, DateTime CreatedAt, PersonView? CreatedBy,
-    FundingLink? Funding = null);
+    FundingLink? Funding = null, MovementProjectView? Project = null);
+
+/// <summary>The project a line of a person's custody was spent on (S13), kept even when the project was deleted later.</summary>
+internal sealed record MovementProjectView(int Id, string? Code, string? NameAr, string? NameEn);
 
 /// <summary>On a statement line of a funding (S9): which way it went, the other person, and the transfer both statements share.</summary>
 /// <param name="Direction"><c>In</c> (تمويل وارد من) or <c>Out</c> (تمويل صادر إلى).</param>
 internal sealed record FundingLink(string Direction, PersonView? Counterparty, int CounterpartyAccountId, int TransferId, string TransferNumber, string Status);
 
 /// <summary>Who may see and do what on a custody account, and the views, shared by every custody slice.</summary>
-internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers ledgers, IUserDirectory users)
+internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers ledgers, IUserDirectory users, IProjectDirectory projects)
 {
     /// <summary>The holder sees their own account; a custody reviewer or anyone who sees the ledger sees every account.</summary>
     public static bool MaySee(FinanceCaller caller, CustodyAccount account) =>
@@ -67,7 +71,7 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
 
     public static string LedgerOwnerOf(string kind) => kind switch
     {
-        CustodyAccountKinds.EngineerProject => "Projects",
+        CustodyAccountKinds.EngineerProject or CustodyAccountKinds.Employee or CustodyAccountKinds.Executive => "Projects",
         CustodyAccountKinds.Vehicle => "Fleet",
         CustodyAccountKinds.Office => "Office",
         _ => "Finance",
@@ -107,8 +111,16 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
         return views;
     }
 
+    /// <summary>The most lines a person's custody statement returns at once (newest kept).</summary>
+    public const int PersonStatementLimit = 500;
+
     public async Task<IReadOnlyList<CustodyMovementView>> StatementAsync(CustodyAccount account, CancellationToken cancellationToken)
     {
+        if (CustodyAccountKinds.IsPersonal(account.Kind))
+        {
+            return await PersonStatementAsync(account, cancellationToken);
+        }
+
         if (!account.IsLedgeredByFinance)
         {
             return [];
@@ -154,6 +166,49 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
         }
 
         return lines;
+    }
+
+    /// <summary>
+    /// A person's custody (S13), oldest first with the running balance: every line of their custody on every project
+    /// (fundings, returns, purchases, expenses, wages, payments), each with the project it was spent on.
+    /// </summary>
+    private async Task<IReadOnlyList<CustodyMovementView>> PersonStatementAsync(CustodyAccount account, CancellationToken cancellationToken)
+    {
+        var page = await ledgers.StatementPageAsync(account, null, null, 1, PersonStatementLimit, cancellationToken);
+        var lines = page.Lines.Reverse().ToList();
+        var transferIds = lines.Where(line => line.SourceType is CustodyLedgerSources.Transfer or CustodyLedgerSources.TransferReversal).Select(line => line.SourceId).Distinct().ToList();
+        var transfers = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transferIds.Contains(transfer.Id))
+            .Select(transfer => new { transfer.Id, transfer.Number, transfer.Status, transfer.SourceAccountId, transfer.DestinationAccountId })
+            .ToDictionaryAsync(transfer => transfer.Id, cancellationToken);
+        var otherIds = transfers.Values.SelectMany(transfer => new[] { transfer.SourceAccountId, transfer.DestinationAccountId }).OfType<int>().Distinct().ToList();
+        var otherHolders = await db.CustodyAccounts.AsNoTracking().Where(other => otherIds.Contains(other.Id)).ToDictionaryAsync(other => other.Id, other => other.HolderUserId, cancellationToken);
+        var people = await users.FindAsync(lines.Select(line => line.ActorUserId).Concat(otherHolders.Values).OfType<int>().Distinct().ToList(), cancellationToken);
+        var names = await projects.FindAsync(lines.Select(line => line.ProjectId).OfType<int>().Distinct().ToList(), cancellationToken);
+
+        decimal balance = 0;
+        var views = new List<CustodyMovementView>();
+        foreach (var (line, index) in lines.Select((line, index) => (line, index)))
+        {
+            balance += line.Amount;
+            var transfer = line.SourceType is CustodyLedgerSources.Transfer or CustodyLedgerSources.TransferReversal ? transfers.GetValueOrDefault(line.SourceId) : null;
+            FundingLink? link = null;
+            if (transfer is not null)
+            {
+                var incoming = line.Amount > 0;
+                var otherId = incoming ? transfer.SourceAccountId : transfer.DestinationAccountId;
+                link = new FundingLink(incoming ? "In" : "Out", otherId is { } id ? Person(otherHolders.GetValueOrDefault(id), people) : null, otherId ?? 0, transfer.Id, transfer.Number, transfer.Status.ToString());
+            }
+
+            var project = line.ProjectId is { } projectId
+                ? names.TryGetValue(projectId, out var name) ? new MovementProjectView(projectId, name.Code, name.NameAr, name.NameEn) : new MovementProjectView(projectId, null, null, null)
+                : null;
+            views.Add(new CustodyMovementView(
+                index + 1, line.EntryDate, line.Kind, line.Status, line.Amount, balance, line.SourceType, line.SourceId, transfer?.Id, null, null,
+                line.Notes, line.Reference, line.EntryDate.ToDateTime(TimeOnly.MinValue, DateTimeKind.Utc), Person(line.ActorUserId, people), link, project));
+        }
+
+        return views;
     }
 
     public static PersonView? Person(int? userId, IReadOnlyDictionary<int, UserSummary> people) =>
@@ -294,6 +349,14 @@ internal static class CustodyAccountEndpoints
         decimal? Sum(string kind) => account.IsLedgeredByFinance && view.Posted is not null
             ? Math.Abs(movements.Where(line => line.Kind == kind && line.Status == nameof(CustodyMovementStatus.Posted)).Sum(line => line.Amount))
             : null;
+        if (CustodyAccountKinds.IsPersonal(account.Kind) && view.Posted is not null)
+        {
+            // A person's custody (S13): transfers in and out are its fundings and returns written by Finance.
+            var moves = movements.Where(line => line.SourceType is CustodyLedgerSources.Transfer or CustodyLedgerSources.TransferReversal).ToList();
+            return new AccountResponse(view, movements, policy,
+                moves.Where(line => line.Amount > 0).Sum(line => line.Amount), Math.Abs(moves.Where(line => line.Amount < 0).Sum(line => line.Amount)));
+        }
+
         return new AccountResponse(view, movements, policy, Sum(nameof(CustodyMovementKind.TransferIn)), Sum(nameof(CustodyMovementKind.TransferOut)));
     }
 
@@ -546,17 +609,22 @@ internal static class CustodyAccountOpening
 
                 break;
 
-            case CustodyAccountKinds.EngineerProject:
+            case CustodyAccountKinds.Employee:
                 if (holderUserId is null)
                 {
-                    errors.Add("holderUserId", "An engineer's project custody needs its holder.");
+                    errors.Add("holderUserId", "An employee's custody needs its holder.");
                 }
 
-                if (referenceId is null)
+                if (referenceId is not null)
                 {
-                    errors.Add("referenceId", "An engineer's project custody needs its project (referenceId).");
+                    errors.Add("referenceId", "An employee's custody belongs to the person, not to a project: it has no reference.");
                 }
 
+                break;
+
+            case CustodyAccountKinds.EngineerProject:
+                // S13: custody belongs to the employee. A custody per project is no longer opened.
+                errors.Add("kind", "Custody belongs to the employee: open their Employee custody instead of a project custody.");
                 break;
 
             case CustodyAccountKinds.Office:
@@ -595,6 +663,10 @@ internal static class CustodyAccountOpening
             else if (kind == CustodyAccountKinds.Executive && found.RoleCode != AccessRoles.Executive)
             {
                 errors.Add("holderUserId", "An Executive custody is held by an Executive.");
+            }
+            else if (kind == CustodyAccountKinds.Employee && found.RoleCode == AccessRoles.Executive)
+            {
+                errors.Add("holderUserId", "The Executive's custody is their Executive custody.");
             }
             else
             {
@@ -640,8 +712,18 @@ internal static class CustodyAccountOpening
             HolderUserId = holderUserId,
             ReferenceId = referenceId,
             ParentAccountId = parentAccountId,
-            NameAr = nameAr ?? (kind == CustodyAccountKinds.Executive ? $"عهدة المدير التنفيذي – {targetAr}" : targetAr) ?? kind,
-            NameEn = nameEn ?? (kind == CustodyAccountKinds.Executive ? $"Executive custody – {targetEn}" : targetEn) ?? kind,
+            NameAr = nameAr ?? (kind switch
+            {
+                CustodyAccountKinds.Executive => $"عهدة المدير التنفيذي – {targetAr}",
+                CustodyAccountKinds.Employee => $"عهدة {targetAr}",
+                _ => targetAr,
+            }) ?? kind,
+            NameEn = nameEn ?? (kind switch
+            {
+                CustodyAccountKinds.Executive => $"Executive custody – {targetEn}",
+                CustodyAccountKinds.Employee => $"{targetEn} custody",
+                _ => targetEn,
+            }) ?? kind,
             Notes = notes,
             OpenedAt = now,
             OpenedBy = actorUserId,

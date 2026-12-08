@@ -1,7 +1,7 @@
 namespace AlMotaheda.Modules.Projects.Data;
 
 /// <summary>
-/// One movement of a person's cash custody ("العهدة") on one project, other than the purchases recorded as project
+/// One movement of a person's cash custody ("العهدة"), tagged with the project it was spent on when it has one, other than the purchases recorded as project
 /// expenses (those are read from <see cref="ProjectExpense"/> itself, channel Custody, by their recorder).
 /// </summary>
 /// <remarks>
@@ -17,8 +17,12 @@ internal sealed class CustodyEntry
 {
     public int Id { get; set; }
 
-    public int ProjectId { get; set; }
-    public Project Project { get; set; } = null!;
+    /// <summary>
+    /// The project the movement was for: the project a purchase, wages or a payment were spent on. A funding or a
+    /// return of the person's custody (S13: custody belongs to the employee) has none; older fundings keep theirs.
+    /// </summary>
+    public int? ProjectId { get; set; }
+    public Project? Project { get; set; }
 
     /// <summary>The person whose custody it is (an <c>access.User</c>).</summary>
     public int HolderUserId { get; set; }

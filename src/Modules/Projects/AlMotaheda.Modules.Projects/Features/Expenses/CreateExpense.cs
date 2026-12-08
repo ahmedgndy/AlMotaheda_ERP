@@ -160,14 +160,14 @@ internal static class CreateExpense
             return priceProblem;
         }
 
-        // Paid from the recorder's custody: checked against what the custody holds (policy Block refuses, Warn saves).
+        // Paid from the recorder's custody: checked against what their custody holds across every project (S13: never overdrawn).
         var custody = fields!.Channel == PaymentChannel.Custody
-            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, null, options.Value.BlocksCustodyOverdraft,
+            ? await CustodySpendCheck.CheckAsync(db, projectId, caller.UserId, fields.Amount, null, block: true,
                 caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View), cancellationToken)
             : CustodySpend.None;
         if (custody.Problem is not null)
         {
-            log.ActionRefused(caller.UserId, nameof(CreateExpense), "more than the custody holds (policy Block)");
+            log.ActionRefused(caller.UserId, nameof(CreateExpense), "more than the custody holds (S13)");
             return custody.Problem;
         }
 

@@ -35,7 +35,9 @@ internal static class PersonalOverview
 
     internal sealed record PendingExpenseRow(int ProjectId, int ExpenseId, string Kind, DateOnly ExpenseDate, decimal Amount, string Status, string? Description, string? ReviewNote);
 
-    internal sealed record MovementRow(int ProjectId, DateOnly Date, string Type, decimal Amount, bool Pending, string Status, string SourceType, int SourceId, string? Description, DateTime RecordedAt);
+    /// <param name="ProjectId">The project the line was spent on; 0 for a funding or a return of the person's own custody (S13), so older apps still read it.</param>
+    /// <param name="ProjectCode">That project's code, kept on the person's own line after they leave the project or it is deleted (S13).</param>
+    internal sealed record MovementRow(int ProjectId, DateOnly Date, string Type, decimal Amount, bool Pending, string Status, string SourceType, int SourceId, string? Description, DateTime RecordedAt, string? ProjectCode = null);
 
     internal sealed record SectionView(string Section, IReadOnlyDictionary<string, decimal> Figures, IReadOnlyList<PersonalOverviewItem> Items);
 
@@ -51,7 +53,8 @@ internal static class PersonalOverview
         IReadOnlyList<SectionView> Sections,
         string BalancePolicy,
         IReadOnlyList<MovementRow>? PendingSettlements = null,
-        IReadOnlyList<RejectedExpenseRow>? RejectedExpenses = null);
+        IReadOnlyList<RejectedExpenseRow>? RejectedExpenses = null,
+        CustodyRow? PersonCustody = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapGet("/me/overview", HandleAsync)
@@ -86,8 +89,8 @@ internal static class PersonalOverview
         // it the caller gets their projects, requests and sections, and the custody queries are skipped.
         var seesCustody = caller.Principal.HasPermission(CustodyPermissions.Module, PermissionAction.View);
         var projectIds = memberships.Select(row => row.ProjectId).ToList();
-        var holding = !seesCustody ? [] : await db.CustodyEntries.AsNoTracking().Where(entry => entry.HolderUserId == me && !projectIds.Contains(entry.ProjectId))
-            .Join(visible, entry => entry.ProjectId, project => project.Id, (entry, project) => project.Id).Distinct().ToListAsync(cancellationToken);
+        var holding = !seesCustody ? [] : await db.CustodyEntries.AsNoTracking().Where(entry => entry.HolderUserId == me && entry.ProjectId != null && !projectIds.Contains(entry.ProjectId.Value))
+            .Join(visible, entry => entry.ProjectId!.Value, project => project.Id, (entry, project) => project.Id).Distinct().ToListAsync(cancellationToken);
         var codes = memberships.ToDictionary(row => row.ProjectId, row => row.Code);
         foreach (var code in await visible.Where(project => holding.Contains(project.Id)).Select(project => new { project.Id, project.Code }).ToListAsync(cancellationToken))
         {
@@ -106,8 +109,21 @@ internal static class PersonalOverview
 
             var figures = CustodyBalance.Compute(rows);
             custody.Add(new CustodyRow(projectId, codes[projectId], figures.Received, figures.Returned, figures.SpentApproved, figures.SpentPending, figures.Adjusted, figures.Balance, figures.PendingCount, rows.Max(row => row.Date), figures.ConfirmedBalance));
-            movements.AddRange(rows.Select(row => new MovementRow(projectId, row.Date, row.Type, row.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? row.Amount : -row.Amount, row.Pending, row.Status, row.SourceType, row.SourceId, row.Description, row.RecordedAt)));
         }
+
+        // S13: the custody is the person's. The balance and the movements are their whole custody (fundings to the
+        // person have no project; each spending line keeps its project); the rows above are what each project used.
+        var person = seesCustody ? (await CustodyQueries.MovementsAsync(db, null, me, cancellationToken)).Select(row => row.Movement).ToList() : [];
+        var personFigures = CustodyBalance.Compute(person);
+        // The person's own lines name their project even when the person left it or it was deleted (S13).
+        var spentOn = person.Where(row => row.ProjectId is { } id && !codes.ContainsKey(id)).Select(row => row.ProjectId!.Value).Distinct().ToList();
+        foreach (var code in spentOn.Count == 0 ? [] : await db.Projects.AsNoTracking().Where(project => spentOn.Contains(project.Id)).Select(project => new { project.Id, project.Code }).ToListAsync(cancellationToken))
+        {
+            codes[code.Id] = code.Code;
+        }
+
+        movements.AddRange(person.Select(row => new MovementRow(row.ProjectId ?? 0, row.Date, row.Type, row.Kind is { } kind && CustodyEntryKinds.IsCashIn(kind) ? row.Amount : -row.Amount, row.Pending, row.Status, row.SourceType, row.SourceId, row.Description, row.RecordedAt,
+            row.ProjectId is { } project ? codes.GetValueOrDefault(project) : null)));
 
         var pending = await db.ProjectExpenses.AsNoTracking()
             .Where(expense => expense.CreatedBy == me && projectIds.Contains(expense.ProjectId) && (expense.Status == ExpenseStatus.Recorded || expense.Status == ExpenseStatus.Returned))
@@ -147,7 +163,8 @@ internal static class PersonalOverview
         var waiting = movements.Where(row => row.Pending).OrderBy(row => row.Date).ThenBy(row => row.RecordedAt).ThenBy(row => row.SourceId).ToList();
 
         return TypedResults.Ok(new Response(
-            me, clock.Today, memberships, custody, custody.Sum(row => row.Balance), custody.Sum(row => row.SpentPending), pending,
-            movements.OrderByDescending(row => row.Date).ThenByDescending(row => row.RecordedAt).ThenByDescending(row => row.SourceType).ThenByDescending(row => row.SourceId).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting, rejectedRows));
+            me, clock.Today, memberships, custody, personFigures.Balance, personFigures.SpentPending, pending,
+            movements.OrderByDescending(row => row.Date).ThenByDescending(row => row.RecordedAt).ThenByDescending(row => row.SourceType).ThenByDescending(row => row.SourceId).Take(Limit).ToList(), sections, settings.Value.CustodyBalanceCheck, waiting, rejectedRows,
+            person.Count == 0 ? null : new CustodyRow(0, string.Empty, personFigures.Received, personFigures.Returned, personFigures.SpentApproved, personFigures.SpentPending, personFigures.Adjusted, personFigures.Balance, personFigures.PendingCount, person.Max(row => row.Date), personFigures.ConfirmedBalance)));
     }
 }

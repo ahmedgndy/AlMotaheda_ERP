@@ -147,9 +147,17 @@ internal static class CustodyEndpoints
             byHolder[caller.UserId] = [];
         }
 
+        // Each holder's figures are their custody across every project (S13: custody belongs to the person); the
+        // totals below stay this project's own lines.
         var names = await users.FindAsync(byHolder.Keys.ToList(), cancellationToken);
+        var persons = new Dictionary<int, List<CustodyMovement>>();
+        foreach (var holder in byHolder.Keys)
+        {
+            persons[holder] = (await CustodyQueries.MovementsAsync(db, null, holder, cancellationToken)).Select(row => row.Movement).ToList();
+        }
+
         var items = byHolder
-            .Select(pair => CustodySummaryView.From(pair.Key, names.GetValueOrDefault(pair.Key), pair.Value))
+            .Select(pair => CustodySummaryView.From(pair.Key, names.GetValueOrDefault(pair.Key), persons[pair.Key]))
             .OrderByDescending(item => item.HolderUserId == caller.UserId)
             .ThenBy(item => item.HolderNameEn)
             .ToList();
@@ -213,8 +221,10 @@ internal static class CustodyEndpoints
             })
             .ToList();
 
+        // The figures are the person's whole custody (S13); the lines are this project's.
+        var person = (await CustodyQueries.MovementsAsync(db, null, holderUserId, cancellationToken)).Select(row => row.Movement).ToList();
         return TypedResults.Ok(new AccountResponse(
-            CustodySummaryView.From(holderUserId, names.GetValueOrDefault(holderUserId), movements), lines, options.Value.CustodyBalanceCheck));
+            CustodySummaryView.From(holderUserId, names.GetValueOrDefault(holderUserId), person), lines, options.Value.CustodyBalanceCheck));
     }
 
     internal sealed record FundingRequest(
@@ -413,12 +423,12 @@ internal static class CustodyEndpoints
         }
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
-        if (!await CustodyLock.TryAcquireAsync(db, projectId, holderUserId, cancellationToken))
+        if (!await CustodyLock.TryAcquireAsync(db, holderUserId, cancellationToken))
         {
             return ProjectProblems.TryAgainLater();
         }
 
-        var balance = await CustodyQueries.BalanceAsync(db, projectId, holderUserId, cancellationToken);
+        var balance = await CustodyQueries.BalanceAsync(db, holderUserId, cancellationToken);
         if (amount > balance)
         {
             return CustodyProblems.ReturnAboveBalance(balance);
@@ -465,7 +475,7 @@ internal static class CustodyEndpoints
         return entry is null
             ? null
             : new ReturnView(entry.Id, entry.HolderUserId, entry.Amount, entry.EntryDate, entry.Method,
-                await CustodyQueries.BalanceAsync(db, projectId, entry.HolderUserId, cancellationToken));
+                await CustodyQueries.BalanceAsync(db, entry.HolderUserId, cancellationToken));
     }
 }
 

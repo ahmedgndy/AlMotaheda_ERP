@@ -8,6 +8,7 @@ using AlMotaheda.Modules.Finance.Data;
 using AlMotaheda.Modules.Finance.Data.Configurations;
 using AlMotaheda.Modules.Finance.Features.Payroll;
 using AlMotaheda.Modules.Finance.Security;
+using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
@@ -208,10 +209,11 @@ internal static class CustodyTransferEndpoints
         PayrollBatchRules batches,
         IUserDirectory users,
         IExecutiveCheck executives,
+        IProjectDirectory projects,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken) =>
-        CreateAsync(request, null, httpContext, db, ledgers, workflow, batches, users, executives, clock, log, cancellationToken);
+        CreateAsync(request, null, httpContext, db, ledgers, workflow, batches, users, executives, projects, clock, log, cancellationToken);
 
     /// <summary>
     /// A top-up: the caller answers for the account (<see cref="CustodyLedgers.IsAccountableAsync"/>) and asks for cash
@@ -227,6 +229,7 @@ internal static class CustodyTransferEndpoints
         PayrollBatchRules batches,
         IUserDirectory users,
         IExecutiveCheck executives,
+        IProjectDirectory projects,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken)
@@ -282,7 +285,7 @@ internal static class CustodyTransferEndpoints
             new EndpointRequest("Custody", null, parentId, null, null, null),
             new EndpointRequest("Custody", null, account.Id, null, null, null),
             request.Amount, PaymentPurposes.CustodyAdvance, null, null, request.Notes, null, null, request.IdempotencyKey);
-        return await CreateAsync(body, account.Id, httpContext, db, ledgers, workflow, batches, users, executives, clock, log, cancellationToken);
+        return await CreateAsync(body, account.Id, httpContext, db, ledgers, workflow, batches, users, executives, projects, clock, log, cancellationToken);
     }
 
     /// <param name="topUpOf">Set for a top-up the caller may ask for (checked by <see cref="TopUpAsync"/>): the source is
@@ -297,6 +300,7 @@ internal static class CustodyTransferEndpoints
         PayrollBatchRules batches,
         IUserDirectory users,
         IExecutiveCheck executives,
+        IProjectDirectory projects,
         CompanyClock clock,
         FinanceLog log,
         CancellationToken cancellationToken)
@@ -413,6 +417,19 @@ internal static class CustodyTransferEndpoints
             }
         }
 
+        // S13: the project a transfer is for is context, never the custody's own: a legacy project custody names it, or
+        // the sender names one with a person's custody (destination.referenceId). Payroll allocations and reports read it.
+        var namedProject = destinationAccount is { Kind: CustodyAccountKinds.EngineerProject } ? destinationAccount.ReferenceId
+            : destinationAccount is not null && CustodyAccountKinds.IsPersonal(destinationAccount.Kind)
+              && destination.AccountKind is CustodyAccountKinds.EngineerProject or CustodyAccountKinds.Employee ? destination.ReferenceId
+            : sourceAccount is { Kind: CustodyAccountKinds.EngineerProject } ? sourceAccount.ReferenceId : null;
+        if (namedProject is { } named && destinationAccount is not { Kind: CustodyAccountKinds.EngineerProject } && sourceAccount is not { Kind: CustodyAccountKinds.EngineerProject }
+            && !(await projects.FindAsync([named], cancellationToken)).ContainsKey(named))
+        {
+            errors.Add("destination.referenceId", "The project was not found.");
+            return FinanceProblems.Validation(errors);
+        }
+
         // A return goes up: to the parent, the treasury, or any account a reviewer names.
         if (purpose == PaymentPurposes.CustodyReturn && source.Kind == TransferEndpointKind.Treasury)
         {
@@ -436,9 +453,17 @@ internal static class CustodyTransferEndpoints
                 return FinanceProblems.ClosedBatch();
             }
 
-            if (sourceAccount?.Id == batch.AccountId && destinationAccount is { Kind: CustodyAccountKinds.EngineerProject })
+            // A distribution to a person's custody names the project it pays (S13), so its allocation is still checked.
+            if (sourceAccount?.Id == batch.AccountId && destinationAccount is not null
+                && (destinationAccount.Kind == CustodyAccountKinds.EngineerProject || CustodyAccountKinds.IsPersonal(destinationAccount.Kind)))
             {
-                var check = await batches.CheckDistributionAsync(batch, destinationAccount.ReferenceId!.Value, amount!.Value, null, cancellationToken);
+                if (namedProject is null)
+                {
+                    errors.Add("destination.referenceId", "A payroll distribution names the project it pays.");
+                    return FinanceProblems.Validation(errors);
+                }
+
+                var check = await batches.CheckDistributionAsync(batch, namedProject.Value, amount!.Value, null, cancellationToken);
                 if (check is { } problem)
                 {
                     return problem;
@@ -472,8 +497,7 @@ internal static class CustodyTransferEndpoints
             Amount = amount!.Value,
             Purpose = purpose,
             PayrollBatchId = batchId,
-            ProjectId = destinationAccount is { Kind: CustodyAccountKinds.EngineerProject } ? destinationAccount.ReferenceId
-                : sourceAccount is { Kind: CustodyAccountKinds.EngineerProject } ? sourceAccount.ReferenceId : null,
+            ProjectId = namedProject,
             Reference = reference,
             Notes = notes,
             EvidenceDocumentId = request.EvidenceDocumentId,
@@ -554,7 +578,7 @@ internal static class CustodyTransferEndpoints
     /// <summary>
     /// Who cash may go to (S12). An Executive custody only while its holder is an active Executive. Anyone who is
     /// neither an Executive nor a custody reviewer sends only to their own custody, to an active person's custody of an
-    /// eligible kind (an Executive's, an accountant's, a project or an office custody) or to a vehicle; never into a
+    /// eligible kind (an Executive's, an employee's, an accountant's or an office custody) or to a vehicle; never into a
     /// payroll batch, which a reviewer funds (a return up to the account that funded the source stays allowed). Checked on
     /// the server whatever the screen offered.
     /// </summary>
@@ -593,17 +617,29 @@ internal static class CustodyTransferEndpoints
         }
 
         var kind = destination.AccountKind!;
+        var referenceId = destination.ReferenceId;
+
+        // S13: custody belongs to the person. A project custody asked for (an older app) is the holder's own custody:
+        // their Executive custody for an Executive, their Employee custody for anyone else; never one per project.
+        if (kind is CustodyAccountKinds.EngineerProject or CustodyAccountKinds.Employee && destination.HolderUserId is { } personId)
+        {
+            var person = (await users.FindAsync([personId], cancellationToken)).GetValueOrDefault(personId);
+            kind = person is { RoleCode: AccessRoles.Executive } ? CustodyAccountKinds.Executive : CustodyAccountKinds.Employee;
+            referenceId = null;
+        }
+
         var found = await db.CustodyAccounts.SingleOrDefaultAsync(
-            account => account.Kind == kind && account.HolderUserId == destination.HolderUserId && account.ReferenceId == destination.ReferenceId && account.Status == CustodyAccountStatus.Active,
+            account => account.Kind == kind && account.HolderUserId == destination.HolderUserId && account.ReferenceId == referenceId && account.Status == CustodyAccountStatus.Active,
             cancellationToken);
         if (found is not null)
         {
             return found;
         }
 
-        if (kind is not (CustodyAccountKinds.EngineerProject or CustodyAccountKinds.Vehicle or CustodyAccountKinds.Accountant or CustodyAccountKinds.Office))
+        // An Executive opens their own custody (S12); it is never opened on the way.
+        if (kind is not (CustodyAccountKinds.Employee or CustodyAccountKinds.Vehicle or CustodyAccountKinds.Accountant or CustodyAccountKinds.Office))
         {
-            errors.Add("destination.accountKind", "Only an engineer's project custody, a vehicle custody, an office custody or an accountant's custody can be opened on the way.");
+            errors.Add("destination.accountKind", "Only an employee's custody, a vehicle custody, an office custody or an accountant's custody can be opened on the way.");
             return null;
         }
 
@@ -614,7 +650,7 @@ internal static class CustodyTransferEndpoints
         }
 
         var opened = await CustodyAccountOpening.PrepareAsync(
-            db, ledgers, users, kind, destination.HolderUserId, destination.ReferenceId, sourceAccount?.Id, null, null, null, caller.UserId, now, errors, cancellationToken);
+            db, ledgers, users, kind, destination.HolderUserId, referenceId, sourceAccount?.Id, null, null, null, caller.UserId, now, errors, cancellationToken);
         if (opened is null)
         {
             return null;

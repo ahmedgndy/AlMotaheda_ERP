@@ -1,5 +1,6 @@
 using System.Net;
 using AlMotaheda.Modules.Access.Tests.Database;
+using AlMotaheda.Modules.Projects.Tests.Database.Workspace;
 using Microsoft.EntityFrameworkCore;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
 using static AlMotaheda.Modules.Projects.Tests.Database.Core.CoreApi;
@@ -23,6 +24,7 @@ public sealed class SupplierPaymentTests(SqlServerFixture database)
         var steel = await api.CreateSupplierAsync(cast.Executive, "Steel House");
 
         var invoice = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(cemex, 10m, 100m, "Credit"));
+        await api.FundAsync(cast.Engineer, cast.Executive, cast.ProjectId, 1_000m); // S13: custody spending needs the cash first
         var custody = await api.RecordApprovedAsync(cast.Engineer, cast.Accountant, cast.ProjectId, SupplyBody(cemex, 1m, 50m, "Custody"));
         var pending = await api.RecordAsync(cast.Engineer, cast.ProjectId, SupplyBody(cemex, 1m, 50m, "Credit"));
         var elsewhere = await api.RecordApprovedAsync(cast.Executive, cast.Accountant, projectB, SupplyBody(cemex, 1m, 500m, "Credit"));
