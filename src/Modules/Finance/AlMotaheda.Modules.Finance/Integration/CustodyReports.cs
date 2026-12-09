@@ -152,7 +152,7 @@ internal sealed class CustodyReports(
         {
             Treasury => FinanceCaller.From(caller)?.SeesTreasury == true
                 ? await TreasuryAsync(cancellationToken)
-                : new ReportData([], "The treasury balances are shown to the Executive only."),
+                : new ReportData([], "The treasury balances are shown to the Executive only.", "أرصدة الخزينة تظهر للمدير التنفيذي فقط."),
             Custodians => await CustodiansAsync(query, visible, cancellationToken),
             Payroll => await PayrollAsync(query, cancellationToken),
             PartyPayments => await PartyPaymentsAsync(query, visible, cancellationToken),
@@ -182,7 +182,8 @@ internal sealed class CustodyReports(
             }));
         }
 
-        return new ReportData(rows, "Balance = opening balance + every ledger entry of the account from the opening date. Custody advances and returns are internal transfers, never expenses.");
+        return new ReportData(rows, "Balance = opening balance + every ledger entry of the account from the opening date. Custody advances and returns are internal transfers, never expenses.",
+            "الرصيد = الرصيد الافتتاحي + كل قيود الحساب منذ تاريخ الافتتاح. سُلف العهد وردّها تحويلات داخلية، وليست مصروفات أبدًا.");
     }
 
     private async Task<ReportData> CustodiansAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
@@ -228,7 +229,8 @@ internal sealed class CustodyReports(
             }, new ReportLink("custodyAccount", account.Id)));
         }
 
-        return new ReportData(rows, "Posted = the custody's ledger (Finance for accountants and payroll batches, Projects for engineers, Fleet for vehicles). Pending = claims and payroll not reviewed yet.");
+        return new ReportData(rows, "Posted = the custody's ledger (Finance for accountants and payroll batches, Projects for engineers, Fleet for vehicles). Pending = claims and payroll not reviewed yet.",
+            "المرحّل = دفتر العهدة (المالية للمحاسبين ودفعات الأجور، والمشروعات للمهندسين، والمعدات للمركبات). بانتظار المراجعة = مطالبات وأجور لم تُراجع بعد.");
     }
 
     private async Task<ReportData> PayrollAsync(ReportQuery query, CancellationToken cancellationToken)
@@ -264,7 +266,8 @@ internal sealed class CustodyReports(
             }, new ReportLink("payrollBatch", view.Id)));
         }
 
-        return new ReportData(rows, "Wages paid and unpaid come from Workforce (confirmed settlements) and HR (paid sheets): funding or distributing never marks anything paid.");
+        return new ReportData(rows, "Wages paid and unpaid come from Workforce (confirmed settlements) and HR (paid sheets): funding or distributing never marks anything paid.",
+            "الأجور المدفوعة وغير المدفوعة مصدرها العمالة (التسويات المؤكدة) والموارد البشرية (الكشوف المدفوعة): التمويل أو التوزيع لا يجعل أي أجر مدفوعًا.");
     }
 
     private async Task<ReportData> PartyPaymentsAsync(ReportQuery query, IReadOnlySet<int>? visible, CancellationToken cancellationToken)
@@ -320,7 +323,8 @@ internal sealed class CustodyReports(
             })
             .ToList();
 
-        return new ReportData(rows, "Every row reconciles to the ledger: a payment out of a custody is counted once, in \"From custodies\", never again at the treasury.");
+        return new ReportData(rows, "Every row reconciles to the ledger: a payment out of a custody is counted once, in \"From custodies\", never again at the treasury.",
+            "كل صف يطابق دفتر الأستاذ: الدفع من عهدة يُحسب مرة واحدة في «من العهد»، ولا يُحسب مرة أخرى على الخزينة.");
     }
 
     private async Task<ReportData> ReconciliationAsync(ReportQuery query, CancellationToken cancellationToken)
@@ -357,7 +361,8 @@ internal sealed class CustodyReports(
             .Select(row => row.Row)
             .ToList();
 
-        return new ReportData(rows, "A counted difference never changes a balance by itself: only a reviewed adjustment with a reason and evidence does, and it is listed here.");
+        return new ReportData(rows, "A counted difference never changes a balance by itself: only a reviewed adjustment with a reason and evidence does, and it is listed here.",
+            "فرق الجرد لا يغيّر الرصيد بنفسه: يغيّره فقط تعديل تمت مراجعته بسبب ومستند، ويظهر هنا.");
     }
 
     /// <summary>
@@ -663,7 +668,9 @@ internal sealed class CustodyReports(
         }).ToList();
 
         return new ReportData(ordered, "Every row is a record in its own module with its history and evidence; the amount of a cash count is the counted difference, not a movement. "
-                                       + "A transfer is never an expense. Balances before and after are the sending custody's (a deposit's: the treasury account's).");
+                                       + "A transfer is never an expense. Balances before and after are the sending custody's (a deposit's: the treasury account's).",
+            "كل صف سجلٌّ في وحدته بتاريخه ومستنداته؛ مبلغ جرد النقدية هو الفرق المعدود وليس حركة. التحويل ليس مصروفًا أبدًا. "
+            + "الرصيد قبل وبعد هو رصيد العهدة المُرسِلة (وفي الإيداع: رصيد حساب الخزينة).");
     }
 
     /// <summary>The statement lines of a person's custody that are money spent (on a project), not moved.</summary>

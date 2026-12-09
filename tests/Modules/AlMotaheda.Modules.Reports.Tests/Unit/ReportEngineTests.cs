@@ -110,4 +110,25 @@ public sealed class ReportEngineTests
         Assert.Contains("1,000.25", html);
         Assert.Contains("بدون عوامل تصفية", html);
     }
+
+    // QA S14: the Arabic monitor showed the server's English note; each language now gets its own.
+    [Theory]
+    [InlineData("ar", "التحويل ليس مصروفًا.")]
+    [InlineData("en", "A transfer is never an expense.")]
+    public void The_note_is_in_the_document_language(string language, string expected)
+    {
+        var data = Data with { Note = "A transfer is never an expense.", NoteAr = "التحويل ليس مصروفًا." };
+        var document = new ReportDocument(Definition, language, new Dictionary<string, string>(), "مدير", DateTime.UtcNow, TimeZoneInfo.Utc, data);
+
+        Assert.Equal(expected, document.Note);
+        Assert.Contains(expected, PrintReport.Write(document));
+    }
+
+    [Fact]
+    public void An_arabic_document_falls_back_to_the_english_note()
+    {
+        var document = new ReportDocument(Definition, "ar", new Dictionary<string, string>(), "مدير", DateTime.UtcNow, TimeZoneInfo.Utc, Data with { Note = "English only" });
+
+        Assert.Equal("English only", document.Note);
+    }
 }

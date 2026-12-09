@@ -29,7 +29,7 @@ public sealed class ReportApiTests
             Assert.False(string.IsNullOrWhiteSpace(report.NameAr));
             Assert.Equal(report.Columns.Count, report.Columns.Select(column => column.Key).Distinct().Count());
             Assert.All(report.Columns, column => Assert.Contains(column.Type, new[] { "Text", "Date", "Money", "Quantity", "Integer" }));
-            Assert.All(report.Filters, filter => Assert.Contains(filter.Type, new[] { "Date", "Month", "Id", "Option" }));
+            Assert.All(report.Filters, filter => Assert.Contains(filter.Type, new[] { "Date", "Month", "Id", "Option", "Text" }));
             Assert.All(report.Columns.Where(column => column.Total), column => Assert.Contains(column.Type, new[] { "Money", "Quantity", "Integer" }));
         });
     }

@@ -151,7 +151,9 @@ internal sealed class FinanceReports(FinanceDbContext db, IVisibleProjects proje
             })
             .ToList();
 
-        return new ReportData(rows, "Money in is what was deposited into the treasury (owner capital, loans, client payments): money in, never income; client income itself is not recorded in the system yet. Internal transfers (custody advances and returns) move cash inside the company and are never an expense; payments out of a custody were already drawn from the treasury. Weeks start on Saturday.");
+        return new ReportData(rows, "Money in is what was deposited into the treasury (owner capital, loans, client payments): money in, never income; client income itself is not recorded in the system yet. Internal transfers (custody advances and returns) move cash inside the company and are never an expense; payments out of a custody were already drawn from the treasury. Weeks start on Saturday.",
+            "الوارد هو ما أُودِع في الخزينة (رأس مال المالك، قروض، دفعات العملاء): أموال واردة وليست إيرادًا؛ إيراد العملاء نفسه لا يُسجَّل في النظام بعد. "
+            + "التحويلات الداخلية (سُلف العهد وردّها) تنقل النقدية داخل الشركة وليست مصروفًا أبدًا؛ والمدفوع من عهدة سبق صرفه من الخزينة. يبدأ الأسبوع يوم السبت.");
     }
 
     private async Task<ReportData> LedgerAsync(ReportQuery query, IReadOnlySet<int>? visible, bool seesTreasury, CancellationToken cancellationToken)

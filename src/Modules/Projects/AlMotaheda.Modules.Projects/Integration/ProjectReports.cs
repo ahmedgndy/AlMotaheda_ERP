@@ -118,7 +118,8 @@ internal sealed class ProjectReports(
                 ["outstanding"] = row.Figures.Outstanding,
             }, new ReportLink("projectItem", row.Id, projectId)))
             .ToList();
-        return new ReportData(rows, "Equipment and site expenses without an item are not split over items; see the project cost summary.");
+        return new ReportData(rows, "Equipment and site expenses without an item are not split over items; see the project cost summary.",
+            "مصروفات المعدات والموقع غير المرتبطة ببند لا تُوزَّع على البنود؛ راجع ملخص تكلفة المشروع.");
     }
 
     private async Task<ReportData> SuppliersAsync(ReportQuery query, ClaimsPrincipal caller, CancellationToken cancellationToken)

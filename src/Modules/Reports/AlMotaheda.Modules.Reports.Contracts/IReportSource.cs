@@ -50,8 +50,9 @@ public sealed record ReportQuery(IReadOnlyDictionary<string, object> Values, Dat
     public string? Text(string name) => Values.TryGetValue(name, out var value) ? (string)value : null;
 }
 
-/// <param name="Note">Shown under the report, for example what the data doesn't cover yet.</param>
-public sealed record ReportData(IReadOnlyList<ReportRow> Rows, string? Note = null);
+/// <param name="Note">Shown under the report, for example what the data doesn't cover yet (English).</param>
+/// <param name="NoteAr">The same note in Arabic, shown on Arabic screens and exports.</param>
+public sealed record ReportData(IReadOnlyList<ReportRow> Rows, string? Note = null, string? NoteAr = null);
 
 /// <param name="Cells">By column key: text, <see cref="DateOnly"/>, <see cref="decimal"/>, <see cref="int"/> or <c>null</c>.</param>
 /// <param name="Link">Where the row drills down to.</param>

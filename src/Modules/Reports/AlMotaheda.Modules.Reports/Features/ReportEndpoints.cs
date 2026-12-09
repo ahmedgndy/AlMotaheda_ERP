@@ -25,7 +25,7 @@ internal static class ReportEndpoints
     internal sealed record CatalogResponse(IReadOnlyList<ReportDefinition> Reports);
 
     internal sealed record RunResponse(
-        ReportDefinition Report, IReadOnlyList<ReportRow> Rows, IReadOnlyDictionary<string, object?> Totals, string? Note, int Page, int PageSize, int TotalCount);
+        ReportDefinition Report, IReadOnlyList<ReportRow> Rows, IReadOnlyDictionary<string, object?> Totals, string? Note, string? NoteAr, int Page, int PageSize, int TotalCount);
 
     internal sealed record QueuedResponse(long ExportId, string Status);
 
@@ -91,7 +91,7 @@ internal static class ReportEndpoints
         var rows = outcome.Data!.Rows;
         return TypedResults.Ok(new RunResponse(
             outcome.Definition!, rows.Skip((page - 1) * pageSize).Take(pageSize).ToList(), ReportTotals.Of(outcome.Definition!, rows),
-            outcome.Data.Note, page, pageSize, rows.Count));
+            outcome.Data.Note, outcome.Data.NoteAr, page, pageSize, rows.Count));
     }
 
     internal static async Task<Results<FileContentHttpResult, Accepted<QueuedResponse>, ValidationProblem, ProblemHttpResult>> ExcelAsync(

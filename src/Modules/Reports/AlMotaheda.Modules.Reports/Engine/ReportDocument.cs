@@ -20,6 +20,9 @@ internal sealed record ReportDocument(
 
     public string Title => Arabic ? Definition.NameAr : Definition.NameEn;
 
+    /// <summary>The note under the report in the export's language (English when no Arabic one was written).</summary>
+    public string? Note => Arabic ? Data.NoteAr ?? Data.Note : Data.Note;
+
     public string ColumnTitle(ReportColumn column) => Arabic ? column.TitleAr : column.TitleEn;
 
     public string GeneratedAtLocal => TimeZoneInfo.ConvertTimeFromUtc(GeneratedAtUtc, CompanyZone).ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture);
@@ -91,7 +94,7 @@ internal static class ExcelReport
             sheet.Row(row).Style.Font.Bold = true;
         }
 
-        if (document.Data.Note is { } note)
+        if (document.Note is { } note)
         {
             sheet.Cell(row + 2, 1).Value = note;
         }
@@ -188,7 +191,7 @@ internal static class PrintReport
         }
 
         html.Append("</table>");
-        if (document.Data.Note is { } note)
+        if (document.Note is { } note)
         {
             html.Append("<p>").Append(Encode(note)).Append("</p>");
         }

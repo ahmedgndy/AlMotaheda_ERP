@@ -237,6 +237,7 @@ internal sealed class PriceControlReports(ProjectsDbContext db, IUserDirectory u
             }, group.Key.Link))
             .OrderByDescending(row => (int)row.Cells["cases"]!).ThenByDescending(row => (decimal)row.Cells["varianceTotal"]!)
             .ToList();
-        return new ReportData(groups, "A withdrawn case (its record was changed before a decision) is counted in none of the decision columns.");
+        return new ReportData(groups, "A withdrawn case (its record was changed before a decision) is counted in none of the decision columns.",
+            "الحالة المسحوبة (تغيّر سجلها قبل القرار) لا تُحسب في أي عمود من أعمدة القرار.");
     }
 }
