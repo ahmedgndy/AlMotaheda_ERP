@@ -78,8 +78,9 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
         var engineerAccount = (await Stepped(api, engineer, toEngineer, "receive")).GetProperty("destinationAccountId").GetInt32();
 
         // 1. Only an active Executive has one, opened at a real zero balance; asking again returns the same account.
+        // (S14's migration already opened it for the Executive seeded before it: one custody per person.)
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, "/api/custody-accounts/executive", accountant, new { })).StatusCode);
-        var opened = await MineAsync(api, executive, HttpStatusCode.Created);
+        var opened = await MineAsync(api, executive, HttpStatusCode.OK);
         var mine = opened.GetProperty("account");
         var account = mine.Id();
         Assert.Equal("Executive", mine.GetProperty("kind").GetString());
@@ -102,29 +103,22 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
         Assert.Equal(30_000m, (await Account(api, executive, account)).Money("posted"));
         var spending = await SpendingRowsAsync(api);
 
-        // 3–5. An engineer sends cash to the Executive: they find the Executive's custody in the searchable list, the
-        // Executive approves it (not their own), the engineer pays it out and the Executive confirms receipt.
+        // 3–5. An engineer sends cash to the Executive: they find the Executive's custody in the searchable list, and the
+        // transfer posts at once (S14: one person's custody to another's needs no approval and no receipt step).
         var providers = await api.SendAsync(HttpMethod.Get, $"/api/custody-funding/providers?search={mine.GetProperty("number").GetString()}", engineer);
         await EnsureStatus(providers, HttpStatusCode.OK);
         Assert.Contains((await Json(providers)).GetProperty("providers").EnumerateArray(), row => row.GetProperty("accountId").GetInt32() == account);
 
         var fromEngineer = await RequestedAsync(api, engineer, Transfer(Custody(engineerAccount), Custody(account), 5_000m));
-        Assert.Equal("Requested", fromEngineer.GetProperty("status").GetString());
-        fromEngineer = await Stepped(api, executive, fromEngineer, "approve");
-        fromEngineer = await Stepped(api, engineer, fromEngineer, "disburse");
-        Assert.Equal(30_000m, (await Account(api, executive, account)).Money("posted"));
-        Assert.Equal(5_000m, (await Account(api, executive, account)).Money("inTransit"));
-        fromEngineer = await Stepped(api, executive, fromEngineer, "receive");
         Assert.Equal("Received", fromEngineer.GetProperty("status").GetString());
         Assert.Equal(35_000m, (await Account(api, executive, account)).Money("posted"));
         Assert.Equal(15_000m, (await Account(api, executive, engineerAccount)).Money("posted"));
 
-        // 6–7, 13. The Executive sends to the engineer: no approval to wait for, paid out at once; the engineer confirms.
+        // 6–7, 13. The Executive sends to the engineer: no approval to wait for, posted on both sides at once.
         var sendKey = Guid.NewGuid();
         var toEngineer2 = await RequestedAsync(api, executive, Transfer(Custody(account), Custody(engineerAccount), 8_000m, sendKey));
-        Assert.Equal("Disbursed", toEngineer2.GetProperty("status").GetString());
+        Assert.Equal("Received", toEngineer2.GetProperty("status").GetString());
         Assert.Equal(27_000m, (await Account(api, executive, account)).Money("posted"));
-        toEngineer2 = await Stepped(api, engineer, toEngineer2, "receive");
         Assert.Equal(23_000m, (await Account(api, executive, engineerAccount)).Money("posted"));
 
         // 11. The same submission again is the same transfer: nothing moves twice.
@@ -134,8 +128,7 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
 
         // 8. To another authorised recipient: the accountant's custody.
         var toAccountant = await RequestedAsync(api, executive, Transfer(Custody(account), Custody(accountantAccount), 2_000m));
-        Assert.Equal("Disbursed", toAccountant.GetProperty("status").GetString());
-        await Stepped(api, accountant, toAccountant, "receive");
+        Assert.Equal("Received", toAccountant.GetProperty("status").GetString());
         Assert.Equal(102_000m, (await Account(api, executive, accountantAccount)).Money("posted"));
 
         // 10. More than it holds is refused and nothing moves.
@@ -183,10 +176,13 @@ public sealed class ExecutiveCustodyTests(SqlServerFixture database)
         var refused = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", engineer, Transfer(Custody(engineerAccount), Custody(batchAccount), 100m));
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
 
-        // An engineer can't open an Executive custody on the way, nor draw on the Executive's.
-        Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", engineer, Transfer(
-            Custody(engineerAccount), new { kind = "Custody", accountKind = "Executive", holderUserId = executive.UserId }, 100m))).StatusCode);
-        var executiveAccount = (await MineAsync(api, executive, HttpStatusCode.Created)).GetProperty("account").Id();
+        // S14: the Executive's one custody (opened by the migration) receives from anyone, at once; an engineer still
+        // can't draw on it.
+        var toExecutive = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", engineer, Transfer(
+            Custody(engineerAccount), new { kind = "Custody", accountKind = "Executive", holderUserId = executive.UserId }, 100m));
+        await EnsureStatus(toExecutive, HttpStatusCode.Created);
+        Assert.Equal("Received", (await Json(toExecutive)).GetProperty("status").GetString());
+        var executiveAccount = (await MineAsync(api, executive, HttpStatusCode.OK)).GetProperty("account").Id();
         // (someone else's custody they can't see reads as not found)
         Assert.Equal(HttpStatusCode.BadRequest, (await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", engineer, Transfer(Custody(executiveAccount), Custody(engineerAccount), 100m))).StatusCode);
     }

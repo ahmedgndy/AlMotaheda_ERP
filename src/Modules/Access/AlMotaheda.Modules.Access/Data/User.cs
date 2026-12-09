@@ -5,6 +5,12 @@ internal sealed class User
 {
     public int Id { get; set; }
 
+    /// <summary>
+    /// <c>EMP-001</c>: the person's permanent company code, computed by the database from the id, so it is unique, never
+    /// reused and never changes with a project, role or job. A search key only: it never signs anyone in or authorizes anything.
+    /// </summary>
+    public string EmployeeCode { get; private set; } = "";
+
     /// <summary>As typed, for display.</summary>
     public required string Email { get; set; }
 

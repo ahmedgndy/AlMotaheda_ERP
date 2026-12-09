@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using AlMotaheda.BuildingBlocks.Time;
 using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Finance.Contracts;
 using AlMotaheda.Modules.Finance.Data;
@@ -22,7 +23,9 @@ internal sealed class CustodyReports(
     PayrollBatchViews batches,
     IUserDirectory users,
     IVisibleProjects projects,
-    IEnumerable<IPaymentSource> sources) : IReportSource
+    IEnumerable<IPaymentSource> sources,
+    CustodyAccountViews statements,
+    CompanyClock clock) : IReportSource
 {
     public const string Treasury = "FIN-TREASURY";
     public const string Custodians = "FIN-CUSTODY";
@@ -33,7 +36,7 @@ internal sealed class CustodyReports(
     /// <summary>Every money step anyone initiated in a period, for the Executive's supervision (section 13.A).</summary>
     public const string Activity = "FIN-ACTIVITY";
 
-    private static readonly string[] ActivityKinds = ["PaymentRequest", "CustodyTransfer", "CustodyAdjustment", "CustodyCashCount"];
+    private static readonly string[] ActivityKinds = ["TreasuryDeposit", "CustodyTransfer", "CustodyExpense", "PaymentRequest", "CustodyAdjustment", "CustodyCashCount"];
 
     private static readonly ReportPermission[] FinanceMoney = [new("finance", ReportActions.SeeMoney)];
     private static readonly ReportPermission[] CustodyMoney = [new("custody", ReportActions.SeeMoney), new("finance", ReportActions.SeeMoney)];
@@ -114,9 +117,13 @@ internal sealed class CustodyReports(
             ]),
         new(Activity, "سجل الحركات المالية (من بدأ ماذا)", "Financial activity (who initiated what)", ReportCategories.Finance, FinanceMoney,
             [new("from", ReportFilterTypes.Date, true, "من تاريخ", "From"), new("to", ReportFilterTypes.Date, true, "إلى تاريخ", "To"),
-             new("actorUserId", ReportFilterTypes.Id, false, "المستخدم", "Initiated by"), new("kind", ReportFilterTypes.Option, false, "النوع", "Kind", ActivityKinds)],
+             new("actorUserId", ReportFilterTypes.Id, false, "المستخدم", "Initiated by"), new("kind", ReportFilterTypes.Option, false, "النوع", "Kind", ActivityKinds),
+             new("employee", ReportFilterTypes.Text, false, "الموظف (الكود أو الاسم)", "Employee (code or name)"),
+             new("search", ReportFilterTypes.Text, false, "رقم العملية أو المرجع", "Transaction number or reference"),
+             new("projectId", ReportFilterTypes.Id, false, "المشروع", "Project")],
             [
                 new("date", "التاريخ", "Date", ReportColumnTypes.Date),
+                new("time", "الوقت", "Time", ReportColumnTypes.Text),
                 new("kind", "النوع", "Kind", ReportColumnTypes.Text),
                 new("number", "الرقم", "Number", ReportColumnTypes.Text),
                 new("status", "الحالة", "Status", ReportColumnTypes.Text),
@@ -129,6 +136,8 @@ internal sealed class CustodyReports(
                 new("decision", "القرار / السبب", "Decision / reason", ReportColumnTypes.Text),
                 new("evidence", "المستند", "Evidence", ReportColumnTypes.Text),
                 new("reference", "المرجع", "Reference", ReportColumnTypes.Text),
+                new("balanceBefore", "الرصيد قبل", "Balance before", ReportColumnTypes.Money),
+                new("balanceAfter", "الرصيد بعد", "Balance after", ReportColumnTypes.Money),
             ]),
     ];
 
@@ -362,10 +371,74 @@ internal sealed class CustodyReports(
         var to = query.Date("to")!.Value;
         var actor = query.Id("actorUserId");
         var kinds = query.Text("kind") is { } one ? new[] { one } : ActivityKinds;
+        var projectFilter = query.Id("projectId");
+        var search = query.Text("search");
+
+        // S14: an employee by code or name matches every row they took part in: initiated, decided, sent, received or spent.
+        HashSet<int>? employees = null;
+        if (query.Text("employee") is { } employee)
+        {
+            employees = (await users.SearchAsync(employee, includeDisabled: true, 500, cancellationToken)).Select(person => person.Id).ToHashSet();
+        }
+
         var accounts = await db.CustodyAccounts.AsNoTracking().ToDictionaryAsync(account => account.Id, cancellationToken);
-        string Number(int? accountId) => accountId is { } id && accounts.TryGetValue(id, out var account) ? account.Number : "Treasury";
-        var rows = new List<(DateOnly Date, long Order, ReportRow Row)>();
+        var holders = await users.FindAsync(accounts.Values.Select(account => account.HolderUserId).OfType<int>().Distinct().ToList(), cancellationToken);
+        string Number(int? accountId) => accountId is { } id && accounts.TryGetValue(id, out var account)
+            ? account.HolderUserId is { } holder && holders.TryGetValue(holder, out var person) ? $"{account.Number} · {person.NameEn} ({person.EmployeeCode})" : account.Number
+            : "Treasury";
+        int? HolderOf(int? accountId) => accountId is { } id && accounts.TryGetValue(id, out var account) ? account.HolderUserId : null;
+        string Time(DateTime utc) => TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), clock.Zone).ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+
+        // The balance each transfer left on a person's or accountant's custody, from that custody's own statement (S14).
+        var statementsOf = new Dictionary<int, IReadOnlyList<CustodyMovementView>>();
+        if (kinds.Contains("CustodyTransfer") || kinds.Contains("CustodyExpense"))
+        {
+            foreach (var account in accounts.Values.Where(account => PersonCustody.Kinds.Contains(account.Kind)))
+            {
+                statementsOf[account.Id] = await statements.StatementAsync(account, cancellationToken);
+            }
+        }
+
+        (decimal? Before, decimal? After) BalanceOn(int? accountId, int transferId)
+        {
+            var line = accountId is { } id && statementsOf.TryGetValue(id, out var lines)
+                ? lines.LastOrDefault(candidate => candidate.TransferId == transferId && candidate.SourceType == CustodyLedgerSources.Transfer)
+                : null;
+            return line is null ? (null, null) : (line.BalanceAfter - line.Amount, line.BalanceAfter);
+        }
+
+        var rows = new List<(DateOnly Date, long Order, ReportRow Row, int[] Parties)>();
         var userIds = new HashSet<int>();
+
+        if (kinds.Contains("TreasuryDeposit"))
+        {
+            var deposits = await db.TreasuryDeposits.AsNoTracking()
+                .Where(deposit => deposit.DepositDate >= from && deposit.DepositDate <= to && (actor == null || deposit.RecordedBy == actor))
+                .OrderBy(deposit => deposit.Id).ToListAsync(cancellationToken);
+            foreach (var deposit in deposits)
+            {
+                userIds.Add(deposit.RecordedBy);
+                rows.Add((deposit.DepositDate, deposit.Id, new ReportRow(new Dictionary<string, object?>
+                {
+                    ["date"] = deposit.DepositDate,
+                    ["time"] = Time(deposit.RecordedAt),
+                    ["kind"] = "TreasuryDeposit",
+                    ["number"] = deposit.Number,
+                    ["status"] = "Posted",
+                    ["amount"] = deposit.Amount,
+                    ["source"] = $"From outside: {deposit.Source}",
+                    ["destination"] = $"Treasury ({deposit.Account})",
+                    ["projectId"] = null,
+                    ["initiatedBy"] = deposit.RecordedBy,
+                    ["decidedBy"] = deposit.RecordedBy,
+                    ["decision"] = deposit.Notes,
+                    ["evidence"] = deposit.EvidenceReference ?? (deposit.EvidenceDocumentId is { } document ? $"DOC-{document}" : null),
+                    ["reference"] = deposit.Reference,
+                    ["balanceBefore"] = deposit.BalanceBefore,
+                    ["balanceAfter"] = deposit.BalanceAfter,
+                }, null), [deposit.RecordedBy]));
+            }
+        }
 
         if (kinds.Contains("PaymentRequest"))
         {
@@ -399,6 +472,7 @@ internal sealed class CustodyReports(
                 rows.Add((request.RequestedDate, request.Id, new ReportRow(new Dictionary<string, object?>
                 {
                     ["date"] = request.RequestedDate,
+                    ["time"] = Time(request.CreatedAt),
                     ["kind"] = "PaymentRequest",
                     ["number"] = request.Number,
                     ["status"] = request.Status.ToString(),
@@ -411,7 +485,10 @@ internal sealed class CustodyReports(
                     ["decision"] = request.DecisionNote ?? request.CloseReason ?? request.FailureReason,
                     ["evidence"] = request.PaymentReference ?? request.BankReference,
                     ["reference"] = request.Reference,
-                }, new ReportLink("payment-request", request.Id, request.ProjectId))));
+                    ["balanceBefore"] = null,
+                    ["balanceAfter"] = null,
+                }, new ReportLink("payment-request", request.Id, request.ProjectId)),
+                    new[] { submitted, request.DecidedBy, HolderOf(request.SourceCustodyAccountId) }.OfType<int>().ToArray()));
             }
         }
 
@@ -424,9 +501,11 @@ internal sealed class CustodyReports(
             foreach (var transfer in transfers)
             {
                 foreach (var id in new[] { (int?)transfer.RequestedBy, transfer.DecidedBy, transfer.DisbursedBy, transfer.ReceivedBy }.OfType<int>()) userIds.Add(id);
+                var (before, after) = BalanceOn(transfer.SourceAccountId, transfer.Id);
                 rows.Add((DateOnly.FromDateTime(transfer.RequestedAt), transfer.Id, new ReportRow(new Dictionary<string, object?>
                 {
                     ["date"] = DateOnly.FromDateTime(transfer.RequestedAt),
+                    ["time"] = Time(transfer.RequestedAt),
                     ["kind"] = "CustodyTransfer",
                     ["number"] = transfer.Number,
                     ["status"] = transfer.Status.ToString(),
@@ -439,7 +518,54 @@ internal sealed class CustodyReports(
                     ["decision"] = transfer.DecisionNote ?? transfer.CloseReason,
                     ["evidence"] = transfer.EvidenceReference ?? transfer.DisbursementReference,
                     ["reference"] = transfer.Reference,
-                }, new ReportLink("custody-transfer", transfer.Id, transfer.ProjectId))));
+                    ["balanceBefore"] = before,
+                    ["balanceAfter"] = after,
+                }, new ReportLink("custody-transfer", transfer.Id, transfer.ProjectId)),
+                    new[] { (int?)transfer.RequestedBy, transfer.DecidedBy, HolderOf(transfer.SourceAccountId), HolderOf(transfer.DestinationAccountId) }.OfType<int>().ToArray()));
+            }
+        }
+
+        // What each person spent out of their own custody on a project (S14): the expense is the project's, the cash the person's.
+        if (kinds.Contains("CustodyExpense"))
+        {
+            foreach (var (accountId, lines) in statementsOf)
+            {
+                var account = accounts[accountId];
+                if (!CustodyAccountKinds.IsPersonal(account.Kind))
+                {
+                    continue;
+                }
+
+                foreach (var line in lines.Where(line => SpendingKinds.Contains(line.Kind) && line.Amount < 0 && line.EntryDate >= from && line.EntryDate <= to))
+                {
+                    if (actor is { } wanted && line.CreatedBy?.Id != wanted)
+                    {
+                        continue;
+                    }
+
+                    if (line.CreatedBy is { } by) userIds.Add(by.Id);
+                    var project = line.Project is { } spentOn ? $"{spentOn.Code} {spentOn.NameEn}".Trim() : null;
+                    rows.Add((line.EntryDate, line.SourceId, new ReportRow(new Dictionary<string, object?>
+                    {
+                        ["date"] = line.EntryDate,
+                        ["time"] = null,
+                        ["kind"] = "CustodyExpense",
+                        ["number"] = $"{line.SourceType}-{line.SourceId:000000}",
+                        ["status"] = line.Status,
+                        ["amount"] = -line.Amount,
+                        ["source"] = Number(accountId),
+                        ["destination"] = project is null ? line.Kind : $"{line.Kind}: {project}",
+                        ["projectId"] = line.Project?.Id,
+                        ["initiatedBy"] = line.CreatedBy?.Id,
+                        ["decidedBy"] = null,
+                        ["decision"] = line.Reason,
+                        ["evidence"] = null,
+                        ["reference"] = line.Reference,
+                        ["balanceBefore"] = line.BalanceAfter - line.Amount,
+                        ["balanceAfter"] = line.BalanceAfter,
+                    }, new ReportLink("custody-account", accountId, line.Project?.Id)),
+                        new[] { account.HolderUserId, line.CreatedBy?.Id }.OfType<int>().ToArray()));
+                }
             }
         }
 
@@ -454,6 +580,7 @@ internal sealed class CustodyReports(
                 rows.Add((adjustment.EntryDate, adjustment.Id, new ReportRow(new Dictionary<string, object?>
                 {
                     ["date"] = adjustment.EntryDate,
+                    ["time"] = Time(adjustment.CreatedAt),
                     ["kind"] = "CustodyAdjustment",
                     ["number"] = $"ADJ-{adjustment.Id:000000}",
                     ["status"] = "Posted",
@@ -466,7 +593,10 @@ internal sealed class CustodyReports(
                     ["decision"] = adjustment.Reason,
                     ["evidence"] = adjustment.EvidenceReference,
                     ["reference"] = adjustment.CashCountId is { } count ? $"CNT-{count:000000}" : null,
-                }, new ReportLink("custody-account", adjustment.AccountId))));
+                    ["balanceBefore"] = null,
+                    ["balanceAfter"] = null,
+                }, new ReportLink("custody-account", adjustment.AccountId)),
+                    new[] { (int?)adjustment.CreatedBy, HolderOf(adjustment.AccountId) }.OfType<int>().ToArray()));
             }
         }
 
@@ -481,6 +611,7 @@ internal sealed class CustodyReports(
                 rows.Add((count.CountDate, count.Id, new ReportRow(new Dictionary<string, object?>
                 {
                     ["date"] = count.CountDate,
+                    ["time"] = Time(count.CountedAt),
                     ["kind"] = "CustodyCashCount",
                     ["number"] = $"CNT-{count.Id:000000}",
                     ["status"] = "Recorded",
@@ -493,15 +624,34 @@ internal sealed class CustodyReports(
                     ["decision"] = count.Notes,
                     ["evidence"] = count.EvidenceReference,
                     ["reference"] = null,
-                }, new ReportLink("custody-account", count.AccountId))));
+                    ["balanceBefore"] = null,
+                    ["balanceAfter"] = null,
+                }, new ReportLink("custody-account", count.AccountId)),
+                    new[] { (int?)count.CountedBy, HolderOf(count.AccountId) }.OfType<int>().ToArray()));
             }
+        }
+
+        bool Wanted((DateOnly Date, long Order, ReportRow Row, int[] Parties) row)
+        {
+            var cells = row.Row.Cells;
+            if (employees is not null && !row.Parties.Any(employees.Contains))
+            {
+                return false;
+            }
+
+            if (projectFilter is { } project && cells.GetValueOrDefault("projectId") as int? != project)
+            {
+                return false;
+            }
+
+            return search is null || new[] { "number", "reference", "evidence" }.Any(key => (cells.GetValueOrDefault(key) as string)?.Contains(search, StringComparison.OrdinalIgnoreCase) == true);
         }
 
         // Names in place of ids, once for the whole page.
         var people = await users.FindAsync(userIds.ToList(), cancellationToken);
-        string? Who(object? userId) => userId is int id ? people.GetValueOrDefault(id)?.NameEn ?? $"#{id}" : null;
+        string? Who(object? userId) => userId is int id ? people.GetValueOrDefault(id) is { } person ? $"{person.NameEn} ({person.EmployeeCode})" : $"#{id}" : null;
         // A project-limited caller sees only rows of their projects; company-level rows (no project) are not theirs.
-        var ordered = rows.Where(row => FinanceCaller.Sees(visible, row.Row.Cells.GetValueOrDefault("projectId") as int?))
+        var ordered = rows.Where(row => FinanceCaller.Sees(visible, row.Row.Cells.GetValueOrDefault("projectId") as int?) && Wanted(row))
             .OrderBy(row => row.Date).ThenBy(row => row.Order).Select(row =>
         {
             var cells = new Dictionary<string, object?>(row.Row.Cells)
@@ -512,6 +662,10 @@ internal sealed class CustodyReports(
             return new ReportRow(cells, row.Row.Link);
         }).ToList();
 
-        return new ReportData(ordered, "Every row is a record in its own module with its history and evidence; the amount of a cash count is the counted difference, not a movement.");
+        return new ReportData(ordered, "Every row is a record in its own module with its history and evidence; the amount of a cash count is the counted difference, not a movement. "
+                                       + "A transfer is never an expense. Balances before and after are the sending custody's (a deposit's: the treasury account's).");
     }
+
+    /// <summary>The statement lines of a person's custody that are money spent (on a project), not moved.</summary>
+    private static readonly string[] SpendingKinds = ["Purchase", "Expense", "Payroll", "Payment"];
 }

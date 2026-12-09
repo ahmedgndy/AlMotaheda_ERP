@@ -28,6 +28,17 @@ internal sealed class TreasuryDeposit
 
     public string? Notes { get; set; }
 
+    /// <summary>The supporting document in the Archive (the bank slip, the cash receipt), when one was uploaded (S14).</summary>
+    public int? EvidenceDocumentId { get; set; }
+
+    /// <summary>The supporting evidence as written on paper or by number, when there is no uploaded document (S14).</summary>
+    public string? EvidenceReference { get; set; }
+
+    /// <summary>The account's balance just before and just after the deposit, under the treasury lock (S14). Empty on older deposits.</summary>
+    public decimal? BalanceBefore { get; set; }
+
+    public decimal? BalanceAfter { get; set; }
+
     public Guid IdempotencyKey { get; set; }
 
     public DateTime RecordedAt { get; set; }

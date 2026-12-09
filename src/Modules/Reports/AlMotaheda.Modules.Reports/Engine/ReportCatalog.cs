@@ -86,6 +86,9 @@ internal static class ReportFilters
                 case ReportFilterTypes.Id when int.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out var id) && id > 0:
                     parsed[filter.Name] = id;
                     break;
+                case ReportFilterTypes.Text when text.Length <= 100:
+                    parsed[filter.Name] = text;
+                    break;
                 case ReportFilterTypes.Option when filter.Options is { } options && options.FirstOrDefault(option => string.Equals(option, text, StringComparison.OrdinalIgnoreCase)) is { } option:
                     parsed[filter.Name] = option;
                     break;
@@ -95,6 +98,7 @@ internal static class ReportFilters
                         ReportFilterTypes.Date => $"{filter.Name} must be a date written as yyyy-MM-dd.",
                         ReportFilterTypes.Month => $"{filter.Name} must be a month written as yyyy-MM.",
                         ReportFilterTypes.Id => $"{filter.Name} must be a record id.",
+                        ReportFilterTypes.Text => $"{filter.Name} must be at most 100 characters.",
                         _ => $"{filter.Name} must be one of: {string.Join(", ", filter.Options ?? [])}.",
                     });
                     break;

@@ -26,6 +26,9 @@ namespace AlMotaheda.Modules.Finance.Features.Custody;
 internal static class CustodyTransferEndpoints
 {
     /// <summary>Where the money goes: an existing account, or one to open on the way (an engineer's project custody, a vehicle).</summary>
+    /// <summary>The approval note of a transfer posted at once by its sender (S14).</summary>
+    public const string PostedAtOnceNote = "Posted at once by the sender (person to person, owner 2026-12-09).";
+
     internal sealed record EndpointRequest(string? Kind, string? TreasuryAccount, int? AccountId, string? AccountKind, int? HolderUserId, int? ReferenceId);
 
     internal sealed record RequestBody(
@@ -290,7 +293,7 @@ internal static class CustodyTransferEndpoints
 
     /// <param name="topUpOf">Set for a top-up the caller may ask for (checked by <see cref="TopUpAsync"/>): the source is
     /// then the parent of that account, which the caller need not hold.</param>
-    private static async Task<Results<Created<CustodyTransferView>, Ok<CustodyTransferView>, ValidationProblem, ProblemHttpResult>> CreateAsync(
+    internal static async Task<Results<Created<CustodyTransferView>, Ok<CustodyTransferView>, ValidationProblem, ProblemHttpResult>> CreateAsync(
         RequestBody request,
         int? topUpOf,
         HttpContext httpContext,
@@ -515,9 +518,23 @@ internal static class CustodyTransferEndpoints
         // active Executive on a live session. Anyone else's transfer waits for an Executive, as before.
         var executiveDecides = caller.IsExecutive && caller.Can(FinancePermissions.Payments, PermissionAction.Approve)
             && caller.SessionId is { } session && await executives.IsActiveExecutiveAsync(caller.UserId, session, cancellationToken);
-        if (executiveDecides)
+
+        // S14 (owner, 2026-12-09): cash from a person's own custody to another person's custody posts at once: approved,
+        // paid out and received in this transaction, so the sender is debited and the recipient credited once, or nothing
+        // moves. Never more than the sender's available cash, whatever the balance policy. Treasury cash (paid out at once
+        // by an Executive, confirmed in hand by the recipient), a top-up, a payroll distribution, a vehicle, an office and
+        // a funding request keep their own steps.
+        var atOnce = destinationAccount is not null && PersonCustody.Kinds.Contains(destinationAccount.Kind) && batchId is null && topUpOf is null
+            && sourceAccount is not null && PersonCustody.Kinds.Contains(sourceAccount.Kind) && await ledgers.IsAccountableAsync(sourceAccount, caller.UserId, cancellationToken);
+        if (atOnce && sourceAccount is not null && (await ledgers.FiguresAsync(sourceAccount, cancellationToken)).Available is var available && available < transfer.Amount)
         {
-            transfer.Approve(caller.UserId, now, null);
+            await transaction.RollbackAsync(cancellationToken);
+            return FinanceProblems.NotEnoughCustody(available, transfer.Amount);
+        }
+
+        if (executiveDecides || atOnce)
+        {
+            transfer.Approve(caller.UserId, now, executiveDecides ? null : PostedAtOnceNote);
         }
         else
         {
@@ -539,6 +556,29 @@ internal static class CustodyTransferEndpoints
             db.ChangeTracker.Clear();
             var first = await db.CustodyTransfers.AsNoTracking().Include(candidate => candidate.Events).SingleAsync(candidate => candidate.IdempotencyKey == idempotencyKey, cancellationToken);
             return first.RequestedBy == caller.UserId ? TypedResults.Ok(await workflow.ViewAsync(first, caller, cancellationToken)) : FinanceProblems.KeyUsedElsewhere();
+        }
+
+        if (atOnce)
+        {
+            var paid = await workflow.DisburseAsync(transfer, sourceAccount, destinationAccount, caller, clock.Today, transfer.Reference, cancellationToken);
+            if (paid.Problem is { } notPaid)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return notPaid;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            var credited = await workflow.ReceiveOnSendersWordAsync(transfer, destinationAccount!, caller, clock.Today, cancellationToken);
+            if (credited.Problem is { } notCredited)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                return notCredited;
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+            log.TransferRequested(caller.UserId, transfer.Id, transfer.Purpose);
+            return TypedResults.Created($"/api/custody-transfers/{transfer.Id}", await workflow.ViewAsync(transfer, caller, cancellationToken));
         }
 
         // Paid out by the Executive now when the cash is theirs to hand out (the treasury, or a custody they may operate),
@@ -589,6 +629,12 @@ internal static class CustodyTransferEndpoints
         if (destination.Kind == CustodyAccountKinds.Executive && holder is not { IsActive: true, RoleCode: AccessRoles.Executive })
         {
             return FinanceProblems.ExecutiveCustodyInactive();
+        }
+
+        // S14: a disabled person's own custody receives nothing new, whoever sends (their history and balance stay).
+        if (CustodyAccountKinds.IsPersonal(destination.Kind) && holder is not { IsActive: true })
+        {
+            return FinanceProblems.EmployeeInactive(holder?.EmployeeCode ?? destination.Number);
         }
 
         if (caller.IsExecutive || caller.ReviewsCustody || destination.HolderUserId == caller.UserId || destination.Id == source?.ParentAccountId)

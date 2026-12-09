@@ -119,11 +119,9 @@ public sealed class EmployeeCustodyTests(SqlServerFixture database)
         lines = (await DetailAsync(api, executive, account)).GetProperty("movements").EnumerateArray().ToList();
         Assert.Contains(lines, line => line.GetProperty("sourceId").GetInt32() == onA.Id() && line.GetProperty("project").GetProperty("code").GetString() == "EMP-A");
 
-        // 9. A transfer out debits the employee once and credits the accountant once.
+        // 9. A transfer out debits the employee once and credits the accountant once, at once (S14).
         var back = await RequestedAsync(api, engineer, Transfer(Custody(account), Custody(accountantAccount), 1_000m));
-        back = await Stepped(api, executive, back, "approve");
-        back = await Stepped(api, engineer, back, "disburse");
-        await Stepped(api, accountant, back, "receive");
+        Assert.Equal("Received", back.GetProperty("status").GetString());
         Assert.Equal(1, await CountAsync(api, $"SELECT COUNT(*) AS [Value] FROM projects.CustodyEntry WHERE SourceType = 'CustodyTransfer' AND SourceId = {back.Id()}"));
         Assert.Equal(1, await CountAsync(api, $"SELECT COUNT(*) AS [Value] FROM finance.CustodyMovement WHERE TransferId = {back.Id()}"));
         Assert.Equal(42_000m, (await Account(api, engineer, account)).Money("available"));
@@ -160,8 +158,9 @@ public sealed class EmployeeCustodyTests(SqlServerFixture database)
             }
 
             // The Executive's custody as S12 ledgered it: one posted Finance movement, carried to the person ledger once.
+            // (S14's migration may already have opened it: one custody per person, so it is reused.)
             await db.Database.ExecuteSqlRawAsync(
-                $"INSERT INTO finance.CustodyAccount (Kind, HolderUserId, ReferenceId, NameAr, NameEn, Status, OpenedAt, OpenedBy) VALUES ('Executive', {executive.UserId}, NULL, N'عهدة المدير التنفيذي', 'Executive custody', 'Active', SYSUTCDATETIME(), {executive.UserId})");
+                $"IF NOT EXISTS (SELECT 1 FROM finance.CustodyAccount WHERE Kind = 'Executive' AND HolderUserId = {executive.UserId} AND Status = 'Active') INSERT INTO finance.CustodyAccount (Kind, HolderUserId, ReferenceId, NameAr, NameEn, Status, OpenedAt, OpenedBy) VALUES ('Executive', {executive.UserId}, NULL, N'عهدة المدير التنفيذي', 'Executive custody', 'Active', SYSUTCDATETIME(), {executive.UserId})");
             await db.Database.ExecuteSqlRawAsync(
                 $"INSERT INTO finance.CustodyMovement (AccountId, EntryDate, Amount, Kind, Status, SourceType, SourceId, Reason, CreatedAt, CreatedBy) SELECT Id, '2026-01-06', 3000, 'TransferIn', 'Posted', 'CustodyTransfer', 999, N'CT-000999', SYSUTCDATETIME(), {executive.UserId} FROM finance.CustodyAccount WHERE Kind = 'Executive' AND HolderUserId = {executive.UserId}");
 

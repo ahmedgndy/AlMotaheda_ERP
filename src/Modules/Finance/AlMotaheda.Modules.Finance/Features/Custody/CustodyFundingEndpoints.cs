@@ -19,7 +19,8 @@ namespace AlMotaheda.Modules.Finance.Features.Custody;
 
 /// <summary>A custody account that can give or receive a funding, with its holder. <see cref="Available"/> is <c>null</c> for a caller who may not see it.</summary>
 internal sealed record FundingAccountView(
-    int AccountId, string Number, string Kind, string NameAr, string NameEn, PersonView Holder, string? HolderJobTitleAr, string? HolderJobTitleEn, int? ProjectId, decimal? Available);
+    int AccountId, string Number, string Kind, string NameAr, string NameEn, PersonView Holder, string? HolderJobTitleAr, string? HolderJobTitleEn, int? ProjectId, decimal? Available,
+    string? HolderEmployeeCode = null);
 
 /// <summary>The caller's funding figures: every one a sum of funding transfers, never a stored total.</summary>
 /// <param name="ToDecideCount">Requests waiting for the caller's decision as provider.</param>
@@ -103,11 +104,18 @@ internal static class CustodyFundingEndpoints
     }
 
     internal static async Task<Results<Ok<ProvidersResponse>, ProblemHttpResult>> ProvidersAsync(
-        HttpContext httpContext, FinanceDbContext db, CustodyLedgers ledgers, IUserDirectory users, CancellationToken cancellationToken, string? search = null)
+        HttpContext httpContext, FinanceDbContext db, CustodyLedgers ledgers, IUserDirectory users, CompanyClock clock, CancellationToken cancellationToken, string? search = null)
     {
         if (FinanceCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
+        }
+
+        // S14: a person typed by code is found even before anyone sent them cash: their custody is opened now.
+        if (EmployeeCodes.Normalize(Input.Clean(search)) is { } typed
+            && (await users.SearchAsync(typed, includeDisabled: false, 1, cancellationToken)).FirstOrDefault(person => person.EmployeeCode == typed) is { } named)
+        {
+            await PersonCustody.EnsureAsync(db, ledgers, users, named, caller.UserId, clock.UtcNow, cancellationToken);
         }
 
         var accounts = await db.CustodyAccounts.AsNoTracking()
@@ -118,6 +126,7 @@ internal static class CustodyFundingEndpoints
         accounts = accounts.Where(account => holders.TryGetValue(account.HolderUserId!.Value, out var holder) && holder.IsActive).ToList();
 
         var text = Input.Clean(search);
+        var code = EmployeeCodes.Normalize(text);
         bool Matches(CustodyAccount account)
         {
             if (text is null)
@@ -125,8 +134,14 @@ internal static class CustodyFundingEndpoints
                 return true;
             }
 
+            // S14: found by employee code (EMP-007, emp7, 7) as well as by name, job or account number.
             var holder = holders[account.HolderUserId!.Value];
-            return new[] { account.Number, account.NameAr, account.NameEn, holder.NameAr, holder.NameEn, holder.JobTitleAr, holder.JobTitleEn }
+            if (code is not null && holder.EmployeeCode == code)
+            {
+                return true;
+            }
+
+            return new[] { account.Number, account.NameAr, account.NameEn, holder.NameAr, holder.NameEn, holder.JobTitleAr, holder.JobTitleEn, holder.EmployeeCode }
                 .Any(value => value?.Contains(text, StringComparison.OrdinalIgnoreCase) == true);
         }
 
@@ -150,7 +165,7 @@ internal static class CustodyFundingEndpoints
 
     internal static FundingAccountView View(CustodyAccount account, UserSummary holder, decimal? available) => new(
         account.Id, account.Number, account.Kind, account.NameAr, account.NameEn, new PersonView(holder.Id, holder.NameAr, holder.NameEn),
-        holder.JobTitleAr, holder.JobTitleEn, account.Kind == CustodyAccountKinds.EngineerProject ? account.ReferenceId : null, available);
+        holder.JobTitleAr, holder.JobTitleEn, account.Kind == CustodyAccountKinds.EngineerProject ? account.ReferenceId : null, available, holder.EmployeeCode);
 
     /// <summary>
     /// Asks for funding. The destination is a custody the caller answers for; the provider's account is another

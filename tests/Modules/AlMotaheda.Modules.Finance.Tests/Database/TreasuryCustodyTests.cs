@@ -105,7 +105,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         var step = Assert.Single(Rows(activity));
         Assert.Equal(("CustodyTransfer", transfer.GetProperty("number").GetString(), "Received", 60_000m, "Treasury (Cash)", account.GetProperty("number").GetString(), "CASH-0042"),
             (step.GetProperty("kind").GetString(), step.GetProperty("number").GetString(), step.GetProperty("status").GetString(), step.Money("amount"),
-             step.GetProperty("source").GetString(), step.GetProperty("destination").GetString(), step.GetProperty("evidence").GetString()));
+             step.GetProperty("source").GetString(), step.GetProperty("destination").GetString()!.Split(" · ")[0], step.GetProperty("evidence").GetString()));
         Assert.Equal((JsonValueKind.String, JsonValueKind.String), (step.GetProperty("initiatedBy").ValueKind, step.GetProperty("decidedBy").ValueKind));
         Assert.Empty(Rows(await Report(api, cast.Executive, $"FIN-ACTIVITY?from={Iso(Today.AddDays(-7))}&to={Iso(Today)}&actorUserId={cast.Engineer.UserId}")));
         Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Get, $"/api/reports/FIN-ACTIVITY?from={Iso(Today.AddDays(-7))}&to={Iso(Today)}", cast.Manager)).StatusCode);
@@ -161,9 +161,8 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         {
             amount = 10_000m, source = new { kind = "Custody", accountId = mine.Id() }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
         }));
-        handed = await Stepped(api, cast.Executive, handed, "approve");
-        handed = await Stepped(api, cast.Accountant, handed, "disburse");
-        handed = await Stepped(api, cast.Engineer, handed, "receive");
+        // S14: from one person's custody to another person's, it posts at once (no approval, no receipt step).
+        Assert.Equal("Received", handed.GetProperty("status").GetString());
         var engineers = handed.GetProperty("destinationAccountId").GetInt32();
         var transfersBefore = (await Json(await api.SendAsync(HttpMethod.Get, "/api/custody-transfers", cast.Executive))).GetProperty("totalCount").GetInt32();
 
@@ -311,9 +310,7 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         {
             amount = 5_000m, source = new { kind = "Custody", accountId = accountants.Id() }, destination = EngineerProject(cast.Engineer.UserId, cast.ProjectId), idempotencyKey = Guid.NewGuid().ToString(),
         }));
-        funding = await Stepped(api, cast.Executive, funding, "approve");
-        funding = await Stepped(api, cast.Accountant, funding, "disburse");
-        funding = await Stepped(api, cast.Engineer, funding, "receive");
+        Assert.Equal("Received", funding.GetProperty("status").GetString());
         var first = funding.GetProperty("destinationAccountId").GetInt32();
 
         // S13: the custody is the engineer's, not the project's. "Moving" cash to their other project is the same account:
@@ -325,16 +322,14 @@ public sealed class TreasuryCustodyTests(SqlServerFixture database)
         Assert.Equal("same_account", await CodeOf(same));
         Assert.Equal(5_000m, (await Account(api, cast.Executive, first)).Money("posted"));
 
-        // 2,000 of it goes to the manager's own custody: handed out (a return in the engineer's), then received (a funding in
-        // the manager's). Both rows name the same transfer, each in its own custody, so the receipt is not a duplicate.
+        // 2,000 of it goes to the manager's own custody, at once (S14): handed out (a return in the engineer's) and received
+        // (a funding in the manager's). Both rows name the same transfer, each in its own custody, so it is not a duplicate.
         var transfer = await api.SendAsync(HttpMethod.Post, "/api/custody-transfers", cast.Engineer, new
         {
             amount = 2_000m, source = new { kind = "Custody", accountId = first }, destination = new { kind = "Custody", accountKind = "Employee", holderUserId = cast.Manager.UserId }, idempotencyKey = Guid.NewGuid().ToString(),
         });
         await EnsureStatus(transfer, HttpStatusCode.Created);
-        var moved = await Stepped(api, cast.Executive, await Json(transfer), "approve");
-        moved = await Stepped(api, cast.Engineer, moved, "disburse");
-        moved = await Stepped(api, cast.Manager, moved, "receive");
+        var moved = await Json(transfer);
         Assert.Equal("Received", moved.GetProperty("status").GetString());
         var second = moved.GetProperty("destinationAccountId").GetInt32();
         Assert.NotEqual(first, second);

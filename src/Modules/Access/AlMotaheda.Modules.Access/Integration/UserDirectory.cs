@@ -29,7 +29,8 @@ internal sealed class UserDirectory(AccessDbContext db) : IUserDirectory
                 user.Email,
                 user.Phone,
                 user.Role.Code,
-                user.Status == UserStatus.Active))
+                user.Status == UserStatus.Active,
+                user.EmployeeCode))
             .ToListAsync(cancellationToken);
 
         return users.ToDictionary(user => user.Id);
@@ -59,7 +60,47 @@ internal sealed class UserDirectory(AccessDbContext db) : IUserDirectory
                 user.Email,
                 user.Phone,
                 user.Role.Code,
-                true))
+                true,
+                user.EmployeeCode))
+            .ToListAsync(cancellationToken);
+    }
+
+    public async Task<IReadOnlyList<UserSummary>> SearchAsync(string? text, bool includeDisabled, int take, CancellationToken cancellationToken)
+    {
+        var query = db.Users.AsNoTracking();
+        if (!includeDisabled)
+        {
+            query = query.Where(user => user.Status == UserStatus.Active);
+        }
+
+        var search = text?.Trim();
+        var exact = EmployeeCodes.Normalize(search);
+        if (!string.IsNullOrEmpty(search))
+        {
+            var upper = search.ToUpperInvariant();
+            query = query.Where(user => user.EmployeeCode == exact
+                                        || user.EmployeeCode.Contains(upper)
+                                        || user.NameAr.Contains(search)
+                                        || user.NameEn.Contains(search)
+                                        || (user.JobTitleAr != null && user.JobTitleAr.Contains(search))
+                                        || (user.JobTitleEn != null && user.JobTitleEn.Contains(search)));
+        }
+
+        return await query
+            .OrderBy(user => user.EmployeeCode == exact ? 0 : 1)
+            .ThenBy(user => user.Id)
+            .Take(Math.Clamp(take, 1, 500))
+            .Select(user => new UserSummary(
+                user.Id,
+                user.NameAr,
+                user.NameEn,
+                user.JobTitleAr,
+                user.JobTitleEn,
+                user.Email,
+                user.Phone,
+                user.Role.Code,
+                user.Status == UserStatus.Active,
+                user.EmployeeCode))
             .ToListAsync(cancellationToken);
     }
 }

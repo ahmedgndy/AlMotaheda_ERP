@@ -344,7 +344,26 @@ internal sealed class CustodyTransferWorkflow(
             return new TransferOutcome(FinanceProblems.OnlyTheHolder("confirm receiving its cash"));
         }
 
-        if (destination!.Status == CustodyAccountStatus.Closed)
+        return await CreditAsync(transfer, destination!, caller, on, note, cancellationToken);
+    }
+
+    /// <summary>
+    /// The receipt of a transfer posted at once (S14): the sender paid it out to a person's custody in the same
+    /// transaction, so the recipient is credited on the sender's word, with the usual closed-period checks.
+    /// </summary>
+    public async Task<TransferOutcome> ReceiveOnSendersWordAsync(CustodyTransfer transfer, CustodyAccount destination, FinanceCaller caller, DateOnly on, CancellationToken cancellationToken)
+    {
+        if (!transfer.CanMoveTo(CustodyTransferStatus.Received) || !PersonCustody.Kinds.Contains(destination.Kind))
+        {
+            return new TransferOutcome(FinanceProblems.WrongStatus(transfer.Status.ToString()));
+        }
+
+        return await CreditAsync(transfer, destination, caller, on, null, cancellationToken);
+    }
+
+    private async Task<TransferOutcome> CreditAsync(CustodyTransfer transfer, CustodyAccount destination, FinanceCaller caller, DateOnly on, string? note, CancellationToken cancellationToken)
+    {
+        if (destination.Status == CustodyAccountStatus.Closed)
         {
             return new TransferOutcome(FinanceProblems.AccountClosed());
         }

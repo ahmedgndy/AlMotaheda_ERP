@@ -11,6 +11,7 @@ namespace AlMotaheda.Modules.Access.Features.Users;
 /// </summary>
 internal sealed record UserDetails(
     int Id,
+    string EmployeeCode,
     string Email,
     string? Phone,
     string NameAr,
@@ -37,6 +38,7 @@ internal sealed record UserDetails(
             .Select(user => new
             {
                 user.Id,
+                user.EmployeeCode,
                 user.Email,
                 user.Phone,
                 user.NameAr,
@@ -59,6 +61,7 @@ internal sealed record UserDetails(
             ? null
             : new UserDetails(
                 row.Id,
+                row.EmployeeCode,
                 row.Email,
                 row.Phone,
                 row.NameAr,

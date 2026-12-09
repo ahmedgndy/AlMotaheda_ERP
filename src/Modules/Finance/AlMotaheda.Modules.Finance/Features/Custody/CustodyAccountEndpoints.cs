@@ -343,7 +343,7 @@ internal static class CustodyAccountEndpoints
         return TypedResults.Ok(Response(await views.ViewAsync(account, caller, cancellationToken), account, movements, policy.Value));
     }
 
-    private static AccountResponse Response(CustodyAccountView view, CustodyAccount account, IReadOnlyList<CustodyMovementView> movements, string policy)
+    internal static AccountResponse Response(CustodyAccountView view, CustodyAccount account, IReadOnlyList<CustodyMovementView> movements, string policy)
     {
         // Totals of what came in and went out by transfer, from the same posted statement (no second ledger).
         decimal? Sum(string kind) => account.IsLedgeredByFinance && view.Posted is not null

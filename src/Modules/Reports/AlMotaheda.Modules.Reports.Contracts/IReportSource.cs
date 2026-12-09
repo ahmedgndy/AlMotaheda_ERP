@@ -85,6 +85,9 @@ public static class ReportFilterTypes
 
     /// <summary>One of <see cref="ReportFilter.Options"/>.</summary>
     public const string Option = "Option";
+
+    /// <summary>Free text, at most 100 characters: a name, a code, a reference.</summary>
+    public const string Text = "Text";
 }
 
 public static class ReportColumnTypes

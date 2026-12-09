@@ -22,6 +22,7 @@ internal static class ListUsers
 
     internal sealed record Item(
         int Id,
+        string EmployeeCode,
         string Email,
         string? Phone,
         string NameAr,
@@ -100,7 +101,8 @@ internal static class ListUsers
         {
             var upper = text.ToUpperInvariant();
             query = query.Where(user =>
-                user.NameEn.Contains(text)
+                user.EmployeeCode.Contains(upper)
+                || user.NameEn.Contains(text)
                 || user.NameAr.Contains(text)
                 || user.NormalizedEmail.Contains(upper)
                 || (user.Phone != null && user.Phone.Contains(text)));
@@ -133,6 +135,7 @@ internal static class ListUsers
             .Take(pageSize)
             .Select(user => new Item(
                 user.Id,
+                user.EmployeeCode,
                 user.Email,
                 user.Phone,
                 user.NameAr,

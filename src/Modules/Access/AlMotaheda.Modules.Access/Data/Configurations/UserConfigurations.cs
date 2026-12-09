@@ -8,6 +8,7 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
     /// <summary>Unique index names. Insert and update failures are mapped to API errors by these names.</summary>
     public const string EmailIndex = "UX_User_NormalizedEmail";
     public const string PhoneIndex = "UX_User_Phone";
+    public const string EmployeeCodeIndex = "UX_User_EmployeeCode";
 
     public void Configure(EntityTypeBuilder<User> builder)
     {
@@ -23,6 +24,12 @@ internal sealed class UserConfiguration : IEntityTypeConfiguration<User>
 
         builder.Property(user => user.Phone).HasMaxLength(20);
         builder.HasIndex(user => user.Phone).IsUnique().HasFilter("[Phone] IS NOT NULL").HasDatabaseName(PhoneIndex);
+
+        builder.Property(user => user.EmployeeCode)
+            .HasMaxLength(20)
+            .IsUnicode(false)
+            .HasComputedColumnSql("CONCAT('EMP-', REPLICATE('0', 3 - LEN([Id])), [Id])", stored: true);
+        builder.HasIndex(user => user.EmployeeCode).IsUnique().HasDatabaseName(EmployeeCodeIndex);
 
         builder.Property(user => user.NameAr).HasMaxLength(150).IsUnicode();
         builder.Property(user => user.NameEn).HasMaxLength(150).IsUnicode();

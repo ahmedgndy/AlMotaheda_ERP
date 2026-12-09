@@ -140,6 +140,15 @@ internal static class FinanceProblems
     public static ProblemHttpResult RecipientNotAllowed() =>
         ApiProblem.ForbiddenResult("Cash goes to an active person's custody (an Executive's, an accountant's, a project or an office custody) or a vehicle; a payroll batch is funded by a custody reviewer.");
 
+    public const string EmployeeMissing = "employee_not_found";
+    public const string EmployeeDisabled = "employee_inactive";
+
+    public static ProblemHttpResult EmployeeNotFound(string code) =>
+        ApiProblem.Create(StatusCodes.Status404NotFound, EmployeeMissing, $"No employee has the code {code}.");
+
+    public static ProblemHttpResult EmployeeInactive(string code) =>
+        Conflict(EmployeeDisabled, $"{code} is not an active employee: their custody receives no new transfers.");
+
     public static ProblemHttpResult ExecutiveCustodyInactive() =>
         Conflict(FundingIneligible, "This Executive custody's holder is no longer an active Executive.");
 

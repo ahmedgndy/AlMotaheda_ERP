@@ -2364,6 +2364,14 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                         .IsUnicode(true)
                         .HasColumnType("nvarchar(256)");
 
+                    b.Property<string>("EmployeeCode")
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasMaxLength(20)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(20)")
+                        .HasComputedColumnSql("CONCAT('EMP-', REPLICATE('0', 3 - LEN([Id])), [Id])", true);
+
                     b.Property<string>("JobTitleAr")
                         .HasMaxLength(100)
                         .IsUnicode(true)
@@ -2432,6 +2440,10 @@ namespace AlMotaheda.Modules.Access.Data.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("CreatedBy");
+
+                    b.HasIndex("EmployeeCode")
+                        .IsUnique()
+                        .HasDatabaseName("UX_User_EmployeeCode");
 
                     b.HasIndex("NormalizedEmail")
                         .IsUnique()

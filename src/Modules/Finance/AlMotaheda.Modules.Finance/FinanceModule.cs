@@ -86,6 +86,7 @@ public sealed class FinanceModule : IModule
         CustodyControlEndpoints.Map(api);
         CustodyTransferEndpoints.Map(api);
         CustodyFundingEndpoints.Map(api);
+        EmployeeCustodyEndpoints.Map(api);
         PayrollBatchEndpoints.Map(api);
         CustodyMonitorEndpoints.Map(api);
     }

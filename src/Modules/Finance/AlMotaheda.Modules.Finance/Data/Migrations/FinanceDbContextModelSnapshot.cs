@@ -114,6 +114,10 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
 
                     b.HasIndex(new[] { "ParentAccountId" }, "IX_CustodyAccount_ParentAccountId");
 
+                    b.HasIndex(new[] { "HolderUserId" }, "UX_CustodyAccount_Person")
+                        .IsUnique()
+                        .HasFilter("[Status] = 'Active' AND [Kind] IN ('Employee', 'Executive')");
+
                     b.ToTable("CustodyAccount", "finance", t =>
                         {
                             t.HasCheckConstraint("CK_CustodyAccount_Closed", "([Status] = 'Active' AND [ClosedAt] IS NULL AND [ClosedBy] IS NULL) OR ([Status] = 'Closed' AND [ClosedAt] IS NOT NULL AND [ClosedBy] IS NOT NULL)");
@@ -1351,8 +1355,24 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
                         .HasPrecision(18, 2)
                         .HasColumnType("decimal(18,2)");
 
+                    b.Property<decimal?>("BalanceAfter")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
+                    b.Property<decimal?>("BalanceBefore")
+                        .HasPrecision(18, 2)
+                        .HasColumnType("decimal(18,2)");
+
                     b.Property<DateOnly>("DepositDate")
                         .HasColumnType("date");
+
+                    b.Property<int?>("EvidenceDocumentId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("EvidenceReference")
+                        .HasMaxLength(200)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(200)");
 
                     b.Property<Guid>("IdempotencyKey")
                         .HasColumnType("uniqueidentifier");

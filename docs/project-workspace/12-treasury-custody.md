@@ -392,3 +392,52 @@ each flow's own (`StatusFlow`), with Requested/Submitted, Approved, Rejected, Di
 
 Settings added: `Hr:Storage:RootPath` (default `Archive:Storage:RootPath/hr-module`), `Hr:Storage:MaxMegabytes` (15).
 Migrations added: HR `HrRequests`, Finance `CustodyAdjustmentDisputes`, Platform `ProtectAuditTrail`.
+
+## 11. S14: company-wide employee custody, employee codes, treasury funding, transfers by code (2026-12-09)
+
+Owner decisions (2026-12-09): the code lives on every sign-in account; a transfer from one person's custody to another
+person's custody posts at once (no approval, no receipt step); the Executive monitors and can reverse.
+
+**Employee code.** `access.User.EmployeeCode` is a stored computed column `EMP-` + the id (at least three digits:
+`EMP-001`, `EMP-1234`), unique (`UX_User_EmployeeCode`), so it is permanent, never reused and never typed by anyone.
+It is a search key, never a credential. `EmployeeCodes.Normalize` (Access.Contracts) accepts `EMP-007`, `emp7`, `7`.
+The HR payroll number (`hr.Employee.EmployeeNo`) is a different thing and stays.
+
+**One custody per person.** `UX_CustodyAccount_Person` (filtered unique: Active, Kind in Employee/Executive) on top of
+`UX_CustodyAccount_Active`. Migration `CompanyEmployeeCustody` opens the missing one for every active user who has no
+active Executive, Accountant or Employee custody (Executive for the executive role, else Employee), idempotently, at a
+zero balance: nothing is invented. `PersonCustody.EnsureAsync` opens it on demand too (a race re-reads the winner).
+Projects never own it; deleting or reassigning a project changes nothing.
+
+**Endpoints** (`/api/employee-custody`, any signed-in person):
+- `GET /me`: the caller's code and own custody with the server's figures and statement (opened if missing).
+- `GET /people?search=`: anyone in the company by code, name or job (not the caller), with code, job, status,
+  custody account and `canReceive`; `exactMatch` for a code. A code that doesn't exist is 404 `employee_not_found`.
+- `POST /transfers` `{recipientUserId | recipientCode, amount, reference, notes, evidence…, idempotencyKey}`: from the
+  caller's own custody to the recipient's. 404 unknown code, 409 `employee_inactive`, 409 `custody_insufficient`.
+
+**Posting at once.** In `CustodyTransferEndpoints.CreateAsync`, a transfer whose source is a person custody
+(Executive, Accountant, Employee) the caller answers for and whose destination is a person custody is approved, paid
+out and received in the same transaction (`CustodyTransferWorkflow.ReceiveOnSendersWordAsync`): one debit, one credit,
+one transfer number. The source's available cash is checked under its lock whatever the balance policy; the
+idempotency key makes a resend the same transfer. Treasury cash keeps its step (an Executive pays out at once, the
+recipient confirms it in hand); top-ups, payroll distributions, vehicles, offices and funding requests keep theirs. A
+transfer is never a project expense; spending stays the custody-paid expense with its project.
+
+**Treasury funding.** Deposits (`POST /api/treasury/{Cash|Bank}/deposits`, Executive only) now record
+`EvidenceReference`/`EvidenceDocumentId` and the server's `BalanceBefore`/`BalanceAfter` under the treasury lock.
+
+**Monitor.** `FIN-ACTIVITY` (Executive) now lists treasury deposits, transfers, custody expenses (with project),
+payment requests, adjustments and counts, with time, balance before/after, people as `Name (EMP-x)`, and filters
+`employee` (code or name), `search` (number or reference), `projectId`, kind, actor and dates; it exports like every
+report.
+
+**Flutter.** Everyone's Home and My account show their own custody from `/me` (no custody permission needed) with a
+Send action; `/custody/send` finds the recipient by code, shows name, code, job, status and account, takes the amount
+against the available balance, asks for confirmation, then posts. The user pages show the code. The transfer picker
+lists people with their code, the kind in the screen's language, and no longer offers a project-based option outside
+payroll.
+
+Tests: `CompanyCustodyTests` (backfill, codes, search, chain, overspend, idempotency, concurrency, inactive, unknown
+code, monitor filters), `send_by_code_test.dart`, `employee_custody_test.dart`.
+Migrations added: Access `EmployeeCodes`, Finance `CompanyEmployeeCustody`.

@@ -159,6 +159,7 @@ internal sealed class TreasuryDepositConfiguration : IEntityTypeConfiguration<Tr
     public const int SourceMaxLength = 200;
     public const int ReferenceMaxLength = 100;
     public const int NotesMaxLength = 500;
+    public const int EvidenceMaxLength = 200;
 
     public void Configure(EntityTypeBuilder<TreasuryDeposit> builder)
     {
@@ -174,6 +175,9 @@ internal sealed class TreasuryDepositConfiguration : IEntityTypeConfiguration<Tr
         builder.Property(deposit => deposit.Source).HasMaxLength(SourceMaxLength).IsUnicode();
         builder.Property(deposit => deposit.Reference).HasMaxLength(ReferenceMaxLength).IsUnicode();
         builder.Property(deposit => deposit.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(deposit => deposit.EvidenceReference).HasMaxLength(EvidenceMaxLength).IsUnicode();
+        builder.Property(deposit => deposit.BalanceBefore).HasPrecision(18, 2);
+        builder.Property(deposit => deposit.BalanceAfter).HasPrecision(18, 2);
 
         builder.HasIndex(deposit => deposit.IdempotencyKey).IsUnique().HasDatabaseName(IdempotencyKeyIndex);
         builder.HasIndex(deposit => new { deposit.Account, deposit.DepositDate }, "IX_TreasuryDeposit_Account_Date");

@@ -12,6 +12,9 @@ Sign-in, users, roles and permissions. The design and the decisions behind it ar
 - **Lockout:** 5 wrong passwords in a row lock the account for 15 minutes. Parallel guesses count too.
 - **First sign-in:** new users, and users whose password was reset, must change their password before anything else.
 - **Users:** list (search, filter, paging), view, create, edit, disable, enable, reset password.
+- **Employee code (S14):** every user has a permanent `EMP-001` code, computed from the id by the database (unique,
+  never reused, never typed). It is shown on the user, `GET /api/auth/me` and the users list, and found by search. It
+  is a search key, never a credential. The HR payroll number is a separate thing.
 - **Permissions:** 17 modules × 5 actions. Each of the six roles has permissions (seeded from the prototype);
   a user can have their own setting per module, which replaces the role's for that module.
 
@@ -56,7 +59,8 @@ disable always goes through.
 Other modules never reference this module. They use `AlMotaheda.Modules.Access.Contracts`, implemented here in the
 `Integration` folder:
 
-- `IUserDirectory`: users by id (names, job title, e-mail, phone, role, active or not), and the active users with
+- `IUserDirectory`: users by id (names, job title, e-mail, phone, role, active or not, employee code), a search by
+  code, name or job (`SearchAsync`), and the active users with
   given roles. Always read from the database.
 - `IExecutiveCheck`: is this caller, right now, an active Executive with no pending password change, still signed in
   with the same sign-in? The same rules as the user-management gate, without its lock. The Projects module calls it

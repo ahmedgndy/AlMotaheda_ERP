@@ -18,6 +18,7 @@ internal static class GetMe
 {
     internal sealed record Response(
         int Id,
+        string EmployeeCode,
         string Email,
         string? Phone,
         string NameAr,
@@ -53,6 +54,7 @@ internal static class GetMe
                 .Select(candidate => new
                 {
                     candidate.Id,
+                    candidate.EmployeeCode,
                     candidate.Email,
                     candidate.Phone,
                     candidate.NameAr,
@@ -75,6 +77,7 @@ internal static class GetMe
 
         return TypedResults.Ok(new Response(
             user.Id,
+            user.EmployeeCode,
             user.Email,
             user.Phone,
             user.NameAr,

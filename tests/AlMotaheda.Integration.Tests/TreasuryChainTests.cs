@@ -45,14 +45,10 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         var transfer = await AccessApi.Json(handed);
         Assert.Equal((cast.ProjectId, "Custody"), (transfer.GetProperty("projectId").GetInt32(), transfer.GetProperty("destinationKind").GetString()));
         var engineerAccount = transfer.GetProperty("destinationAccountId").GetInt32();
-        transfer = await Stepped(api, cast.Executive, transfer, "approve");
-        transfer = await Stepped(api, cast.Accountant, transfer, "disburse");
-
-        // Until the engineer confirms, the cash is in transit: in neither balance.
-        Assert.Equal(0m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
-        var pending = await Account(api, cast.Accountant, engineerAccount);
-        Assert.Equal((0m, 2_000m, "Projects"), (pending.GetProperty("posted").GetDecimal(), pending.GetProperty("inTransit").GetDecimal(), pending.GetProperty("ledgerOwner").GetString()));
-        transfer = await Stepped(api, cast.Engineer, transfer, "receive");
+        // S14: from one person's custody to another person's it posts at once: nothing in transit, nothing to confirm.
+        Assert.Equal("Received", transfer.GetProperty("status").GetString());
+        var posted = await Account(api, cast.Accountant, engineerAccount);
+        Assert.Equal((2_000m, 0m, "Projects"), (posted.GetProperty("posted").GetDecimal(), posted.GetProperty("inTransit").GetDecimal(), posted.GetProperty("ledgerOwner").GetString()));
 
         // Projects' custody ledger and Finance's account say the same; the treasury only ever saw the first transfer.
         var projectCustody = await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId);
@@ -142,15 +138,12 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Equal((0m, 50_000m), (custodyAfterFirst.GetProperty("balance").GetDecimal(), custodyAfterFirst.GetProperty("spentApproved").GetDecimal()));
         Assert.Equal(0m, (await Account(api, cast.Accountant, engineerAccount)).GetProperty("posted").GetDecimal());
 
-        // A second transfer of 5,000: requested and approved it is in transit (balance still 0); received, the balance is 5,000.
+        // A second transfer of 5,000 from the Accountant's custody: posted at once (S14), the balance is 5,000.
         var top = await Send(api, cast.Accountant, HttpMethod.Post, "/api/custody-transfers", new
         {
             amount = 5_000m, purpose = "CustodyAdvance", source = new { kind = "Custody", accountId = accountant.IdOf() }, destination = new { kind = "Custody", accountId = engineerAccount }, idempotencyKey = Guid.NewGuid().ToString(),
         }, HttpStatusCode.Created);
-        top = await Stepped(api, cast.Executive, top, "approve");
-        top = await Stepped(api, cast.Accountant, top, "disburse");
-        Assert.Equal(0m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
-        await Stepped(api, cast.Engineer, top, "receive");
+        Assert.Equal("Received", top.GetProperty("status").GetString());
         Assert.Equal(5_000m, (await ProjectCustody(api, cast.Accountant, cast.ProjectId, cast.Engineer.UserId)).GetProperty("balance").GetDecimal());
 
         // The rest of the week is paid; nothing is counted twice: paid 55,000 in all, custody received 55,000 and spent 55,000.
@@ -193,18 +186,15 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
         Assert.Contains(queue.GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "PaymentRequest" && item.GetProperty("recordId").GetInt32() == asked.GetProperty("id").GetInt32());
         Assert.DoesNotContain((await Get(api, cast.Manager, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "PaymentRequest");
 
-        // The Accountant hands 2,000 from their custody instead; while it is only requested the engineer's queue is empty, once disbursed it says "cash to receive".
+        // The Accountant hands 2,000 from their custody instead: posted at once (S14), so nothing waits in anyone's queue.
         var transfer = await Send(api, cast.Accountant, HttpMethod.Post, "/api/custody-transfers", new
         {
             amount = 2_000m, purpose = "CustodyAdvance", source = new { kind = "Custody", accountId = accountant.IdOf() },
             destination = new { kind = "Custody", accountKind = "EngineerProject", holderUserId = cast.Engineer.UserId, referenceId = cast.ProjectId }, idempotencyKey = Guid.NewGuid().ToString(),
         }, HttpStatusCode.Created);
-        Assert.Contains((await Get(api, cast.Executive, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "CustodyTransfer" && item.GetProperty("reason").GetString() == "Review" && item.GetProperty("projectId").GetInt32() == cast.ProjectId);
+        Assert.Equal("Received", transfer.GetProperty("status").GetString());
+        Assert.DoesNotContain((await Get(api, cast.Executive, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "CustodyTransfer");
         Assert.DoesNotContain((await Get(api, cast.Engineer, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "CustodyTransfer");
-        transfer = await Stepped(api, cast.Executive, transfer, "approve");
-        transfer = await Stepped(api, cast.Accountant, transfer, "disburse");
-        Assert.Contains((await Get(api, cast.Engineer, "/api/inbox")).GetProperty("items").EnumerateArray(), item => item.GetProperty("recordType").GetString() == "CustodyTransfer" && item.GetProperty("reason").GetString() == "Requested");
-        await Stepped(api, cast.Engineer, transfer, "receive");
         var engineerAccount = transfer.GetProperty("destinationAccountId").GetInt32();
         // The cash is in the engineer's custody, and their home page shows it (decision P5b), as the central custody page
         // below does.
@@ -348,9 +338,7 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
             destination = new { kind = "Custody", accountKind = "EngineerProject", holderUserId = cast.Engineer.UserId, referenceId = cast.ProjectId },
             idempotencyKey = Guid.NewGuid().ToString(),
         }, HttpStatusCode.Created);
-        handed = await Stepped(api, cast.Executive, handed, "approve");
-        handed = await Stepped(api, cast.Accountant, handed, "disburse");
-        await Stepped(api, cast.Engineer, handed, "receive");
+        Assert.Equal("Received", handed.GetProperty("status").GetString()); // S14: posted at once
 
         // One supplier invoice of 10,000 on credit: one cost, one debt.
         var supplier = await CoreApi.CreateSupplierAsync(api, cast.Executive, "Cemex");
@@ -458,9 +446,7 @@ public sealed class TreasuryChainTests(SqlServerFixture database)
             destination = new { kind = "Custody", accountKind = "EngineerProject", holderUserId = cast.Engineer.UserId, referenceId = cast.ProjectId },
             idempotencyKey = Guid.NewGuid().ToString(),
         }, HttpStatusCode.Created);
-        transfer = await Stepped(api, cast.Executive, transfer, "approve");
-        transfer = await Stepped(api, cast.Accountant, transfer, "disburse");
-        transfer = await Stepped(api, cast.Engineer, transfer, "receive");
+        Assert.Equal("Received", transfer.GetProperty("status").GetString()); // S14: one person's custody to another's posts at once
         return transfer.GetProperty("destinationAccountId").GetInt32();
     }
 

@@ -41,6 +41,9 @@ internal sealed class CustodyAccountConfiguration : IEntityTypeConfiguration<Cus
     /// <summary>One active account per kind, holder and reference (409 <c>custody_account_exists</c>).</summary>
     public const string ActiveIndex = "UX_CustodyAccount_Active";
 
+    /// <summary>One active custody of a person's own per holder (S14): their Employee or Executive custody, never both, never two.</summary>
+    public const string PersonIndex = "UX_CustodyAccount_Person";
+
     public const string HolderForeignKey = "FK_CustodyAccount_User_HolderUserId";
 
     public const int NameMaxLength = 200;
@@ -83,6 +86,9 @@ internal sealed class CustodyAccountConfiguration : IEntityTypeConfiguration<Cus
             .IsUnique()
             .HasFilter("[Status] = 'Active'")
             .HasDatabaseName(ActiveIndex);
+        builder.HasIndex(account => account.HolderUserId, PersonIndex)
+            .IsUnique()
+            .HasFilter("[Status] = 'Active' AND [Kind] IN ('Employee', 'Executive')");
         builder.HasIndex(account => account.HolderUserId, "IX_CustodyAccount_HolderUserId");
         builder.HasIndex(account => account.ParentAccountId, "IX_CustodyAccount_ParentAccountId");
 

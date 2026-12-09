@@ -52,12 +52,16 @@ internal static class TreasuryEndpoints
 
     internal sealed record OpeningRequest(decimal? OpeningBalance, string? OpeningDate, string? Notes, string? RowVersion);
 
-    internal sealed record DepositRequest(decimal? Amount, string? DepositDate, string? Source, string? Reference, string? Notes, string? IdempotencyKey);
+    internal sealed record DepositRequest(
+        decimal? Amount, string? DepositDate, string? Source, string? Reference, string? Notes, string? IdempotencyKey, int? EvidenceDocumentId = null, string? EvidenceReference = null);
 
-    internal sealed record DepositView(int Id, string Number, string Account, decimal Amount, DateOnly DepositDate, string Source, string? Reference, string? Notes, DateTime RecordedAt, int RecordedBy)
+    internal sealed record DepositView(
+        int Id, string Number, string Account, decimal Amount, DateOnly DepositDate, string Source, string? Reference, string? Notes, DateTime RecordedAt, int RecordedBy,
+        int? EvidenceDocumentId, string? EvidenceReference, decimal? BalanceBefore, decimal? BalanceAfter)
     {
         public static DepositView From(TreasuryDeposit deposit) => new(
-            deposit.Id, deposit.Number, deposit.Account.ToString(), deposit.Amount, deposit.DepositDate, deposit.Source, deposit.Reference, deposit.Notes, deposit.RecordedAt, deposit.RecordedBy);
+            deposit.Id, deposit.Number, deposit.Account.ToString(), deposit.Amount, deposit.DepositDate, deposit.Source, deposit.Reference, deposit.Notes, deposit.RecordedAt, deposit.RecordedBy,
+            deposit.EvidenceDocumentId, deposit.EvidenceReference, deposit.BalanceBefore, deposit.BalanceAfter);
     }
 
     internal sealed record DepositsResponse(IReadOnlyList<DepositView> Items, int Page, int PageSize, int TotalCount);
@@ -228,6 +232,12 @@ internal static class TreasuryEndpoints
         var source = Input.RequiredText(request.Source, TreasuryDepositConfiguration.SourceMaxLength, errors, "source", "Where the money came from");
         var reference = Input.OptionalText(request.Reference, TreasuryDepositConfiguration.ReferenceMaxLength, errors, "reference", "The reference");
         var notes = Input.OptionalText(request.Notes, TreasuryDepositConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var evidence = Input.OptionalText(request.EvidenceReference, TreasuryDepositConfiguration.EvidenceMaxLength, errors, "evidenceReference", "The evidence reference");
+        if (request.EvidenceDocumentId is < 1)
+        {
+            errors.Add("evidenceDocumentId", "evidenceDocumentId must be a document id.");
+        }
+
         if (!Guid.TryParse(Input.Clean(request.IdempotencyKey), out var key) || key == Guid.Empty)
         {
             errors.Add("idempotencyKey", "idempotencyKey must be a GUID made by the client for this deposit.");
@@ -272,12 +282,22 @@ internal static class TreasuryEndpoints
             Source = source!,
             Reference = reference,
             Notes = notes,
+            EvidenceDocumentId = request.EvidenceDocumentId,
+            EvidenceReference = evidence,
             IdempotencyKey = key,
             RecordedAt = now,
             RecordedBy = caller.UserId,
         };
 
         await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+
+        // The balance before and after, read under the account's lock so no other movement slips between them (S14).
+        if (!await TreasuryQueries.TryLockAsync(db, deposit.Account, cancellationToken))
+        {
+            return FinanceProblems.TryAgainLater();
+        }
+
+        deposit.BalanceBefore = (await TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Balance;
         db.TreasuryDeposits.Add(deposit);
         try
         {
@@ -295,6 +315,8 @@ internal static class TreasuryEndpoints
                 CreatedAt = now,
                 CreatedBy = caller.UserId,
             });
+            await db.SaveChangesAsync(cancellationToken);
+            deposit.BalanceAfter = (await TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Balance;
             await db.SaveChangesAsync(cancellationToken);
         }
         catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, TreasuryDepositConfiguration.IdempotencyKeyIndex))
