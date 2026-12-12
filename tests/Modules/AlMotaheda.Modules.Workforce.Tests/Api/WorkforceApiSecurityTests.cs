@@ -223,7 +223,7 @@ public sealed class WorkforceApiSecurityTests
             nameAr = "سقالات",
             nameEn = "Scaffolder",
             defaultDailyRate = 0,
-            defaultWorkType = "Climbing",
+            defaultWorkType = " ", // an unknown code is checked against the database lists; this test has no database
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
