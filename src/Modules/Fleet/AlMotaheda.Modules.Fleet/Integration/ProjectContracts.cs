@@ -4,6 +4,8 @@ using AlMotaheda.Modules.Fleet.Features.Rentals;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
+
 namespace AlMotaheda.Modules.Fleet.Integration;
 
 /// <summary>
@@ -24,17 +26,20 @@ internal sealed class EquipmentCostSource(FleetDbContext db) : IProjectCostSourc
     {
         var rows = await EquipmentCostQueries.SettlementRows(db, projectId, from, to).ToListAsync(cancellationToken);
         var claims = await VehicleExpenseSettlement.Rows(db, projectId, from, to).ToListAsync(cancellationToken);
-        var figures = EquipmentCostSettlement.Figures(rows.Concat(claims));
+        var usage = await RentalUsageCosts.RowsAsync(db, projectId, from, to, cancellationToken);
+        var figures = EquipmentCostSettlement.Figures(rows.Concat(claims).Concat(usage));
 
-        var agreements = await RentalAgreementQueries.Active(db, projectId).ToListAsync(cancellationToken);
-        if (agreements.Count == 0)
+        // Invoice-billed (older) agreements commit what is not invoiced yet; usage-billed ones what is not worked yet.
+        var agreements = (await RentalAgreementQueries.Active(db, projectId).ToListAsync(cancellationToken))
+            .Where(agreement => agreement.PricingMethod is null).ToList();
+        var committed = await RentalUsageCosts.CommittedAsync(db, projectId, cancellationToken);
+        if (agreements.Count > 0)
         {
-            return figures;
+            var invoices = await RentalAgreementViews.InvoicesAsync(db, projectId, agreements, cancellationToken);
+            committed += agreements.Sum(agreement =>
+                RentalAgreementRules.Figures(agreement.Terms, invoices[agreement.Id].Select(invoice => invoice.Settlement)).RemainingCommitment);
         }
 
-        var invoices = await RentalAgreementViews.InvoicesAsync(db, projectId, agreements, cancellationToken);
-        var committed = agreements.Sum(agreement =>
-            RentalAgreementRules.Figures(agreement.Terms, invoices[agreement.Id].Select(invoice => invoice.Settlement)).RemainingCommitment);
         return figures with { Committed = committed };
     }
 }
@@ -93,7 +98,8 @@ internal sealed class EquipmentItemCosts(FleetDbContext db) : IEquipmentItemCost
     {
         var rows = await EquipmentCostQueries.SettlementRows(db, projectId).ToListAsync(cancellationToken);
         var claims = await VehicleExpenseSettlement.Rows(db, projectId).ToListAsync(cancellationToken);
-        return EquipmentCostSettlement.ItemTotals(rows.Concat(claims));
+        var usage = await RentalUsageCosts.RowsAsync(db, projectId, null, null, cancellationToken);
+        return EquipmentCostSettlement.ItemTotals(rows.Concat(claims).Concat(usage));
     }
 
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<EquipmentItemLine>>> LinesByItemAsync(

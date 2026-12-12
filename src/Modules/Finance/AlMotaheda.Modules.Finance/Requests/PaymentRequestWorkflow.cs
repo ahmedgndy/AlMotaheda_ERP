@@ -49,7 +49,7 @@ internal sealed class PaymentRequestWorkflow(
     FinanceLog log)
 {
     /// <summary>Payments to an outside party that need their proof before they are paid (<see cref="FinanceOptions.PaymentEvidenceRequired"/>).</summary>
-    private static readonly string[] EvidencedSources = [PaymentSourceTypes.SupplierPayment, PaymentSourceTypes.SubcontractPayment, PaymentSourceTypes.EquipmentCostPayment];
+    private static readonly string[] EvidencedSources = [PaymentSourceTypes.SupplierPayment, PaymentSourceTypes.SubcontractPayment, PaymentSourceTypes.EquipmentCostPayment, PaymentSourceTypes.EquipmentOwnerPayment];
 
     public static string LockName(int requestId) => $"AlMotaheda.Finance.Request.{requestId}";
 

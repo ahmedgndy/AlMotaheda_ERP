@@ -1,3 +1,4 @@
+using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -18,13 +19,19 @@ internal sealed class EquipmentRentalAgreementConfiguration : IEntityTypeConfigu
     public const string SupplierForeignKey = "FK_EquipmentRentalAgreement_Supplier_SupplierId";
 
     public const int ContractNoMaxLength = 50;
+    public const int CustomUnitMaxLength = 50;
     public const int NotesMaxLength = 1000;
 
     public void Configure(EntityTypeBuilder<EquipmentRentalAgreement> builder)
     {
         builder.ToTable(nameof(EquipmentRentalAgreement), table =>
         {
-            table.HasCheckConstraint("CK_EquipmentRentalAgreement_RateBasis", $"[RateBasis] IN ({SqlList.Of(Enum.GetNames<RateBasis>())})");
+            // An invoice-billed agreement (before 2026-12) has a basis and a supplier; a usage-billed one a pricing method and no supplier.
+            table.HasCheckConstraint(
+                "CK_EquipmentRentalAgreement_RateBasis",
+                $"([PricingMethod] IS NULL AND [RateBasis] IN ({SqlList.Of(Enum.GetNames<RateBasis>())}) AND [SupplierId] IS NOT NULL) "
+                + $"OR ([PricingMethod] IN ({SqlList.Of(Enum.GetNames<PricingMethod>())}) AND [RateBasis] IS NULL AND [SupplierId] IS NULL)");
+            table.HasCheckConstraint("CK_EquipmentRentalAgreement_CustomUnit", "[CustomUnit] IS NULL OR [PricingMethod] = 'Custom'");
             table.HasCheckConstraint("CK_EquipmentRentalAgreement_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<RentalAgreementStatus>())})");
             table.HasCheckConstraint(
                 "CK_EquipmentRentalAgreement_ReturnCondition",
@@ -51,6 +58,8 @@ internal sealed class EquipmentRentalAgreementConfiguration : IEntityTypeConfigu
         builder.HasIndex(agreement => agreement.Number).IsUnique().HasDatabaseName("UX_EquipmentRentalAgreement_Number");
 
         builder.Property(agreement => agreement.RateBasis).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(agreement => agreement.PricingMethod).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(agreement => agreement.CustomUnit).HasMaxLength(CustomUnitMaxLength).IsUnicode();
         builder.Property(agreement => agreement.Status).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(agreement => agreement.ReturnCondition).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(agreement => agreement.AgreedQuantity).HasPrecision(18, 3);
@@ -62,12 +71,14 @@ internal sealed class EquipmentRentalAgreementConfiguration : IEntityTypeConfigu
 
         builder.HasIndex(agreement => agreement.EquipmentId)
             .IsUnique()
-            .HasFilter("[Status] = 'Active'")
+            .HasFilter("[Status] = 'Active' AND [ParallelAllowed] = 0")
             .HasDatabaseName(ActiveAgreementIndex);
         builder.HasIndex(agreement => agreement.IdempotencyKey).IsUnique().HasDatabaseName(IdempotencyKeyIndex);
         builder.HasIndex(agreement => new { agreement.ProjectId, agreement.Status }, "IX_EquipmentRentalAgreement_Project_Status");
         builder.HasIndex(agreement => agreement.AssignmentId, "IX_EquipmentRentalAgreement_AssignmentId");
         builder.HasIndex(agreement => agreement.SupplierId, "IX_EquipmentRentalAgreement_SupplierId");
+        builder.HasIndex(agreement => agreement.OwnerId, "IX_EquipmentRentalAgreement_OwnerId");
+        builder.HasOne<EquipmentOwner>().WithMany().HasForeignKey(agreement => agreement.OwnerId).OnDelete(DeleteBehavior.NoAction);
 
         builder.HasOne(agreement => agreement.Equipment).WithMany().HasForeignKey(agreement => agreement.EquipmentId).OnDelete(DeleteBehavior.NoAction);
         builder.HasOne(agreement => agreement.Assignment).WithMany().HasForeignKey(agreement => agreement.AssignmentId).OnDelete(DeleteBehavior.NoAction);
@@ -92,6 +103,9 @@ internal sealed class EquipmentRentalChangeConfiguration : IEntityTypeConfigurat
             table.HasCheckConstraint("CK_EquipmentRentalChange_Kind", $"[Kind] IN ({SqlList.Of(Enum.GetNames<RentalChangeKind>())})");
             table.HasCheckConstraint("CK_EquipmentRentalChange_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<RentalChangeStatus>())})");
             table.HasCheckConstraint("CK_EquipmentRentalChange_Amount", "[Amount] > 0");
+            table.HasCheckConstraint(
+                "CK_EquipmentRentalChange_ChargeType",
+                $"[ChargeType] IS NULL OR ([Kind] = 'Charge' AND [ChargeType] IN ({SqlList.Of(Enum.GetNames<ChargeType>())}))");
 
             // An extension moves the end forward and bills quantity × rate; a charge is a typed amount and nothing else.
             table.HasCheckConstraint(
@@ -110,6 +124,7 @@ internal sealed class EquipmentRentalChangeConfiguration : IEntityTypeConfigurat
 
         builder.Property(change => change.Kind).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(change => change.Status).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(change => change.ChargeType).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(change => change.Quantity).HasPrecision(18, 3);
         builder.Property(change => change.Reason).HasMaxLength(ReasonMaxLength).IsUnicode();
         builder.Property(change => change.DecisionNote).HasMaxLength(DecisionNoteMaxLength).IsUnicode();

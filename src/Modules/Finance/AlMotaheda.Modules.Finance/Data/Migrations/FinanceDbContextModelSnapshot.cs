@@ -1007,13 +1007,13 @@ namespace AlMotaheda.Modules.Finance.Data.Migrations
 
                             t.HasCheckConstraint("CK_PaymentRequest_Paid", "[Status] NOT IN ('Paid', 'Reversed') OR ([PaidOn] IS NOT NULL AND [SourcePaymentId] IS NOT NULL)");
 
-                            t.HasCheckConstraint("CK_PaymentRequest_PayeeType", "[PayeeType] IN ('Supplier', 'Worker', 'Subcontractor', 'Employees', 'CustodyHolder', 'CustodyAccount', 'OfficeCustody')");
+                            t.HasCheckConstraint("CK_PaymentRequest_PayeeType", "[PayeeType] IN ('Supplier', 'Worker', 'Subcontractor', 'Employees', 'CustodyHolder', 'CustodyAccount', 'OfficeCustody', 'EquipmentOwner')");
 
                             t.HasCheckConstraint("CK_PaymentRequest_ProjectCustody", "[FromProjectCustody] = 0 OR ([Method] = 'Cash' AND [ProjectId] IS NOT NULL AND [SourceCustodyAccountId] IS NULL)");
 
-                            t.HasCheckConstraint("CK_PaymentRequest_Purpose", "[Purpose] IN ('SupplierInvoices', 'WorkerWages', 'SubcontractWork', 'SubcontractAdvance', 'EquipmentCost', 'Salaries', 'CustodyAdvance', 'CustodyReturn', 'OfficeCustodyAdvance')");
+                            t.HasCheckConstraint("CK_PaymentRequest_Purpose", "[Purpose] IN ('SupplierInvoices', 'WorkerWages', 'SubcontractWork', 'SubcontractAdvance', 'EquipmentCost', 'Salaries', 'CustodyAdvance', 'CustodyReturn', 'OfficeCustodyAdvance', 'EquipmentRental')");
 
-                            t.HasCheckConstraint("CK_PaymentRequest_SourceType", "[SourceType] IN ('SupplierPayment', 'WorkerPayment', 'SubcontractPayment', 'EquipmentCostPayment', 'SalarySheetPayment', 'CustodyFunding', 'OfficeCustodyFunding')");
+                            t.HasCheckConstraint("CK_PaymentRequest_SourceType", "[SourceType] IN ('SupplierPayment', 'WorkerPayment', 'SubcontractPayment', 'EquipmentCostPayment', 'SalarySheetPayment', 'CustodyFunding', 'OfficeCustodyFunding', 'EquipmentOwnerPayment')");
 
                             t.HasCheckConstraint("CK_PaymentRequest_Status", "[Status] IN ('Submitted', 'Approved', 'SentToBank', 'Paid', 'Rejected', 'Failed', 'Cancelled', 'Reversed')");
                         });

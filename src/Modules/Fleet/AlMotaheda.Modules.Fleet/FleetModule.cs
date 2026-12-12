@@ -42,6 +42,7 @@ public sealed class FleetModule : IModule
         services.AddScoped<IWorkInboxSource, FleetInboxSource>();
         services.AddScoped<INoticeDetails, FleetNoticeDetails>();
         services.AddScoped<IPaymentSource, EquipmentCostPaymentSource>();
+        services.AddScoped<IPaymentSource, EquipmentOwnerPaymentSource>();
         services.AddScoped<IProjectRecordOwnership, FleetRecordOwnership>();
         services.AddScoped<IReportSource, FleetReports>();
         services.AddScoped<IReportSource, VehicleReports>();

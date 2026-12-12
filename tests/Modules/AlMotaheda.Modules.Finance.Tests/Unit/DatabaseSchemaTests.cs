@@ -18,7 +18,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody", "CustodyFundingRequests", "ExecutiveCustody", "EmployeeCustody", "CompanyEmployeeCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialFinance", "ImportExistingPayments", "SalaryPayments", "CustodyFunding", "OfficeCustodyFunding", "TreasuryAndCustody", "CustodyAdjustmentDisputes", "OfficeAndTreasuryCodes", "TreasuryDeposits", "PaymentFromProjectCustody", "CustodyFundingRequests", "ExecutiveCustody", "EmployeeCustody", "CompanyEmployeeCustody", "EquipmentOwnerPayments"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Theory]
@@ -47,7 +47,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CONSTRAINT [CK_LedgerEntry_CustodyAccount] CHECK (([Account] = 'Custody' AND [CustodyAccountId] IS NOT NULL) OR ([Account] <> 'Custody' AND [CustodyAccountId] IS NULL))")]
     [InlineData("CONSTRAINT [CK_LedgerEntry_Account] CHECK ([Account] IN ('Bank', 'Cash', 'Custody'))")]
     [InlineData("CONSTRAINT [CK_PaymentRequest_CustodySource] CHECK ([SourceCustodyAccountId] IS NULL OR [Method] = 'Cash')")]
-    [InlineData("CONSTRAINT [CK_PaymentRequest_Purpose] CHECK ([Purpose] IN ('SupplierInvoices', 'WorkerWages', 'SubcontractWork', 'SubcontractAdvance', 'EquipmentCost', 'Salaries', 'CustodyAdvance', 'CustodyReturn', 'OfficeCustodyAdvance'))")]
+    [InlineData("CONSTRAINT [CK_PaymentRequest_Purpose] CHECK ([Purpose] IN ('SupplierInvoices', 'WorkerWages', 'SubcontractWork', 'SubcontractAdvance', 'EquipmentCost', 'Salaries', 'CustodyAdvance', 'CustodyReturn', 'OfficeCustodyAdvance', 'EquipmentRental'))")]
     [InlineData("CONSTRAINT [CK_TreasuryAccount_Account] CHECK ([Account] IN ('Bank', 'Cash'))")]
     [InlineData("CREATE UNIQUE INDEX [UX_TreasuryAccount_Account] ON [finance].[TreasuryAccount] ([Account])")]
     [InlineData("CONSTRAINT [CK_CustodyAccount_Kind] CHECK ([Kind] IN ('Accountant', 'PayrollBatch', 'EngineerProject', 'Vehicle', 'Office', 'Executive', 'Employee'))")]

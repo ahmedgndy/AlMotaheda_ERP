@@ -47,6 +47,14 @@ apart from cost and payment, the work item of a stay, Price Control on equipment
   with the same rows by item; costs on no item stay in the items screen's "other project costs".
 - One rule for the money: `EquipmentCostSettlement` and `EquipmentSummary` (pure classes) are used by the list,
   the detail, the summary and the cost source, so they can't disagree.
+- **Equipment owners and usage-billed rentals** (`Features/OwnerAccounts`, doc 16 §9): owners (`EquipmentOwner`) are
+  their own list, never suppliers. A rental with a `PricingMethod` (Day, HalfDay, Hour, Trip, Fixed, Custom) is billed
+  by its approved work entries at the frozen agreement rate, plus approved charges and owner-billed fuel, less approved
+  deductions (`OwnerLedger`, `UsagePricing`, `OwnerAccountRules`, all pure). The Executive's entries count at once;
+  others wait for an approver who did not record them. Owners are paid through Finance (`EquipmentOwnerPaymentSource`,
+  an `IPaymentSource`) from the treasury or a project custody, under the owner's app lock. Older rentals (no pricing
+  method) stay invoice-billed as above. `RentalUsageCosts` adds the usage-billed rentals to the project's equipment
+  cost rows.
 
 ## Who may do what
 

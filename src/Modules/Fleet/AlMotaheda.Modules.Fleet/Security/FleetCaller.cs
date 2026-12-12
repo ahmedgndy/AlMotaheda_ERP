@@ -67,3 +67,15 @@ internal static class FleetPermissions
     /// <summary>Vehicle expense claims: Create (submit), Approve (review), See money.</summary>
     public const string Fuel = "fuel";
 }
+
+/// <summary>
+/// Whether the caller is an active Executive right now (the database, not the up-to-15-minute-old token). An
+/// Executive's usage, charges and deductions count at once (owner decision, 2026-12-12).
+/// </summary>
+internal static class FleetExecutive
+{
+    public static async Task<bool> IsActiveAsync(ClaimsPrincipal principal, AlMotaheda.Modules.Access.Contracts.IExecutiveCheck executives, CancellationToken cancellationToken) =>
+        principal.GetUserId() is { } userId
+        && principal.GetSessionId() is { } sessionId
+        && await executives.IsActiveExecutiveAsync(userId, sessionId, cancellationToken);
+}

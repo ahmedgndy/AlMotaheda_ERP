@@ -42,9 +42,14 @@ internal sealed class RentalAgreementRow
     public DateOnly AssignmentStart { get; init; }
     public DateOnly? AssignmentEnd { get; init; }
     public int? ProjectItemId { get; init; }
-    public int SupplierId { get; init; }
+    public int? SupplierId { get; init; }
+    public int OwnerId { get; init; }
+    public string OwnerName { get; init; } = "";
     public string? ContractNo { get; init; }
-    public RateBasis RateBasis { get; init; }
+    public RateBasis? RateBasis { get; init; }
+    public OwnerAccounts.PricingMethod? PricingMethod { get; init; }
+    public string? CustomUnit { get; init; }
+    public bool FuelIncluded { get; init; }
     public decimal Rate { get; init; }
     public DateOnly StartDate { get; init; }
     public DateOnly ExpectedEndDate { get; init; }
@@ -107,7 +112,7 @@ internal static class RentalAgreementQueries
             query = query.Where(agreement => agreement.Status == RentalAgreementStatus.Active);
         }
 
-        return Project(query
+        return Project(db, query
             .OrderBy(agreement => agreement.Status == RentalAgreementStatus.Active ? 0 : 1)
             .ThenByDescending(agreement => agreement.StartDate)
             .ThenByDescending(agreement => agreement.Id));
@@ -115,17 +120,17 @@ internal static class RentalAgreementQueries
 
     /// <summary>One agreement of a project, or none when the id belongs to another project.</summary>
     public static IQueryable<RentalAgreementRow> One(FleetDbContext db, int projectId, int agreementId) =>
-        Project(db.EquipmentRentalAgreements.AsNoTracking().Where(agreement => agreement.ProjectId == projectId && agreement.Id == agreementId));
+        Project(db, db.EquipmentRentalAgreements.AsNoTracking().Where(agreement => agreement.ProjectId == projectId && agreement.Id == agreementId));
 
     /// <summary>The newest agreement of each of these stays (a stay normally has one).</summary>
     public static IQueryable<RentalAgreementRow> NewestOfStays(FleetDbContext db, int projectId, int[] assignmentIds) =>
-        Project(db.EquipmentRentalAgreements.AsNoTracking()
+        Project(db, db.EquipmentRentalAgreements.AsNoTracking()
             .Where(agreement => agreement.ProjectId == projectId && assignmentIds.Contains(agreement.AssignmentId)
                                 && !db.EquipmentRentalAgreements.Any(newer => newer.AssignmentId == agreement.AssignmentId && newer.Id > agreement.Id)));
 
     /// <summary>The active agreements of a project, for its Equipment group's commitment.</summary>
     public static IQueryable<RentalAgreementRow> Active(FleetDbContext db, int projectId) =>
-        Project(db.EquipmentRentalAgreements.AsNoTracking()
+        Project(db, db.EquipmentRentalAgreements.AsNoTracking()
             .Where(agreement => agreement.ProjectId == projectId && agreement.Status == RentalAgreementStatus.Active));
 
     /// <summary>Every rental invoice of these agreements, oldest first. Always one project.</summary>
@@ -158,7 +163,7 @@ internal static class RentalAgreementQueries
             .Where(agreement => agreement.ProjectId == projectId && agreement.EquipmentId == equipmentId && agreement.StartDate <= date
                                 && (agreement.ActualReturnDate == null || agreement.ActualReturnDate >= date));
 
-    private static IQueryable<RentalAgreementRow> Project(IQueryable<EquipmentRentalAgreement> query) =>
+    private static IQueryable<RentalAgreementRow> Project(FleetDbContext db, IQueryable<EquipmentRentalAgreement> query) =>
         query.Select(agreement => new RentalAgreementRow
         {
             Id = agreement.Id,
@@ -175,8 +180,13 @@ internal static class RentalAgreementQueries
             AssignmentEnd = agreement.Assignment.EndDate,
             ProjectItemId = agreement.Assignment.ProjectItemId,
             SupplierId = agreement.SupplierId,
+            OwnerId = agreement.OwnerId,
+            OwnerName = db.EquipmentOwners.Where(owner => owner.Id == agreement.OwnerId).Select(owner => owner.Name).FirstOrDefault() ?? "",
             ContractNo = agreement.ContractNo,
             RateBasis = agreement.RateBasis,
+            PricingMethod = agreement.PricingMethod,
+            CustomUnit = agreement.CustomUnit,
+            FuelIncluded = agreement.FuelIncluded,
             Rate = agreement.Rate,
             StartDate = agreement.StartDate,
             ExpectedEndDate = agreement.ExpectedEndDate,

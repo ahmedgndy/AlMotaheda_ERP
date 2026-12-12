@@ -57,6 +57,13 @@ public static class CustodySourceTypes
     /// held when approved, released if the request is cancelled before it starts, and final when the machine is returned.
     /// </summary>
     public const string EquipmentRental = "EquipmentRental";
+
+    /// <summary>
+    /// A payment to an equipment owner paid in cash from the requester's project custody (Fleet owner payments): held
+    /// when asked, posted when Finance pays it, released when it is rejected, cancelled or its payment voided. The
+    /// source id is the Finance payment request.
+    /// </summary>
+    public const string EquipmentOwnerPaymentRequest = "EquipmentOwnerPaymentRequest";
 }
 
 /// <summary>What happens when an outflow is more than the custody holds. Configured in <c>Projects:CustodyBalanceCheck</c>.</summary>

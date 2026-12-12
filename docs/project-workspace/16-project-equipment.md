@@ -228,3 +228,55 @@ their requester. Managers are notified on submit; the requester on approval, ret
 
 **Tests.** `ProjectEquipmentRequestTests` (DB) and the security matrix in `FleetApiSecurityTests`.
 
+
+## 9. Equipment owners and usage-billed rentals (2026-12-12)
+
+Owner decisions of 2026-12-12 ("Approve all 6"):
+
+1. **Owners are their own list** (`fleet.EquipmentOwner`, ملاك ومؤجرو المعدات), never suppliers. The migration copies
+   every supplier already used as a lessor (agreements, rental terms, equipment requests) once, keeping
+   `LegacySupplierId`; a request that still names a supplier is mapped to its owner the same way (`OwnerMapping`).
+2. **The Executive's entries count at once.** Anyone else's work, owner-billed fuel and deductions stay `Recorded`
+   until an equipment approver who did not record them approves them.
+3. **Deductions** follow the same rule; only the Executive may deduct more than is owed (409
+   `deduction_exceeds_owed` otherwise; the Executive's is marked `OverAuthorized`).
+4. **Payments.** The Executive pays at once from the treasury (approve-and-pay); anyone else raises a Finance payment
+   request, or pays cash from their own project custody (held at once, posted when Finance pays).
+5. **Fuel.** Fuel the company bought is a project equipment cost (an `EquipmentCost` of type Fuel), never on the owner's
+   statement. Fuel the owner billed goes on the owner's statement. Fuel included in the rate, or paid by another party,
+   is litres only.
+6. **Month** stays on older agreements only; new rentals choose Day, HalfDay, Hour (hours + minutes), Trip, Fixed or
+   Custom (a named unit).
+
+**Two kinds of rental.** An agreement with `PricingMethod` is *usage-billed*: the owner is owed its approved work entries
+at the frozen agreement rate, plus approved extra charges and owner-billed fuel, less approved deductions. An agreement
+without one (all older agreements, and a new one that still names `supplierId` + `rateBasis`) stays *invoice-billed*
+exactly as before (sections 1–8). Usage, fuel and deduction endpoints refuse an invoice-billed agreement (409).
+
+**Registry.** `fleet.Equipment` rows with `Ownership = Rented` and an `OwnerId` form the rented-equipment registry. A
+**generic** machine (`IsGeneric`, e.g. "tractor") can be on several projects at once; any other rented machine is on one
+active rental at a time (`rental_active`). Codes are `RNT-000123` when none is given. Vehicles are refused.
+
+**Tables added:** `EquipmentOwner`, `EquipmentUsage`, `EquipmentFuelRecord`, `EquipmentDeduction`,
+`EquipmentOwnerPayment`, `EquipmentOwnerPaymentAllocation`. Columns added: `Equipment.OwnerId/IsGeneric/Default*`,
+`EquipmentRentalAgreement.OwnerId/PricingMethod/CustomUnit/FuelIncluded`, `EquipmentRentalChange.ChargeType`.
+Migrations: Fleet `20261212101535_EquipmentOwnerAccounts` (with the owner backfill), Finance
+`20261212101647_EquipmentOwnerPayments` (new payee, purpose and source codes in the CHECKs).
+
+**Project cost.** A usage-billed rental's approved work and charges are the project's rental cost (equipment group of the
+project overview and the item totals), split into paid and unpaid by its owner payments; records awaiting review are
+shown apart. Its commitment is the agreed estimate less what is already recognised.
+
+**Endpoints.**
+- `GET|POST /api/equipment-owners`, `GET|PUT …/{id}`, `GET …/{id}/statement` (See money; filters projectId,
+  equipmentId, agreementId, from, to, kind, paymentStatus).
+- `GET …/{id}/payable`, `GET …/{id}/payments`, `POST …/{id}/payment-requests` (payments Create; 409 `exceeds_owed`),
+  `POST …/{id}/payments/{paymentId}/void` (payments Approve).
+- `GET|POST /api/rented-equipment`, `GET|PUT …/{id}`, `GET …/{id}/statement`.
+- `GET /api/projects/{pid}/equipment-rentals/{id}/account`; `POST …/usage|fuel|deductions`;
+  `POST …/{usage|fuel|deductions}/{recordId}/approve|reject|reverse` (equipment Approve; a reversal that would leave
+  payments uncovered is refused with 409 `would_overpay`).
+
+**Tests.** `EquipmentOwnerAccountTests` (DB: the owner's examples — tractor 13 days × 250 = 3,250; loader 3 h 20 min ×
+1,000 = 3,333.33; excavator 3,500 fixed + 2,000 transport; tanker trips — plus parallel generic rentals, review rules,
+fuel postings, deductions, reversals, statements, payments, voids and an older supplier rental) and `UsagePricingTests`.

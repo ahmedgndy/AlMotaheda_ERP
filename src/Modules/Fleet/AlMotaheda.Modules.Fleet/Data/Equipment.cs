@@ -35,6 +35,26 @@ internal sealed class Equipment
 
     public string? Notes { get; set; }
 
+    /// <summary>A rented machine's owner (<see cref="EquipmentOwner"/>). Empty for company machines.</summary>
+    public int? OwnerId { get; set; }
+
+    public string? Description { get; set; }
+
+    /// <summary>The pricing method a new agreement for this machine proposes (the agreement decides).</summary>
+    public Features.OwnerAccounts.PricingMethod? DefaultPricingMethod { get; set; }
+
+    /// <summary>The rate a new agreement proposes, in <see cref="DefaultPricingMethod"/>'s unit.</summary>
+    public decimal? DefaultRate { get; set; }
+
+    /// <summary>Whether fuel is usually included in this machine's rate (a default for the agreement).</summary>
+    public bool? FuelIncludedByDefault { get; set; }
+
+    /// <summary>
+    /// A controlled generic record ("water tanker — any") for machines that have no exact identity: it may be on several
+    /// projects at once, each stay and agreement its own. An identified machine is on one project at a time.
+    /// </summary>
+    public bool IsGeneric { get; set; }
+
     public DateTime CreatedAt { get; set; }
     public int CreatedBy { get; set; }
     public DateTime? UpdatedAt { get; set; }

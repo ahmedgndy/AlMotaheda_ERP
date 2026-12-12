@@ -31,15 +31,40 @@ internal sealed class EquipmentRentalAgreement
     public int AssignmentId { get; set; }
     public EquipmentAssignment Assignment { get; set; } = null!;
 
-    /// <summary>The lessor: a supplier of the Projects module (<c>projects.Supplier</c>).</summary>
-    public int SupplierId { get; set; }
+    /// <summary>
+    /// The lessor as a supplier of the Projects module (<c>projects.Supplier</c>): agreements made before 2026-12 only.
+    /// New agreements name an <see cref="OwnerId"/> and no supplier.
+    /// </summary>
+    public int? SupplierId { get; set; }
+
+    /// <summary>The equipment owner (lessor). Every agreement has one; older agreements were given theirs by migration.</summary>
+    public int OwnerId { get; set; }
+
+    /// <summary>
+    /// How a usage-billed agreement (2026-12) is priced; <c>null</c> on an invoice-billed agreement made before, which keeps
+    /// <see cref="RateBasis"/> and is billed by rental invoices (equipment costs). Usage-billed agreements owe what their
+    /// approved usage, charges and owner-billed fuel add up to, less approved deductions, paid by owner payments.
+    /// </summary>
+    public Features.OwnerAccounts.PricingMethod? PricingMethod { get; set; }
+
+    /// <summary>The unit of a <c>Custom</c> pricing method (cubic metre, shift…).</summary>
+    public string? CustomUnit { get; set; }
+
+    /// <summary>Who provides the fuel: whether it is included in the rate (no fuel payable).</summary>
+    public bool FuelIncluded { get; set; }
+
+    /// <summary>A generic register record's agreement: it may run beside other agreements of the same record.</summary>
+    public bool ParallelAllowed { get; set; }
+
+    public bool IsUsageBilled => PricingMethod is not null;
 
     /// <summary>The lessor's contract or quotation number, when there is one.</summary>
     public string? ContractNo { get; set; }
 
-    public RateBasis RateBasis { get; set; }
+    /// <summary>Invoice-billed agreements only (<c>null</c> when <see cref="PricingMethod"/> is set).</summary>
+    public RateBasis? RateBasis { get; set; }
 
-    /// <summary>The agreed rate per hour, day or month.</summary>
+    /// <summary>The agreed rate per unit of the pricing method (or the fixed amount).</summary>
     public decimal Rate { get; set; }
 
     public DateOnly StartDate { get; set; }
@@ -152,6 +177,9 @@ internal sealed class EquipmentRentalChange
     public decimal Amount { get; set; }
 
     public string Reason { get; set; } = "";
+
+    /// <summary>A charge's kind (transport, mobilisation…), on charges of usage-billed agreements.</summary>
+    public ChargeType? ChargeType { get; set; }
 
     private RentalChangeStatus _status = RentalChangeStatus.Requested;
 

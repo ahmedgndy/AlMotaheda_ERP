@@ -61,6 +61,33 @@ public sealed class FleetApiSecurityTests
         { "POST", "/api/projects/1/equipment-requests/2/approve", "equipment:A" },
         { "POST", "/api/projects/1/equipment-requests/2/return", "equipment:A" },
         { "POST", "/api/projects/1/equipment-requests/2/reject", "equipment:A" },
+        { "GET", "/api/equipment-owners", "equipment:V" },
+        { "GET", "/api/equipment-owners/1", "equipment:V" },
+        { "POST", "/api/equipment-owners", "equipment:C" },
+        { "PUT", "/api/equipment-owners/1", "equipment:E" },
+        { "GET", "/api/equipment-owners/1/statement", "equipment:F" },
+        { "GET", "/api/equipment-owners/1/payable", "equipment:F" },
+        { "GET", "/api/equipment-owners/1/payments", "equipment:F" },
+        { "POST", "/api/equipment-owners/1/payment-requests", "payments:C" },
+        { "POST", "/api/equipment-owners/1/payments/2/void", "payments:A" },
+        { "GET", "/api/rented-equipment", "equipment:V" },
+        { "GET", "/api/rented-equipment/1", "equipment:V" },
+        { "POST", "/api/rented-equipment", "equipment:C" },
+        { "PUT", "/api/rented-equipment/1", "equipment:E" },
+        { "GET", "/api/rented-equipment/1/statement", "equipment:F" },
+        { "GET", "/api/projects/1/equipment-rentals/2/account", "equipment:V" },
+        { "POST", "/api/projects/1/equipment-rentals/2/usage", "equipment:CE" },
+        { "POST", "/api/projects/1/equipment-rentals/2/fuel", "equipment:CE" },
+        { "POST", "/api/projects/1/equipment-rentals/2/deductions", "equipment:CE" },
+        { "POST", "/api/projects/1/equipment-rentals/2/usage/3/approve", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/usage/3/reject", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/usage/3/reverse", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/approve", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/reject", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/reverse", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/deductions/3/approve", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/deductions/3/reject", "equipment:A" },
+        { "POST", "/api/projects/1/equipment-rentals/2/deductions/3/reverse", "equipment:A" },
     };
 
     [Theory]
@@ -144,7 +171,7 @@ public sealed class FleetApiSecurityTests
     [InlineData("POST", "/api/projects/1/equipment-costs/2/payment/void", "reason,rowVersion")]
     [InlineData("PUT", "/api/projects/1/equipment-costs/2/item", "rowVersion")]
     [InlineData("PUT", "/api/projects/1/equipment/2/item", "rowVersion")]
-    [InlineData("POST", "/api/projects/1/equipment-rentals", "agreedQuantity,equipmentId,expectedEndDate,idempotencyKey,rate,rateBasis,startDate,supplierId")]
+    [InlineData("POST", "/api/projects/1/equipment-rentals", "agreedQuantity,equipmentId,expectedEndDate,idempotencyKey,ownerId,rate,rateBasis,startDate")]
     [InlineData("POST", "/api/projects/1/equipment-rentals/2/extensions", "additionalQuantity,idempotencyKey,newExpectedEndDate,reason")]
     [InlineData("POST", "/api/projects/1/equipment-rentals/2/charges", "amount,idempotencyKey,reason")]
     [InlineData("POST", "/api/projects/1/equipment-rentals/2/changes/3/approve", "rowVersion")]
@@ -507,6 +534,51 @@ public sealed class FleetApiSecurityTests
         if (path.EndsWith("/item", StringComparison.Ordinal))
         {
             return new { projectItemId = 5, rowVersion = RowVersion };
+        }
+
+        if (path.StartsWith("/api/equipment-owners", StringComparison.Ordinal))
+        {
+            if (path.EndsWith("/payment-requests", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), amount = 1000m, method = "Cash", paymentDate = "2026-01-20", funding = "Treasury" };
+            }
+
+            return path.EndsWith("/void", StringComparison.Ordinal)
+                ? new { reason = "Entered twice", rowVersion = RowVersion }
+                : new { name = "Al Amal Equipment Rental", phone = "01000000000", isActive = true, rowVersion = RowVersion };
+        }
+
+        if (path.StartsWith("/api/rented-equipment", StringComparison.Ordinal))
+        {
+            return new
+            {
+                nameAr = "جرار", nameEn = "Tractor", category = "Medium", typeName = "Tractor", ownerId = 1, defaultPricingMethod = "Day",
+                defaultRate = 250m, isGeneric = true, isActive = true, rowVersion = RowVersion,
+            };
+        }
+
+        if (path.Contains("/equipment-rentals/", StringComparison.Ordinal))
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+            if (path.EndsWith("/usage", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), workDate = today, quantity = 1m };
+            }
+
+            if (path.EndsWith("/fuel", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), fuelDate = today, liters = 50m, pricePerLiter = 10m, paidBy = "Owner", includedInRate = false };
+            }
+
+            if (path.EndsWith("/deductions", StringComparison.Ordinal))
+            {
+                return new { idempotencyKey = Guid.NewGuid(), deductionDate = today, amount = 100m, reason = "Idle half a day" };
+            }
+
+            if (path.EndsWith("/reverse", StringComparison.Ordinal))
+            {
+                return new { note = "Entered on the wrong rental", rowVersion = RowVersion };
+            }
         }
 
         if (path.Contains("/equipment-requests", StringComparison.Ordinal))

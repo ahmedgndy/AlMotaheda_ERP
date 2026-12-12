@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialFleet", "EquipmentCostAdjustments", "EquipmentCostWorkItem", "VehiclesAndCustody", "ClaimOdometerOptional", "VehicleGpsTracking", "VehicleCustodyEntrySourcePerVehicle", "CameraFuelClaims", "ProjectEquipmentRentals", "FuelEvidenceSettings", "EquipmentRequests", "EquipmentRequestFunding"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialFleet", "EquipmentCostAdjustments", "EquipmentCostWorkItem", "VehiclesAndCustody", "ClaimOdometerOptional", "VehicleGpsTracking", "VehicleCustodyEntrySourcePerVehicle", "CameraFuelClaims", "ProjectEquipmentRentals", "FuelEvidenceSettings", "EquipmentRequests", "EquipmentRequestFunding", "EquipmentOwnerAccounts"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -47,6 +47,12 @@ public sealed class DatabaseSchemaTests
         Assert.Contains("CREATE TABLE [fleet].[VehicleTrackingAlert]", script);
         Assert.Contains("CREATE TABLE [fleet].[EquipmentRentalAgreement]", script);
         Assert.Contains("CREATE TABLE [fleet].[EquipmentRentalChange]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentOwner]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentUsage]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentFuelRecord]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentDeduction]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentOwnerPayment]", script);
+        Assert.Contains("CREATE TABLE [fleet].[EquipmentOwnerPaymentAllocation]", script);
     }
 
     [Theory]

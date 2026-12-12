@@ -62,8 +62,8 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
     [LoggerMessage(EventId = 5045, Level = LogLevel.Information, Message = "User {ActorId} decided adjustment {AdjustmentId} of equipment cost {CostId} on project {ProjectId}: {Outcome}")]
     public partial void CostAdjustmentDecided(int actorId, int projectId, int costId, int adjustmentId, string outcome);
 
-    [LoggerMessage(EventId = 5051, Level = LogLevel.Information, Message = "User {ActorId} rented equipment {EquipmentId} for project {ProjectId} (agreement {AgreementId}, lessor {SupplierId})")]
-    public partial void RentalAgreementCreated(int actorId, int projectId, int equipmentId, int agreementId, int supplierId);
+    [LoggerMessage(EventId = 5051, Level = LogLevel.Information, Message = "User {ActorId} rented equipment {EquipmentId} for project {ProjectId} (agreement {AgreementId}, owner {OwnerId})")]
+    public partial void RentalAgreementCreated(int actorId, int projectId, int equipmentId, int agreementId, int ownerId);
 
     [LoggerMessage(EventId = 5052, Level = LogLevel.Information, Message = "User {ActorId} requested {Kind} {ChangeId} of rental agreement {AgreementId} on project {ProjectId}")]
     public partial void RentalChangeRequested(int actorId, int projectId, int agreementId, int changeId, string kind);
@@ -157,4 +157,22 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
 
     [LoggerMessage(EventId = 5066, Level = LogLevel.Information, Message = "The Executive decided the price case of equipment request {RequestId}: {Status}")]
     public partial void EquipmentRequestPriceDecided(int requestId, string status);
+
+    [LoggerMessage(EventId = 5301, Level = LogLevel.Information, Message = "User {ActorId} {Action} equipment owner {OwnerId}")]
+    public partial void OwnerSaved(int actorId, int ownerId, string action);
+
+    [LoggerMessage(EventId = 5302, Level = LogLevel.Information, Message = "User {ActorId} recorded {Kind} {RecordId} on rental agreement {AgreementId} of project {ProjectId}: {Status}")]
+    public partial void OwnerRecordSaved(int actorId, int projectId, int agreementId, string kind, int recordId, string status);
+
+    [LoggerMessage(EventId = 5303, Level = LogLevel.Information, Message = "User {ActorId} set {Kind} {RecordId} on rental agreement {AgreementId} of project {ProjectId} to {Status}")]
+    public partial void OwnerRecordReviewed(int actorId, int projectId, int agreementId, string kind, int recordId, string status);
+
+    [LoggerMessage(EventId = 5304, Level = LogLevel.Information, Message = "User {ActorId} requested owner payment request {RequestId} of {Amount} to equipment owner {OwnerId} ({Funding})")]
+    public partial void OwnerPaymentRequested(int actorId, int ownerId, int requestId, decimal amount, string funding);
+
+    [LoggerMessage(EventId = 5305, Level = LogLevel.Information, Message = "Owner payment {PaymentId} written for request {RequestId} to equipment owner {OwnerId}: {Amount}")]
+    public partial void OwnerPaymentWritten(int paymentId, int requestId, int ownerId, decimal amount);
+
+    [LoggerMessage(EventId = 5306, Level = LogLevel.Information, Message = "Owner payment {PaymentId} of request {RequestId} voided")]
+    public partial void OwnerPaymentVoided(int paymentId, int requestId);
 }

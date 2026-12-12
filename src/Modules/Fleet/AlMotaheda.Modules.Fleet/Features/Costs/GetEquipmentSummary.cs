@@ -83,6 +83,10 @@ internal static class GetEquipmentSummary
 
         var monthStart = EquipmentSummary.MonthStart(clock.Today);
         var rows = await EquipmentCostQueries.SettlementRows(db, projectId).ToListAsync(cancellationToken);
+
+        // Usage-billed rentals, before this month and in it, so the month's figures stay apart.
+        rows.AddRange(await OwnerAccounts.RentalUsageCosts.RowsAsync(db, projectId, null, monthStart.AddDays(-1), cancellationToken));
+        rows.AddRange(await OwnerAccounts.RentalUsageCosts.RowsAsync(db, projectId, monthStart, null, cancellationToken));
         var figures = EquipmentSummary.Compute(rows, monthStart);
 
         var ids = figures.Machines.Select(machine => machine.EquipmentId).ToList();

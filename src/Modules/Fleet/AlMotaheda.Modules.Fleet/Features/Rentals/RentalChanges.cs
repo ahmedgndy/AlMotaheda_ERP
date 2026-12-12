@@ -13,6 +13,8 @@ using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
+using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
+
 namespace AlMotaheda.Modules.Fleet.Features.Rentals;
 
 /// <summary>
@@ -87,7 +89,7 @@ internal static class RequestRentalExtension
 /// </summary>
 internal static class RequestRentalCharge
 {
-    internal sealed record Request(Guid? IdempotencyKey, decimal? Amount, string? Reason);
+    internal sealed record Request(Guid? IdempotencyKey, decimal? Amount, string? Reason, string? ChargeType = null);
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment-rentals/{agreementId:int}/charges", HandleAsync)
@@ -97,20 +99,25 @@ internal static class RequestRentalCharge
 
     internal static async Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int agreementId, Request request, HttpContext httpContext, FleetDbContext db, IProjectAccess access, IUserDirectory users,
-        ISupplierDirectory suppliers, IProjectItems projectItems, CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
+        ISupplierDirectory suppliers, IProjectItems projectItems, CompanyClock clock, FleetLog log, IExecutiveCheck executives, CancellationToken cancellationToken)
     {
         var errors = new ValidationErrors();
         var amount = NumberInput.RequiredMoney(request.Amount, errors, "amount", "The amount");
+        var chargeType = Input.OptionalName<ChargeType>(request.ChargeType, errors, "chargeType");
 
+        // Owner decision 2026-12-12: an active Executive's charge on a usage-billed agreement counts at once. Asked only
+        // once the form is valid and the agreement found, so an empty form never reaches the database.
         return await RentalChangeRequest.HandleAsync(
             RentalChangeKind.Charge, projectId, agreementId, request.IdempotencyKey, request.Reason, errors, httpContext, db, access, users, suppliers,
             projectItems, clock, log,
             (_, change) =>
             {
                 change.Amount = amount!.Value;
+                change.ChargeType = chargeType;
                 return null;
             },
-            cancellationToken);
+            cancellationToken,
+            token => FleetExecutive.IsActiveAsync(httpContext.User, executives, token));
     }
 }
 
@@ -133,7 +140,8 @@ internal static class RentalChangeRequest
         CompanyClock clock,
         FleetLog log,
         Func<RentalTermsRow, EquipmentRentalChange, ProblemOrValidation?> fill,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Func<CancellationToken, Task<bool>>? executiveNow = null)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -184,15 +192,21 @@ internal static class RentalChangeRequest
                 : FleetProblems.Conflict(FleetProblems.IdempotencyKeyReused, "This form was already used for another rental.");
         }
 
+        // A charge on a usage-billed agreement (no rate basis) by an active Executive is approved at once.
+        var approveNow = kind == RentalChangeKind.Charge && terms.RateBasis is null && executiveNow is not null && await executiveNow(cancellationToken);
+        var now = clock.UtcNow;
         var change = new EquipmentRentalChange
         {
             AgreementId = agreementId,
             Kind = kind,
             Reason = reason!,
-            Status = RentalChangeStatus.Requested,
+            Status = approveNow ? RentalChangeStatus.Approved : RentalChangeStatus.Requested,
             IdempotencyKey = key,
-            RequestedAt = clock.UtcNow,
+            RequestedAt = now,
             RequestedBy = caller.UserId,
+            DecidedAt = approveNow ? now : null,
+            DecidedBy = approveNow ? caller.UserId : null,
+            DecisionNote = approveNow ? OwnerAccountRules.ExecutiveAtOnceNote : null,
         };
         if (fill(terms, change) is { } refused)
         {

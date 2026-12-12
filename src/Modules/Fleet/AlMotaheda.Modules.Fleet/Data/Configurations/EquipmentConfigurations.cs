@@ -1,3 +1,4 @@
+using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -22,6 +23,13 @@ internal sealed class EquipmentConfiguration : IEntityTypeConfiguration<Equipmen
             table.HasCheckConstraint("CK_Equipment_Ownership", $"[Ownership] IN ({SqlList.Of(Enum.GetNames<EquipmentOwnership>())})");
             table.HasCheckConstraint("CK_Equipment_Condition", $"[Condition] IN ({SqlList.Of(Enum.GetNames<EquipmentCondition>())})");
             table.HasCheckConstraint("CK_Equipment_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<EquipmentStatus>())})");
+            table.HasCheckConstraint(
+                "CK_Equipment_DefaultPricing",
+                $"([DefaultPricingMethod] IS NULL OR [DefaultPricingMethod] IN ({SqlList.Of(Enum.GetNames<PricingMethod>())})) "
+                + "AND ([DefaultRate] IS NULL OR [DefaultRate] > 0)");
+
+            // An owner is named only on a rented machine.
+            table.HasCheckConstraint("CK_Equipment_Owner", "[OwnerId] IS NULL OR [Ownership] = 'Rented'");
         });
 
         builder.Property(equipment => equipment.AssetNo).HasMaxLength(AssetNoMaxLength);
@@ -34,9 +42,13 @@ internal sealed class EquipmentConfiguration : IEntityTypeConfiguration<Equipmen
         builder.Property(equipment => equipment.Ownership).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(equipment => equipment.Condition).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(equipment => equipment.Status).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(equipment => equipment.Description).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(equipment => equipment.DefaultPricingMethod).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(equipment => equipment.RowVersion).IsRowVersion();
 
         builder.HasIndex(equipment => equipment.AssetNo).IsUnique().HasDatabaseName(AssetNoIndex);
+        builder.HasIndex(equipment => equipment.OwnerId, "IX_Equipment_OwnerId");
+        builder.HasOne<EquipmentOwner>().WithMany().HasForeignKey(equipment => equipment.OwnerId).OnDelete(DeleteBehavior.NoAction);
 
         // The register's filters.
         builder.HasIndex(equipment => new { equipment.Status, equipment.Category }, "IX_Equipment_Status_Category");
@@ -123,7 +135,7 @@ internal sealed class EquipmentAssignmentConfiguration : IEntityTypeConfiguratio
 
         builder.HasIndex(assignment => assignment.EquipmentId)
             .IsUnique()
-            .HasFilter("[EndDate] IS NULL")
+            .HasFilter("[EndDate] IS NULL AND [ParallelAllowed] = 0")
             .HasDatabaseName(OpenAssignmentIndex);
 
         // A machine's history, and a project's machines (now and before).

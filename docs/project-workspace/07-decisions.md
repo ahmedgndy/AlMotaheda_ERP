@@ -149,3 +149,15 @@ P-Q6 notify on access change · P-Q7 the engineer's `reports` permission. Decisi
 - Automatic item-linking rules; worker hourly and weekly wages; corrections of an approved labor sheet.
 - Subcontract certificates (مستخلصات) and price versions of contract items.
 - Notifications, the platform audit-log table (changes are in the structured log), exports.
+
+## Equipment owners and usage-billed rentals (owner, 2026-12-12)
+
+Approved as recommended ("Approve all 6"); details in `16-project-equipment.md` §9:
+owners separate from suppliers (suppliers used as lessors copied once) · the Executive's entries count at once, others
+wait for an approver who is not the recorder · deductions the same, only the Executive may deduct more than is owed ·
+the Executive pays at once from treasury, others raise a payment request or pay from their own custody · company fuel is
+a project equipment cost, owner-billed fuel is on the owner's statement, fuel included in the rate is litres only ·
+month stays on older rentals only.
+
+Open: equipment requests (engineer asks) still name a supplier; it is mapped to an owner and the rental stays
+invoice-billed. Moving requests to owners and pricing methods is a follow-up.

@@ -91,5 +91,9 @@ internal static class FleetFeatures
         VehicleViolationEndpoints.Map(api);
         VehicleLocationEndpoints.Map(api);
         DriverTrackingEndpoints.Map(api);
+        OwnerAccounts.EquipmentOwnerEndpoints.Map(api);
+        OwnerAccounts.RentedEquipmentEndpoints.Map(api);
+        OwnerAccounts.UsageEndpoints.Map(api);
+        OwnerAccounts.OwnerPayments.Map(api);
     }
 }

@@ -19,7 +19,7 @@ internal sealed record RentalChangeRow(
 /// <summary>The terms of an agreement as the rules see them: the original terms and every change.</summary>
 internal sealed record RentalTermsRow(
     int AgreementId,
-    RateBasis RateBasis,
+    RateBasis? RateBasis,
     decimal Rate,
     DateOnly StartDate,
     DateOnly ExpectedEndDate,
@@ -158,6 +158,11 @@ internal static class RentalAgreementRules
         if (basis == CostBasis.Lump)
         {
             return null;
+        }
+
+        if (terms.RateBasis is null)
+        {
+            return ("rentalAgreementId", "This agreement is billed by usage entries, not by rental invoices.");
         }
 
         if (basis?.ToString() != terms.RateBasis.ToString())

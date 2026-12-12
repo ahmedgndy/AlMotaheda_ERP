@@ -8,6 +8,7 @@ using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Data.Configurations;
 using AlMotaheda.Modules.Fleet.Features.Assignments;
 using AlMotaheda.Modules.Fleet.Features.Costs;
+using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 using AlMotaheda.Modules.Fleet.Features.Register;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Projects.Contracts;
@@ -16,6 +17,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace AlMotaheda.Modules.Fleet.Features.Rentals;
 
@@ -36,7 +38,10 @@ namespace AlMotaheda.Modules.Fleet.Features.Rentals;
 internal static class CreateRentalAgreement
 {
     internal sealed record NewEquipmentRequest(
-        string? AssetNo, string? NameAr, string? NameEn, string? Category, string? TypeName, string? SerialNo, string? Condition);
+        string? AssetNo, string? NameAr, string? NameEn, string? Category, string? TypeName, string? SerialNo, string? Condition, bool? IsGeneric = null);
+
+    /// <summary>An extra charge agreed with the rental (transport, mobilisation, ...): a rental charge of the agreement.</summary>
+    internal sealed record ChargeLine(string? Type, decimal? Amount, string? Description);
 
     internal sealed record Request(
         Guid? IdempotencyKey,
@@ -56,10 +61,15 @@ internal static class CreateRentalAgreement
         string? Notes,
         string? StartTime = null,
         string? ExpectedEndTime = null,
-        decimal? EstimatedFuelCost = null);
+        decimal? EstimatedFuelCost = null,
+        int? OwnerId = null,
+        string? PricingMethod = null,
+        string? CustomUnit = null,
+        bool? FuelIncluded = null,
+        IReadOnlyList<ChargeLine>? Charges = null);
 
     /// <summary>The register form of a machine registered with its first rental.</summary>
-    private sealed record NewMachine(NewEquipmentRequest Source, RentalTermsRequest Terms) : IEquipmentFieldsRequest
+    private sealed record NewMachine(NewEquipmentRequest Source, RentalTermsRequest? Terms) : IEquipmentFieldsRequest
     {
         public string? AssetNo => Source.AssetNo;
         public string? NameAr => Source.NameAr;
@@ -142,16 +152,79 @@ internal static class CreateRentalAgreement
             errors.Add("equipmentId", "equipmentId is not valid.");
         }
 
-        if (request.SupplierId is null or < 1)
+        // The lessor is an equipment owner (ownerId). A supplier (supplierId) comes only from an older app or an equipment
+        // request made before owners existed; it is mapped to its owner below.
+        if (request.OwnerId is < 1)
         {
-            errors.Add("supplierId", "The lessor (supplierId) is required.");
+            errors.Add("ownerId", "ownerId is not valid.");
+        }
+        else if (request.OwnerId is null && request.SupplierId is null or < 1)
+        {
+            errors.Add("ownerId", "Choose the equipment owner or rental company.");
         }
 
-        var basis = Input.RequiredName<RateBasis>(request.RateBasis, errors, "rateBasis");
+        // How it is priced: a pricing method (usage-billed). The older day/hour basis maps to its method; a monthly
+        // basis is kept on the old invoice-billed path only for a supplier from an older app or an older request.
+        RateBasis? basis = null;
+        var method = Input.OptionalName<PricingMethod>(request.PricingMethod, errors, "pricingMethod");
+        if (method == OwnerAccounts.PricingMethod.Month)
+        {
+            errors.Add("pricingMethod", "Per month is kept for old agreements only. Choose day, half-day, hour, trip, fixed or custom.");
+        }
+        else if (method is null && request.PricingMethod is null)
+        {
+            var legacyBasis = Input.OptionalName<RateBasis>(request.RateBasis, errors, "rateBasis");
+            if (request.OwnerId is null)
+            {
+                // A supplier as lessor (an older app, or an equipment request): the invoice-billed path, unchanged.
+                basis = legacyBasis;
+            }
+            else if (legacyBasis == RateBasis.Day || legacyBasis == RateBasis.Hour)
+            {
+                method = legacyBasis == RateBasis.Day ? OwnerAccounts.PricingMethod.Day : OwnerAccounts.PricingMethod.Hour;
+            }
+            else if (legacyBasis == RateBasis.Month)
+            {
+                errors.Add("rateBasis", "Per month is kept for old agreements only. Choose day, half-day, hour, trip, fixed or custom.");
+            }
+
+            if (basis is null && method is null && !errors.Has("rateBasis") && !errors.Has("pricingMethod"))
+            {
+                errors.Add(request.OwnerId is null ? "rateBasis" : "pricingMethod", "Choose how the machine is priced: day, half-day, hour, trip, fixed or custom.");
+            }
+        }
+        else if (method is not null && request.OwnerId is null)
+        {
+            errors.Add("ownerId", "A pricing method goes with an equipment owner (ownerId), not a supplier.");
+        }
+
+        var customUnit = method == OwnerAccounts.PricingMethod.Custom
+            ? Input.RequiredText(request.CustomUnit, EquipmentRentalAgreementConfiguration.CustomUnitMaxLength, errors, "customUnit", "The unit")
+            : null;
         var rate = NumberInput.RequiredMoney(request.Rate, errors, "rate", "The rate");
         var startDate = Input.RequiredDate(request.StartDate, errors, "startDate", "The start date");
         var expectedEnd = Input.RequiredDate(request.ExpectedEndDate, errors, "expectedEndDate", "The expected end");
-        var quantity = NumberInput.RequiredQuantity(request.AgreedQuantity, errors, "agreedQuantity", "The agreed billable quantity");
+
+        // A fixed price is one unit at its amount; otherwise the agreed quantity is the expected billable quantity (the commitment).
+        var quantity = method == OwnerAccounts.PricingMethod.Fixed
+            ? 1m
+            : NumberInput.RequiredQuantity(request.AgreedQuantity, errors, "agreedQuantity", "The agreed billable quantity");
+        var charges = new List<(ChargeType Type, decimal Amount, string Reason)>();
+        foreach (var (line, index) in (request.Charges ?? []).Select((line, index) => (line, index)))
+        {
+            var type = Input.RequiredName<ChargeType>(line.Type, errors, $"charges[{index}].type");
+            var amount = NumberInput.RequiredMoney(line.Amount, errors, $"charges[{index}].amount", "The charge");
+            var reason = Input.OptionalText(line.Description, EquipmentRentalChangeConfiguration.ReasonMaxLength, errors, $"charges[{index}].description", "The description");
+            if (type is { } chargeType && amount is { } chargeAmount)
+            {
+                charges.Add((chargeType, chargeAmount, reason ?? chargeType.ToString()));
+            }
+        }
+
+        if (charges.Count > 0 && method is null)
+        {
+            errors.Add("charges", "Extra charges go on usage-billed rentals only.");
+        }
         var contractNo = Input.OptionalText(request.ContractNo, EquipmentRentalAgreementConfiguration.ContractNoMaxLength, errors, "contractNo", "The contract number");
         var notes = Input.OptionalText(request.Notes, EquipmentRentalAgreementConfiguration.NotesMaxLength, errors, "notes", "Notes");
         var operatorName = Input.OptionalText(request.OperatorName, EquipmentAssignmentConfiguration.OperatorNameMaxLength, errors, "operatorName", "The operator name");
@@ -194,7 +267,7 @@ internal static class CreateRentalAgreement
         if (request.NewEquipment is { } newEquipment)
         {
             machine = EquipmentFields.Validate(
-                new NewMachine(newEquipment, new RentalTermsRequest(request.SupplierId, request.RateBasis, request.Rate, request.StartDate, null)), errors);
+                new NewMachine(newEquipment, basis is null ? null : new RentalTermsRequest(request.SupplierId, request.RateBasis, request.Rate, request.StartDate, null)), errors);
         }
 
         if (errors.HasErrors)
@@ -220,7 +293,26 @@ internal static class CreateRentalAgreement
         }
 
         // The ids on the form, each reported on its own field.
-        SupplierChoice.Check(request.SupplierId!.Value, await suppliers.FindAsync([request.SupplierId.Value], cancellationToken), errors, "supplierId");
+        SupplierRef? lessorSupplier = null;
+        if (request.OwnerId is { } ownerChoice)
+        {
+            var owner = await db.EquipmentOwners.AsNoTracking().Where(candidate => candidate.Id == ownerChoice).Select(candidate => new { candidate.IsActive }).SingleOrDefaultAsync(cancellationToken);
+            if (owner is null)
+            {
+                errors.Add("ownerId", "The equipment owner was not found.");
+            }
+            else if (!owner.IsActive)
+            {
+                errors.Add("ownerId", "This equipment owner is inactive and can't be given new rentals.");
+            }
+        }
+        else
+        {
+            var found = await suppliers.FindAsync([request.SupplierId!.Value], cancellationToken);
+            SupplierChoice.Check(request.SupplierId.Value, found, errors, "supplierId");
+            lessorSupplier = found.GetValueOrDefault(request.SupplierId.Value);
+        }
+
         if (request.ProjectItemId is { } itemId)
         {
             var items = await projectItems.FindAsync(projectId, [itemId], cancellationToken);
@@ -254,12 +346,12 @@ internal static class CreateRentalAgreement
             }
             else
             {
+                var unit = basis is { } legacyBasis ? EquipmentPricing.UnitOf(legacyBasis) : method == OwnerAccounts.PricingMethod.Custom ? customUnit! : method!.Value.ToString();
                 verdict = await priceControl.CheckAsync(
-                    new PriceCheckRequest(priceItemId, request.SupplierId, startDate!.Value, EquipmentPricing.UnitOf(basis!.Value), rate!.Value, quantity!.Value),
-                    cancellationToken);
+                    new PriceCheckRequest(priceItemId, lessorSupplier?.Id, startDate!.Value, unit, rate!.Value, quantity!.Value), cancellationToken);
                 if (verdict.Result == PriceVerdict.UnitMismatch)
                 {
-                    errors.Add("priceItemId", $"The price item is per {priceItem.Unit}, not per {basis}, so the rate can't be compared.");
+                    errors.Add("priceItemId", $"The price item is per {priceItem.Unit}, not per {unit}, so the rate can't be compared.");
                 }
             }
         }
@@ -271,6 +363,7 @@ internal static class CreateRentalAgreement
 
         var now = clock.UtcNow;
         await using var transaction = await OwnedTransaction.BeginAsync(db, cancellationToken);
+        var ownerId = request.OwnerId ?? await OwnerMapping.ForSupplierAsync(db, lessorSupplier!, now, caller.UserId, cancellationToken);
 
         int equipmentId;
         if (machine is not null)
@@ -280,7 +373,7 @@ internal static class CreateRentalAgreement
                 return FleetProblems.AssetNoAlreadyUsed();
             }
 
-            var registered = new Equipment { CreatedAt = now, CreatedBy = caller.UserId };
+            var registered = new Equipment { CreatedAt = now, CreatedBy = caller.UserId, OwnerId = ownerId, IsGeneric = request.NewEquipment!.IsGeneric ?? false };
             machine.ApplyTo(registered);
             db.Equipment.Add(registered);
             try
@@ -312,6 +405,8 @@ internal static class CreateRentalAgreement
             {
                 candidate.Ownership,
                 candidate.Status,
+                candidate.OwnerId,
+                candidate.IsGeneric,
                 Open = db.EquipmentAssignments
                     .Where(assignment => assignment.EquipmentId == candidate.Id && assignment.EndDate == null)
                     .Select(assignment => new { assignment.Id, assignment.ProjectId, assignment.StartDate })
@@ -333,15 +428,28 @@ internal static class CreateRentalAgreement
             return FleetProblems.WrongStatus("This machine is owned by the company. Assign it to the project instead of renting it.");
         }
 
-        if (state.Rented)
+        // A generic machine (a kind of machine, not one identified unit) may be rented on several projects at once.
+        var parallel = state.IsGeneric;
+        if (state.Rented && !parallel)
         {
             return FleetProblems.RentalAlreadyActive();
+        }
+
+        if (request.OwnerId is not null && state.OwnerId is { } machineOwner && machineOwner != ownerId)
+        {
+            errors.Add("ownerId", "This machine belongs to another owner in the rented-equipment registry.");
+            return FleetProblems.Validation(errors);
+        }
+
+        if (state.OwnerId is null)
+        {
+            await db.Equipment.Where(candidate => candidate.Id == equipmentId).ExecuteUpdateAsync(set => set.SetProperty(candidate => candidate.OwnerId, ownerId), cancellationToken);
         }
 
         // The open stay here is used as it is (a rented machine already on site); otherwise a new stay starts.
         EquipmentAssignment? stay = null;
         int assignmentId;
-        if (state.Open is { } open && open.ProjectId == projectId)
+        if (!parallel && state.Open is { } open && open.ProjectId == projectId)
         {
             if (startDate < open.StartDate)
             {
@@ -353,7 +461,9 @@ internal static class CreateRentalAgreement
         }
         else
         {
-            switch (AssignmentRules.CanAssign(state.Status, state.Open is not null, state.LastEnd, startDate!.Value))
+            switch (parallel
+                        ? AssignmentRules.CanAssign(state.Status, false, null, startDate!.Value)
+                        : AssignmentRules.CanAssign(state.Status, state.Open is not null, state.LastEnd, startDate!.Value))
             {
                 case AssignDecision.AlreadyAssigned:
                     return FleetProblems.AlreadyAssigned();
@@ -373,6 +483,7 @@ internal static class CreateRentalAgreement
                 OperatorName = operatorName,
                 StartDate = startDate.Value,
                 EstimatedFuelCost = fuelEstimate,
+                ParallelAllowed = parallel,
                 AssignedAt = now,
                 AssignedBy = caller.UserId,
             };
@@ -380,10 +491,10 @@ internal static class CreateRentalAgreement
             assignmentId = 0;
         }
 
-        // The register's reference terms follow the agreement when they can (never backwards in time).
-        var terms = await db.EquipmentRentals.Where(rental => rental.EquipmentId == equipmentId).ToListAsync(cancellationToken);
+        // The register's reference terms follow an invoice-billed (supplier) agreement when they can (never backwards in time).
+        var terms = basis is null ? [] : await db.EquipmentRentals.Where(rental => rental.EquipmentId == equipmentId).ToListAsync(cancellationToken);
         var earliest = RentalTimeline.EarliestNextStart(terms.Select(term => (term.StartDate, term.EndDate)).ToList());
-        if (earliest is null || startDate >= earliest)
+        if (basis is not null && (earliest is null || startDate >= earliest))
         {
             var openTerms = terms.SingleOrDefault(term => term.EndDate is null);
             if (openTerms is not null)
@@ -392,16 +503,21 @@ internal static class CreateRentalAgreement
                 await db.SaveChangesAsync(cancellationToken);
             }
 
-            db.EquipmentRentals.Add(new RentalTermsFields(request.SupplierId.Value, basis!.Value, rate!.Value, startDate!.Value, null).ToRow(equipmentId, now, caller.UserId));
+            db.EquipmentRentals.Add(new RentalTermsFields(request.SupplierId!.Value, basis.Value, rate!.Value, startDate!.Value, null).ToRow(equipmentId, now, caller.UserId));
         }
 
         var agreement = new EquipmentRentalAgreement
         {
             EquipmentId = equipmentId,
             ProjectId = projectId,
-            SupplierId = request.SupplierId.Value,
+            OwnerId = ownerId,
+            SupplierId = basis is null ? null : request.SupplierId,
             ContractNo = contractNo,
-            RateBasis = basis!.Value,
+            RateBasis = basis,
+            PricingMethod = method,
+            CustomUnit = customUnit,
+            FuelIncluded = request.FuelIncluded ?? false,
+            ParallelAllowed = parallel,
             Rate = rate!.Value,
             StartDate = startDate!.Value,
             StartTime = startTime,
@@ -428,6 +544,27 @@ internal static class CreateRentalAgreement
         }
 
         db.EquipmentRentalAgreements.Add(agreement);
+
+        // Extra charges agreed with it: an Executive's count at once; anyone else's wait for an approver (owner decision 2).
+        var executiveNow = charges.Count > 0
+                           && await FleetExecutive.IsActiveAsync(httpContext.User, httpContext.RequestServices.GetRequiredService<IExecutiveCheck>(), cancellationToken);
+        foreach (var charge in charges)
+        {
+            agreement.Changes.Add(new EquipmentRentalChange
+            {
+                Kind = RentalChangeKind.Charge,
+                Amount = charge.Amount,
+                Reason = charge.Reason,
+                ChargeType = charge.Type,
+                Status = executiveNow ? RentalChangeStatus.Approved : RentalChangeStatus.Requested,
+                IdempotencyKey = Guid.NewGuid(),
+                RequestedAt = now,
+                RequestedBy = caller.UserId,
+                DecidedAt = executiveNow ? now : null,
+                DecidedBy = executiveNow ? caller.UserId : null,
+                DecisionNote = executiveNow ? OwnerAccountRules.ExecutiveAtOnceNote : null,
+            });
+        }
 
         if (transaction.Owns)
         {
@@ -478,7 +615,7 @@ internal static class CreateRentalAgreement
             log.EquipmentAssigned(caller.UserId, projectId, equipmentId, stay.Id);
         }
 
-        log.RentalAgreementCreated(caller.UserId, projectId, equipmentId, agreement.Id, agreement.SupplierId);
+        log.RentalAgreementCreated(caller.UserId, projectId, equipmentId, agreement.Id, agreement.OwnerId);
 
         var details = await RentalAgreementViews.LoadAsync(db, users, suppliers, projectItems, projectId, agreement.Id, caller.SeesMoney, clock, cancellationToken);
         return TypedResults.Created($"/api/projects/{projectId}/equipment-rentals/{agreement.Id}", details!);

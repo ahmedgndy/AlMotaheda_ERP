@@ -22,7 +22,10 @@ public static class PayeeTypes
     /// <summary>The company office's cash custody (Office module); the payee id is the office custody account's id.</summary>
     public const string OfficeCustody = "OfficeCustody";
 
-    public static IReadOnlyList<string> All { get; } = [Supplier, Worker, Subcontractor, Employees, CustodyHolder, CustodyAccount, OfficeCustody];
+    /// <summary>An equipment owner or rental company (Fleet, <c>fleet.EquipmentOwner</c>); never a supplier.</summary>
+    public const string EquipmentOwner = "EquipmentOwner";
+
+    public static IReadOnlyList<string> All { get; } = [Supplier, Worker, Subcontractor, Employees, CustodyHolder, CustodyAccount, OfficeCustody, EquipmentOwner];
 }
 
 /// <summary>What a payment is for. Stored by name; reports group by it.</summary>
@@ -52,7 +55,10 @@ public static class PaymentPurposes
     /// </summary>
     public const string OfficeCustodyAdvance = "OfficeCustodyAdvance";
 
-    public static IReadOnlyList<string> All { get; } = [SupplierInvoices, WorkerWages, SubcontractWork, SubcontractAdvance, EquipmentCost, Salaries, CustodyAdvance, CustodyReturn, OfficeCustodyAdvance];
+    /// <summary>Rented equipment paid to its owner: approved work, charges and owner-billed fuel less deductions (Fleet).</summary>
+    public const string EquipmentRental = "EquipmentRental";
+
+    public static IReadOnlyList<string> All { get; } = [SupplierInvoices, WorkerWages, SubcontractWork, SubcontractAdvance, EquipmentCost, Salaries, CustodyAdvance, CustodyReturn, OfficeCustodyAdvance, EquipmentRental];
 
     /// <summary>
     /// Money put into the treasury from outside (owner capital, a loan, a client's payment): money in, never income and
@@ -100,8 +106,11 @@ public static class PaymentSourceTypes
     /// <summary>Cash handed to the office custody (Office records the disbursement when the request is paid).</summary>
     public const string OfficeCustodyFunding = "OfficeCustodyFunding";
 
+    /// <summary>A payment to an equipment owner over one or more usage-billed agreements (Fleet writes it when paid).</summary>
+    public const string EquipmentOwnerPayment = "EquipmentOwnerPayment";
+
     /// <summary>The source types a payment request may have (a custody transfer is not one).</summary>
-    public static IReadOnlyList<string> All { get; } = [SupplierPayment, WorkerPayment, SubcontractPayment, EquipmentCostPayment, SalarySheetPayment, CustodyFunding, OfficeCustodyFunding];
+    public static IReadOnlyList<string> All { get; } = [SupplierPayment, WorkerPayment, SubcontractPayment, EquipmentCostPayment, SalarySheetPayment, CustodyFunding, OfficeCustodyFunding, EquipmentOwnerPayment];
 }
 
 /// <summary>The records a request's lines point to (what each part of the money pays for).</summary>
@@ -111,6 +120,9 @@ public static class PaidRecordTypes
     public const string AttendanceLine = "AttendanceLine";
     public const string SubContract = "SubContract";
     public const string EquipmentCost = "EquipmentCost";
+
+    /// <summary>A usage-billed equipment rental agreement (Fleet): what part of an owner payment settles it.</summary>
+    public const string EquipmentRentalAgreement = "EquipmentRentalAgreement";
 }
 
 /// <summary>The request statuses. Stored by name and returned to the client.</summary>

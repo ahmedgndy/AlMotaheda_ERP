@@ -22,11 +22,11 @@ internal sealed record RentalAgreementSummary(
     string Number,
     string Status,
     string State,
-    int SupplierId,
+    int? SupplierId,
     string? SupplierNameAr,
     string? SupplierNameEn,
     string? ContractNo,
-    string RateBasis,
+    string? RateBasis,
     decimal? Rate,
     DateOnly StartDate,
     DateOnly ExpectedEndDate,
@@ -38,7 +38,12 @@ internal sealed record RentalAgreementSummary(
     DateOnly? ActualReturnDate,
     RentalAgreementFigures? Figures,
     string? StartTime = null,
-    string? ExpectedEndTime = null);
+    string? ExpectedEndTime = null,
+    int OwnerId = 0,
+    string? OwnerName = null,
+    string? PricingMethod = null,
+    string? CustomUnit = null,
+    bool FuelIncluded = false);
 
 /// <summary>A change of an agreement; amounts and rates only with equipment See money.</summary>
 internal sealed record RentalChangeView(
@@ -126,7 +131,7 @@ internal static class RentalAgreementViews
         }
 
         var invoices = await InvoicesAsync(db, projectId, rows, cancellationToken);
-        var lessors = await Lookups.SuppliersAsync(suppliers, rows.Select(row => (int?)row.SupplierId), cancellationToken);
+        var lessors = await Lookups.SuppliersAsync(suppliers, rows.Select(row => row.SupplierId), cancellationToken);
         return rows.ToDictionary(row => row.Id, row => Summary(row, invoices, lessors, machineStatusFor, seesMoney, today));
     }
 
@@ -139,7 +144,12 @@ internal static class RentalAgreementViews
         DateOnly today)
     {
         var terms = row.Terms;
-        lessors.TryGetValue(row.SupplierId, out var lessor);
+        SupplierRef? lessor = null;
+        if (row.SupplierId is { } supplierId)
+        {
+            lessors.TryGetValue(supplierId, out lessor);
+        }
+
         var figures = RentalAgreementRules.Figures(terms, invoices[row.Id].Select(invoice => invoice.Settlement));
         var state = ProjectEquipmentStates.Of(machineStatus ?? EquipmentStatus.InService, row.AssignmentEnd is null, terms, today);
 
@@ -152,7 +162,7 @@ internal static class RentalAgreementViews
             lessor?.NameAr,
             lessor?.NameEn,
             row.ContractNo,
-            row.RateBasis.ToString(),
+            row.RateBasis?.ToString(),
             seesMoney ? row.Rate : null,
             row.StartDate,
             row.ExpectedEndDate,
@@ -164,7 +174,12 @@ internal static class RentalAgreementViews
             row.ActualReturnDate,
             seesMoney ? figures : null,
             row.StartTime?.ToString("HH:mm"),
-            row.ExpectedEndTime?.ToString("HH:mm"));
+            row.ExpectedEndTime?.ToString("HH:mm"),
+            row.OwnerId,
+            row.OwnerName,
+            row.PricingMethod?.ToString(),
+            row.CustomUnit,
+            row.FuelIncluded);
     }
 
     public static async Task<ILookup<int, RentalInvoiceRow>> InvoicesAsync(

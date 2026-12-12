@@ -25,6 +25,14 @@ internal sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) :
     public DbSet<EquipmentRentalChange> EquipmentRentalChanges => Set<EquipmentRentalChange>();
     public DbSet<EquipmentRequest> EquipmentRequests => Set<EquipmentRequest>();
 
+    // Rented equipment billed by usage (2026-12): the owners, the work, fuel, deductions and the payments to owners.
+    public DbSet<EquipmentOwner> EquipmentOwners => Set<EquipmentOwner>();
+    public DbSet<EquipmentUsage> EquipmentUsages => Set<EquipmentUsage>();
+    public DbSet<EquipmentFuelRecord> EquipmentFuelRecords => Set<EquipmentFuelRecord>();
+    public DbSet<EquipmentDeduction> EquipmentDeductions => Set<EquipmentDeduction>();
+    public DbSet<EquipmentOwnerPayment> EquipmentOwnerPayments => Set<EquipmentOwnerPayment>();
+    public DbSet<EquipmentOwnerPaymentAllocation> EquipmentOwnerPaymentAllocations => Set<EquipmentOwnerPaymentAllocation>();
+
     public DbSet<EquipmentCost> EquipmentCosts => Set<EquipmentCost>();
     public DbSet<EquipmentCostAdjustment> EquipmentCostAdjustments => Set<EquipmentCostAdjustment>();
 

@@ -42,6 +42,9 @@ internal sealed class EquipmentAssignment
     /// </summary>
     public decimal? EstimatedFuelCost { get; set; }
 
+    /// <summary>A stay of a generic register record: it may overlap other stays of the same record (copied from the machine).</summary>
+    public bool ParallelAllowed { get; set; }
+
     public DateTime AssignedAt { get; set; }
     public int AssignedBy { get; set; }
 
