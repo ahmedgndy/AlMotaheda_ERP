@@ -61,6 +61,20 @@ public sealed class EquipmentRentalCustodyTests(SqlServerFixture database)
         return (await Json(response)).Id();
     }
 
+    /// <summary>Cash into the holder's project custody, asked by the holder and paid by the Executive (S13: a hold needs it).</summary>
+    private static async Task FundAsync(ProjectsApi api, Session asker, Session confirmer, int projectId, decimal amount)
+    {
+        var asked = await api.SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/custody/fundings", asker, new
+        {
+            amount,
+            method = "Cash",
+            requestedDate = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd"),
+            idempotencyKey = Guid.NewGuid().ToString(),
+        });
+        await EnsureStatus(asked, HttpStatusCode.Created);
+        await api.SettleAsync(confirmer, await Json(asked));
+    }
+
     private static async Task<decimal> CustodyAsync(ProjectsApi api, int projectId, int holderUserId)
     {
         await using var scope = api.Access.App.Services.CreateAsyncScope();
@@ -104,6 +118,7 @@ public sealed class EquipmentRentalCustodyTests(SqlServerFixture database)
         var cast = await api.CastAsync();
         var item = await ItemAsync(api, cast.Manager, cast.ProjectA);
         var lessor = await api.CreateSupplierAsync(cast.Executive, "Mixer Rentals");
+        await FundAsync(api, cast.Engineer, cast.Executive, cast.ProjectA, 10_000m); // S13: a custody hold needs the cash first
         var before = await CustodyAsync(api, cast.ProjectA, cast.Engineer.UserId);
 
         var request = await SubmittedAsync(api, cast.Engineer, cast.ProjectA, Rental(lessor, item, "Day", 100m, 10m, "Custody"));
@@ -144,6 +159,7 @@ public sealed class EquipmentRentalCustodyTests(SqlServerFixture database)
         var cast = await api.CastAsync();
         var item = await ItemAsync(api, cast.Manager, cast.ProjectA);
         var lessor = await api.CreateSupplierAsync(cast.Executive, "Mixer Rentals");
+        await FundAsync(api, cast.Engineer, cast.Executive, cast.ProjectA, 10_000m); // S13: a custody hold needs the cash first
         var before = await CustodyAsync(api, cast.ProjectA, cast.Engineer.UserId);
 
         var rejected = await SubmittedAsync(api, cast.Engineer, cast.ProjectA, Rental(lessor, item, "Day", 100m, 10m, "Custody"));
