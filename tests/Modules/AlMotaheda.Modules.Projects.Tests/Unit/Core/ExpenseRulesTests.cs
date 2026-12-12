@@ -1,5 +1,6 @@
 using AlMotaheda.BuildingBlocks.Validation;
 using AlMotaheda.Modules.Projects.Common;
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Projects.Data;
 using AlMotaheda.Modules.Projects.Features.Expenses;
 using AlMotaheda.Modules.Projects.Features.SupplierPayments;
@@ -125,7 +126,7 @@ public sealed class ExpenseRulesTests
             new Form(Kind: "supply", ExpenseDate: "2026-10-10", SupplierId: 3, ItemName: "Cement 42.5", Unit: "bag",
                 Quantity: 333.333m, UnitPrice: 2.95m, Amount: 1m, Channel: "credit", InvoiceNo: "INV-9"),
             today,
-            errors);
+            errors, CodeListSnapshot.BuiltIn);
 
         Assert.False(errors.HasErrors);
         Assert.Equal(ExpenseKind.Supply, fields!.Kind);
@@ -143,7 +144,7 @@ public sealed class ExpenseRulesTests
             new Form(Kind: "Supply", ExpenseDate: "2999-01-01", SupplierId: null, ItemName: "", Unit: "cubit",
                 Quantity: 0m, UnitPrice: null, Channel: "Credit", Category: "Lab", InvoiceNo: null),
             new DateOnly(2026, 10, 13),
-            errors);
+            errors, CodeListSnapshot.BuiltIn);
 
         Assert.Null(fields);
         Assert.Equal(
@@ -160,7 +161,7 @@ public sealed class ExpenseRulesTests
             new Form(Kind: "Expense", ExpenseDate: "2026-10-01", Channel: "Custody", Category: "Snacks", Description: " ",
                 Amount: 0.001m, Quantity: 2m, CatalogItemId: 4),
             new DateOnly(2026, 10, 13),
-            errors);
+            errors, CodeListSnapshot.BuiltIn);
 
         Assert.Null(fields);
         Assert.Equal(["amount", "catalogItemId", "category", "description", "kind"], errors.ToDictionary().Keys.Order());
@@ -169,7 +170,8 @@ public sealed class ExpenseRulesTests
         var expense = ExpenseFields.Validate(
             new Form(Kind: "Expense", ExpenseDate: "2026-10-01", Channel: "Custody", Category: "lab", Description: "Concrete cubes", Amount: 450m),
             new DateOnly(2026, 10, 13),
-            ok);
+            ok,
+            CodeListSnapshot.BuiltIn);
 
         Assert.False(ok.HasErrors);
         Assert.Equal(ExpenseCategory.Lab, expense!.Category);
@@ -185,7 +187,7 @@ public sealed class ExpenseRulesTests
         ExpenseFields.Validate(
             new Form(Kind: "Expense", ExpenseDate: "2026-10-01", Channel: "Credit", Category: "Guards", Description: "Night guard", Amount: 900m),
             new DateOnly(2026, 10, 13),
-            errors);
+            errors, CodeListSnapshot.BuiltIn);
 
         Assert.Equal(["supplierId"], errors.ToDictionary().Keys);
     }

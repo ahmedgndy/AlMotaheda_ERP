@@ -55,7 +55,7 @@ internal static class BudgetFields
         Input.OptionalText(value, BudgetConfiguration.NotesMaxLength, errors, "notes", "The notes");
 
     /// <summary>Validates the lines in order. Field names are <c>lines[i].field</c>, like the JSON.</summary>
-    public static List<BudgetLineInput> Lines(IReadOnlyList<BudgetLineRequest?> lines, ValidationErrors errors)
+    public static List<BudgetLineInput> Lines(IReadOnlyList<BudgetLineRequest?> lines, ValidationErrors errors, CodeListSnapshot lists)
     {
         if (lines.Count > MaxLines)
         {
@@ -66,7 +66,7 @@ internal static class BudgetFields
         var result = new List<BudgetLineInput>(lines.Count);
         for (var index = 0; index < lines.Count; index++)
         {
-            if (Line(lines[index], $"lines[{index}]", errors) is { } line)
+            if (Line(lines[index], $"lines[{index}]", errors, lists) is { } line)
             {
                 result.Add(line);
             }
@@ -102,7 +102,7 @@ internal static class BudgetFields
         }
     }
 
-    private static BudgetLineInput? Line(BudgetLineRequest? line, string prefix, ValidationErrors errors)
+    private static BudgetLineInput? Line(BudgetLineRequest? line, string prefix, ValidationErrors errors, CodeListSnapshot lists)
     {
         if (line is null)
         {
@@ -125,9 +125,9 @@ internal static class BudgetFields
         var description = Input.RequiredText(line.Description, BudgetLineConfiguration.DescriptionMaxLength, errors, $"{prefix}.description", "The description");
 
         string? unit = null;
-        if (Input.Clean(line.Unit) is { } unitText && !MeasurementUnits.TryParse(unitText, out unit))
+        if (Input.Clean(line.Unit) is { } unitText && !lists.TryUnit(unitText, out unit))
         {
-            errors.Add($"{prefix}.unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            errors.Add($"{prefix}.unit", lists.UnitError);
         }
 
         decimal? quantity = null, unitPrice = null, amount = null;

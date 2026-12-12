@@ -862,8 +862,6 @@ namespace AlMotaheda.Modules.Procurement.Data.Migrations
                     b.ToTable("RequisitionLine", "proc", t =>
                         {
                             t.HasCheckConstraint("CK_RequisitionLine_Quantity", "[Quantity] > 0");
-
-                            t.HasCheckConstraint("CK_RequisitionLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 

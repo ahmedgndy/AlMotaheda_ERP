@@ -314,7 +314,7 @@ public sealed class SubcontractorsApiSecurityTests
 
         var response = await Send(app, "POST", "/api/projects/1/subcontracts/2/manpower", token, new
         {
-            fromDate = "2026-01-10", toDate = "2026-01-05", workers = 0, days = 0.0001, dailyRate = -400, workType = "Cooking", projectItemId = 0,
+            fromDate = "2026-01-10", toDate = "2026-01-05", workers = 0, days = 0.0001, dailyRate = -400, workType = "", projectItemId = 0,
         });
 
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);

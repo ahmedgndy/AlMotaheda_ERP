@@ -52,15 +52,17 @@ internal static class CreateContractItem
         CompanyClock clock,
         SubcontractorsLog log,
         ContractGate gate,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = ContractItemFields.Validate(request, errors);
+        var fields = ContractItemFields.Validate(request, errors, lists);
         if (request.ProjectItemId is < 1)
         {
             errors.Add("projectItemId", "projectItemId is not valid.");

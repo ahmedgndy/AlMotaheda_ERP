@@ -67,7 +67,6 @@ internal sealed class AttendanceLineConfiguration : IEntityTypeConfiguration<Att
         builder.ToTable(nameof(AttendanceLine), table =>
         {
             table.HasCheckConstraint("CK_AttendanceLine_Shift", $"[Shift] IN ({SqlList.Of(Enum.GetNames<Shift>())})");
-            table.HasCheckConstraint("CK_AttendanceLine_WorkType", $"[WorkType] IN ({SqlList.Of(WorkTypes.All)})");
             table.HasCheckConstraint("CK_AttendanceLine_Days", "[Days] IN (0.5, 1)");
             table.HasCheckConstraint("CK_AttendanceLine_OvertimeHours", "[OvertimeHours] >= 0 AND [OvertimeHours] <= 12");
             // A day's own rate is always given with its reason, and is a real rate.

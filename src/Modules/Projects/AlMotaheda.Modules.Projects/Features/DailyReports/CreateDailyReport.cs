@@ -66,8 +66,10 @@ internal static class CreateDailyReport
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -111,7 +113,7 @@ internal static class CreateDailyReport
             errors.Add("reportDate", dateProblem);
         }
 
-        var fields = DailyReportFields.Validate(request, errors);
+        var fields = DailyReportFields.Validate(request, errors, lists);
 
         var now = clock.UtcNow;
         var writtenAt = request.WrittenAt?.ToUniversalTime();

@@ -1,8 +1,10 @@
 namespace AlMotaheda.Modules.Projects.Contracts;
 
 /// <summary>
-/// Units of measurement, shared by every module so "م²" means the same thing on a project item, a supply, a
-/// contract item and a daily report. Stored and returned by these names.
+/// The built-in units of measurement, shared by every module so "م²" means the same thing on a project item, a
+/// supply, a contract item and a daily report. Stored and returned by these codes. The list itself is managed data
+/// (Price Control's units, see <see cref="ICodeLists"/>): these codes are seeded there, code refers to them, and they
+/// can be deactivated but never deleted.
 /// </summary>
 public static class MeasurementUnits
 {
@@ -30,13 +32,13 @@ public static class MeasurementUnits
 
     /// <summary>Units measured as a part of one whole (a lump sum), where progress is a percentage.</summary>
     public static bool IsLumpSum(string unit) => unit is Lot or Job;
-
-    public static bool TryParse(string? value, out string unit) => CodeList.TryParse(All, value, out unit);
 }
 
 /// <summary>
-/// Kinds of construction work. A project item's category, a labor line's work type and a contract item's work
-/// type use the same list, so company labor and subcontract work on the same kind of work can be compared.
+/// The built-in kinds of construction work. A project item's category, a labor line's work type and a contract
+/// item's work type use the same list, so company labor and subcontract work on the same kind of work can be
+/// compared. The list itself is managed data (see <see cref="ICodeLists"/>): these codes are seeded there and can be
+/// deactivated but never deleted.
 /// </summary>
 public static class WorkTypes
 {
@@ -60,8 +62,58 @@ public static class WorkTypes
         Concrete, SteelFixing, Formwork, Brickwork, Plastering, Tiling, Painting, Excavation, Waterproofing,
         Piling, Mep, Guarding, EquipmentOperation, General,
     ];
+}
 
-    public static bool TryParse(string? value, out string workType) => CodeList.TryParse(All, value, out workType);
+/// <summary>
+/// The managed lists of units and kinds of work (item categories) as one request sees them. Any code in the list is
+/// accepted, active or not, so a record keeps its value when an entry is deactivated; pickers offer active ones.
+/// Built-in codes are never deleted, so they are accepted without reading the lists; the lists are read once, on the
+/// first code that is not built in.
+/// </summary>
+public sealed class CodeListSnapshot
+{
+    private readonly Lazy<(IReadOnlyList<string> Units, IReadOnlyList<string> WorkTypes)> lists;
+
+    public CodeListSnapshot(Func<(IReadOnlyList<string> Units, IReadOnlyList<string> WorkTypes)> load) => lists = new(load);
+
+    public CodeListSnapshot(IReadOnlyList<string> units, IReadOnlyList<string> workTypes) : this(() => (units, workTypes))
+    {
+    }
+
+    /// <summary>The built-in codes the lists are seeded with (unit tests validate against these).</summary>
+    public static CodeListSnapshot BuiltIn { get; } = new(MeasurementUnits.All, Contracts.WorkTypes.All);
+
+    public string UnitError => "unit must be one of the units list (GET /api/code-lists).";
+
+    /// <summary>Finds a unit ignoring case and returns the list's spelling.</summary>
+    public bool TryUnit(string? value, out string unit) =>
+        CodeList.TryParse(MeasurementUnits.All, value, out unit)
+        || (!string.IsNullOrWhiteSpace(value) && CodeList.TryParse(lists.Value.Units, value, out unit));
+
+    /// <summary>Finds a kind of work ignoring case and returns the list's spelling.</summary>
+    public bool TryWorkType(string? value, out string workType) =>
+        CodeList.TryParse(Contracts.WorkTypes.All, value, out workType)
+        || (!string.IsNullOrWhiteSpace(value) && CodeList.TryParse(lists.Value.WorkTypes, value, out workType));
+
+    public string WorkTypeError(string field) => $"{field} must be one of the categories list (GET /api/code-lists).";
+}
+
+/// <summary>Reads the managed unit and work-type lists (owned by Projects). Every module validates against it.</summary>
+public interface ICodeLists
+{
+    /// <summary>The lists for this request. Nothing is read until a code that is not built in is checked.</summary>
+    Task<CodeListSnapshot> GetAsync(CancellationToken cancellationToken);
+}
+
+/// <summary>
+/// Implemented by every module that stores unit or work-type codes: a used entry is deactivated instead of deleted,
+/// so history keeps its label.
+/// </summary>
+public interface ICodeListUsage
+{
+    Task<bool> UsesUnitAsync(string code, CancellationToken cancellationToken);
+
+    Task<bool> UsesWorkTypeAsync(string code, CancellationToken cancellationToken);
 }
 
 /// <summary>The cost groups of a project: budget lines and cost reports are broken down by these.</summary>

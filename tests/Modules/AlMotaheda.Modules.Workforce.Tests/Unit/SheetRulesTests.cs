@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Validation;
+using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
 using AlMotaheda.Modules.Workforce.Data;
 using AlMotaheda.Modules.Workforce.Features.Sheets;
@@ -90,7 +91,7 @@ public sealed class SheetRulesTests
                 new(WorkerId: 1, TradeId: 0, Days: 1m, OvertimeHours: 0.25m, WorkType: null, Notes: null, Adjustments: null, Allocations: null),
             ]);
 
-        var form = SheetForm.Validate(request, today: new DateOnly(2026, 1, 15), checkDateWindow: true, errors);
+        var form = SheetForm.Validate(request, today: new DateOnly(2026, 1, 15), checkDateWindow: true, errors, CodeListSnapshot.BuiltIn);
 
         Assert.Null(form);
         Assert.Equal(
@@ -127,7 +128,7 @@ public sealed class SheetRulesTests
                     Adjustments: [new("allowance", "food", 50m, null)], Allocations: [new(ItemId: 4, Portion: 0.25m)]),
             ]);
 
-        var form = SheetForm.Validate(request, today: new DateOnly(2026, 1, 15), checkDateWindow: true, errors);
+        var form = SheetForm.Validate(request, today: new DateOnly(2026, 1, 15), checkDateWindow: true, errors, CodeListSnapshot.BuiltIn);
 
         Assert.False(errors.HasErrors);
         Assert.NotNull(form);

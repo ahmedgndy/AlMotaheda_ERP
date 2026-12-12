@@ -17,7 +17,6 @@ internal sealed class SupplyAgreementConfiguration : IEntityTypeConfiguration<Su
         builder.ToTable(nameof(SupplyAgreement), table =>
         {
             table.HasCheckConstraint("CK_SupplyAgreement_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<SupplyAgreementStatus>())})");
-            table.HasCheckConstraint("CK_SupplyAgreement_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint(
                 "CK_SupplyAgreement_Agreed",
                 "([AgreedQuantity] IS NULL OR [AgreedQuantity] > 0) AND ([AgreedUnitPrice] IS NULL OR [AgreedUnitPrice] > 0) "

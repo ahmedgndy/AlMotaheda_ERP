@@ -77,7 +77,7 @@ internal static class SheetForm
 
     /// <param name="checkDateWindow">False on edit: there the 7-day window only applies when the date changes (checked
     /// once the saved date is known), so a sheet returned after a week can still be fixed.</param>
-    public static SheetFields? Validate(ISheetFormRequest request, DateOnly today, bool checkDateWindow, ValidationErrors errors)
+    public static SheetFields? Validate(ISheetFormRequest request, DateOnly today, bool checkDateWindow, ValidationErrors errors, CodeListSnapshot lists)
     {
         var workDate = Input.RequiredDate(request.WorkDate, errors, "workDate", "The work date");
         if (workDate is { } date && checkDateWindow && !SheetRules.WorkDateAllowed(date, today))
@@ -106,7 +106,7 @@ internal static class SheetForm
             var workers = new HashSet<int>();
             for (var index = 0; index < request.Lines.Count; index++)
             {
-                if (ValidateLine(request.Lines[index], index, workers, errors) is { } line)
+                if (ValidateLine(request.Lines[index], index, workers, errors, lists) is { } line)
                 {
                     lines.Add(line);
                 }
@@ -174,7 +174,7 @@ internal static class SheetForm
         return usable ? clean : null;
     }
 
-    private static LineForm? ValidateLine(LaborLineInput? line, int index, HashSet<int> workers, ValidationErrors errors)
+    private static LineForm? ValidateLine(LaborLineInput? line, int index, HashSet<int> workers, ValidationErrors errors, CodeListSnapshot lists)
     {
         var field = $"lines[{index}]";
         if (line is null)
@@ -213,13 +213,13 @@ internal static class SheetForm
         string? workType = null;
         if (Input.Clean(line.WorkType) is { } workTypeText)
         {
-            if (WorkTypes.TryParse(workTypeText, out var parsed))
+            if (lists.TryWorkType(workTypeText, out var parsed))
             {
                 workType = parsed;
             }
             else
             {
-                errors.Add($"{field}.workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+                errors.Add($"{field}.workType", lists.WorkTypeError("workType"));
             }
         }
 

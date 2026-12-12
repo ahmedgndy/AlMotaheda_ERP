@@ -17,7 +17,6 @@ internal sealed class TradeConfiguration : IEntityTypeConfiguration<Trade>
         builder.ToTable(nameof(Trade), table =>
         {
             table.HasCheckConstraint("CK_Trade_DefaultDailyRate", "[DefaultDailyRate] > 0");
-            table.HasCheckConstraint("CK_Trade_DefaultWorkType", $"[DefaultWorkType] IN ({SqlList.Of(WorkTypes.All)})");
         });
 
         builder.Property(trade => trade.Code).HasMaxLength(CodeMaxLength);

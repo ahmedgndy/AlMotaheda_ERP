@@ -52,15 +52,17 @@ internal static class UpdateDailyReport
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = DailyReportFields.Validate(request, errors);
+        var fields = DailyReportFields.Validate(request, errors, lists);
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
         if (errors.HasErrors)
         {

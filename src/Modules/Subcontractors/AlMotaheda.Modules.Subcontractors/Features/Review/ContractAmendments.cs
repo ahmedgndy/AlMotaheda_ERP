@@ -124,8 +124,10 @@ internal static class ContractAmendments
         ContractGate gate,
         CompanyClock clock,
         SubcontractorsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
         {
             return ApiProblem.ForbiddenResult();
@@ -160,14 +162,14 @@ internal static class ContractAmendments
             if (line.ContractItemId is null)
             {
                 amendmentLine.Name = Input.RequiredText(line.Name, ContractItemConfiguration.NameMaxLength, errors, $"{field}.name", "The line name");
-                if (!WorkTypes.TryParse(line.WorkType, out var workType))
+                if (!lists.TryWorkType(line.WorkType, out var workType))
                 {
-                    errors.Add($"{field}.workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+                    errors.Add($"{field}.workType", lists.WorkTypeError("workType"));
                 }
 
-                if (!MeasurementUnits.TryParse(line.Unit, out var unit))
+                if (!lists.TryUnit(line.Unit, out var unit))
                 {
-                    errors.Add($"{field}.unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+                    errors.Add($"{field}.unit", lists.UnitError);
                 }
 
                 if (line.ProjectItemId is not > 0)

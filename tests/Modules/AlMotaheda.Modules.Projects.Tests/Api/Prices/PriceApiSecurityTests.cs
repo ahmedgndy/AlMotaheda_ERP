@@ -27,6 +27,10 @@ public sealed class PriceApiSecurityTests
         { "PUT", "/api/price-categories/1", "C" },
         { "POST", "/api/price-units", "C" },
         { "PUT", "/api/price-units/1", "C" },
+        { "DELETE", "/api/price-units/1", "C" },
+        { "POST", "/api/work-categories", "C" },
+        { "PUT", "/api/work-categories/1", "C" },
+        { "DELETE", "/api/work-categories/1", "C" },
         { "GET", "/api/price-exceptions", "V" },
         { "GET", "/api/price-exceptions/summary", "V" },
         { "GET", "/api/price-exceptions/1", "V" },
@@ -127,9 +131,10 @@ public sealed class PriceApiSecurityTests
 
     private static object? ValidBody(string method, string path) => method switch
     {
-        "GET" => null,
+        "GET" or "DELETE" => null,
         "PUT" => new { nameAr = "أسمنت", nameEn = "Cement", classification = "CementAggregates", status = "Active", rowVersion = RowVersion },
-        _ when path.Contains("/price-categories", StringComparison.Ordinal) || path.Contains("/price-units", StringComparison.Ordinal) =>
+        _ when path.Contains("/price-categories", StringComparison.Ordinal) || path.Contains("/price-units", StringComparison.Ordinal)
+            || path.Contains("/work-categories", StringComparison.Ordinal) =>
             new { code = "Barrel", nameAr = "برميل", nameEn = "Barrel", rowVersion = RowVersion },
         _ when path.EndsWith("/approve-with-price", StringComparison.Ordinal) => new { note = "Market price", minPrice = 1_300m, maxPrice = 1_500m, rowVersion = RowVersion },
         _ when path.EndsWith("/ranges", StringComparison.Ordinal) => new { minPrice = 1_000m, maxPrice = 1_200m, reason = "New list" },

@@ -54,15 +54,17 @@ internal static class CreateSheet
         IOptions<WorkforceOptions> options,
         CompanyClock clock,
         WorkforceLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (WorkforceCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var form = SheetForm.Validate(request, clock.Today, checkDateWindow: true, errors);
+        var form = SheetForm.Validate(request, clock.Today, checkDateWindow: true, errors, lists);
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);

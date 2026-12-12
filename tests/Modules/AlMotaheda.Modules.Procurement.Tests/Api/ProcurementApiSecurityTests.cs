@@ -108,7 +108,7 @@ public sealed class ProcurementApiSecurityTests
     }
 
     [Theory]
-    [InlineData("POST", "/api/procurement/requisitions", "{\"lines\":[{\"quantity\":0},{\"unit\":\"Barrel\",\"quantity\":1}]}", new[] { "projectId", "lines[0].quantity", "lines[0].description", "lines[0].unit", "lines[1].description", "lines[1].unit" })]
+    [InlineData("POST", "/api/procurement/requisitions", "{\"lines\":[{\"quantity\":0},{\"unit\":\"\",\"quantity\":1}]}", new[] { "projectId", "lines[0].quantity", "lines[0].description", "lines[0].unit", "lines[1].description", "lines[1].unit" })]
     [InlineData("POST", "/api/procurement/requisitions", "{\"projectId\":1,\"lines\":[]}", new[] { "lines" })]
     [InlineData("POST", "/api/procurement/purchase-orders", "{\"lines\":[{\"quantity\":-1,\"unitPrice\":0}]}", new[] { "requisitionId", "lines[0].requisitionLineId", "lines[0].quantity", "lines[0].unitPrice" })]
     [InlineData("POST", "/api/procurement/purchase-orders/1/receipts", "{\"receivedOn\":\"2999-01-01\",\"lines\":[]}", new[] { "receivedOn", "lines" })]

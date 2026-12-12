@@ -46,15 +46,17 @@ internal static class UpdateCatalogItem
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = CatalogItemFields.Validate(request, errors);
+        var fields = CatalogItemFields.Validate(request, errors, lists);
         if (!Input.TryParseName<CatalogItemStatus>(request.Status, out var status))
         {
             errors.Add("status", "status must be Active or Inactive.");

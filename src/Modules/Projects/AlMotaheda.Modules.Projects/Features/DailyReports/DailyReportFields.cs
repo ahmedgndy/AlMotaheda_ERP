@@ -70,7 +70,7 @@ internal sealed record DailyReportFields(
     public const int MaxMaterials = 100;
     public const int MaxEquipment = 100;
 
-    public static DailyReportFields? Validate(IDailyReportRequest request, ValidationErrors errors)
+    public static DailyReportFields? Validate(IDailyReportRequest request, ValidationErrors errors, CodeListSnapshot lists)
     {
         if (request.WorkersPresent is < 0 or > DailyReportConfiguration.MaxWorkersPresent)
         {
@@ -86,8 +86,8 @@ internal sealed record DailyReportFields(
             errors.Add("reportRequestId", "reportRequestId is not valid.");
         }
 
-        var lines = Each(request.Lines, MaxLines, "lines", errors, Line);
-        var materials = Each(request.Materials, MaxMaterials, "materials", errors, Material);
+        var lines = Each(request.Lines, MaxLines, "lines", errors, (line, prefix, lineErrors) => Line(line, prefix, lineErrors, lists));
+        var materials = Each(request.Materials, MaxMaterials, "materials", errors, (material, prefix, lineErrors) => Material(material, prefix, lineErrors, lists));
         var equipment = Each(request.Equipment, MaxEquipment, "equipment", errors, EquipmentRow);
 
         // A report says what was done, or why nothing was (prototype rule "site.needWork").
@@ -237,20 +237,20 @@ internal sealed record DailyReportFields(
         return result;
     }
 
-    private static DailyReportLineInput? Line(DailyReportLineRequest line, string prefix, ValidationErrors errors)
+    private static DailyReportLineInput? Line(DailyReportLineRequest line, string prefix, ValidationErrors errors, CodeListSnapshot lists)
     {
         var local = new ValidationErrors();
 
-        if (!WorkTypes.TryParse(line.WorkType, out var workType))
+        if (!lists.TryWorkType(line.WorkType, out var workType))
         {
-            local.Add("workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+            local.Add("workType", lists.WorkTypeError("workType"));
         }
 
         var description = Input.RequiredText(line.Description, DailyReportLineConfiguration.DescriptionMaxLength, local, "description", "The description");
 
-        if (!MeasurementUnits.TryParse(line.Unit, out var unit))
+        if (!lists.TryUnit(line.Unit, out var unit))
         {
-            local.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            local.Add("unit", lists.UnitError);
         }
 
         var quantity = NumberInput.RequiredQuantity(line.Quantity, local, "quantity", "The quantity");
@@ -297,13 +297,13 @@ internal sealed record DailyReportFields(
                 workType, description!, unit, quantity!.Value, performedBy, line.ProjectItemId, subcontractorName, line.SubContractId, line.WorkersCount);
     }
 
-    private static DailyReportMaterialInput? Material(DailyReportMaterialRequest material, string prefix, ValidationErrors errors)
+    private static DailyReportMaterialInput? Material(DailyReportMaterialRequest material, string prefix, ValidationErrors errors, CodeListSnapshot lists)
     {
         var local = new ValidationErrors();
         var name = Input.RequiredText(material.MaterialName, DailyReportMaterialConfiguration.NameMaxLength, local, "materialName", "The material");
-        if (!MeasurementUnits.TryParse(material.Unit, out var unit))
+        if (!lists.TryUnit(material.Unit, out var unit))
         {
-            local.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            local.Add("unit", lists.UnitError);
         }
 
         var quantity = NumberInput.RequiredQuantity(material.Quantity, local, "quantity", "The quantity");

@@ -611,6 +611,7 @@ internal static class PriceFeatures
         RejectPriceRange.Map(api);
         CheckPrice.Map(api);
         PriceControl.PriceCatalogEndpoints.Map(api);
+        PriceControl.CodeListEndpoints.Map(api);
         PriceControl.PriceExceptionEndpoints.Map(api);
     }
 }

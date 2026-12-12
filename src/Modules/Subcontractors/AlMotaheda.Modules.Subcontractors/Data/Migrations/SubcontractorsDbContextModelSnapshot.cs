@@ -264,11 +264,7 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 
                             t.HasCheckConstraint("CK_ContractItem_Quantity", "[Quantity] > 0");
 
-                            t.HasCheckConstraint("CK_ContractItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
-
                             t.HasCheckConstraint("CK_ContractItem_UnitPrice", "[UnitPrice] > 0");
-
-                            t.HasCheckConstraint("CK_ContractItem_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
                         });
                 });
 
@@ -489,8 +485,6 @@ namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
                             t.HasCheckConstraint("CK_ManpowerSheet_Review", "([Status] = 'Recorded' AND [ReviewedAt] IS NULL AND [ReviewedBy] IS NULL AND [ReviewNote] IS NULL) OR ([Status] = 'Approved' AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL) OR ([Status] = 'Rejected' AND [ReviewedAt] IS NOT NULL AND [ReviewedBy] IS NOT NULL AND [ReviewNote] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ManpowerSheet_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected')");
-
-                            t.HasCheckConstraint("CK_ManpowerSheet_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
                         });
                 });
 

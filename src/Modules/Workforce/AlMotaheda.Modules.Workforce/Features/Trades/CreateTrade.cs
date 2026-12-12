@@ -32,15 +32,17 @@ internal static class CreateTrade
         WorkforceDbContext db,
         IPriceControl prices,
         WorkforceLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (WorkforceCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = TradeForm.Validate(request, errors);
+        var fields = TradeForm.Validate(request, errors, lists);
         if (fields?.PriceItemId is { } priceItemId)
         {
             await WorkerWages.CheckTradeLinkAsync(prices, priceItemId, errors, cancellationToken);

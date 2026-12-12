@@ -37,7 +37,7 @@ internal sealed record TradeFields(string Code, string NameAr, string NameEn, de
 /// <summary>The input rules of the trade form. Every failing field is reported at once.</summary>
 internal static partial class TradeForm
 {
-    public static TradeFields? Validate(ITradeFieldsRequest request, ValidationErrors errors)
+    public static TradeFields? Validate(ITradeFieldsRequest request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var code = Input.Clean(request.Code)?.ToLowerInvariant();
         if (code is null)
@@ -58,13 +58,13 @@ internal static partial class TradeForm
         {
             errors.Add("defaultWorkType", "The default work type is required.");
         }
-        else if (WorkTypes.TryParse(request.DefaultWorkType, out var parsed))
+        else if (lists.TryWorkType(request.DefaultWorkType, out var parsed))
         {
             workType = parsed;
         }
         else
         {
-            errors.Add("defaultWorkType", $"defaultWorkType must be one of: {string.Join(", ", WorkTypes.All)}.");
+            errors.Add("defaultWorkType", lists.WorkTypeError("defaultWorkType"));
         }
 
         if (request.PriceItemId is < 1)

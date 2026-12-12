@@ -70,6 +70,8 @@ public sealed class ProjectsModule : IModule
         services.AddScoped<IProjectDirectory, ProjectDirectoryContract>();
         services.AddScoped<ISupplierDirectory, SupplierDirectoryContract>();
         services.AddScoped<IProjectCatalog, ProjectCatalogContract>();
+        services.AddScoped<ICodeLists, CodeListsContract>();
+        services.AddScoped<ICodeListUsage, ProjectsCodeListUsage>();
         services.AddScoped<IInvoicePosting, InvoicePostingContract>();
         services.AddScoped<ISupplierInvoiceRegister, SupplierInvoiceRegister>();
         services.AddScoped<ISupplierInvoiceRegister, SupplierInvoiceRegister>();

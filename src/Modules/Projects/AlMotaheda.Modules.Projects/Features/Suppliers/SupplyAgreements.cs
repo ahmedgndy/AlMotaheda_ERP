@@ -171,15 +171,17 @@ internal static class SupplyAgreements
         IProjectAccess access,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = Validate(request, errors);
+        var fields = Validate(request, errors, lists);
         if (request.SupplierId is null or < 1)
         {
             errors.Add("supplierId", "supplierId is required.");
@@ -273,15 +275,17 @@ internal static class SupplyAgreements
         IProjectAccess access,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = Validate(request, errors);
+        var fields = Validate(request, errors, lists);
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
         if (errors.HasErrors)
         {
@@ -438,13 +442,13 @@ internal static class SupplyAgreements
         }
     }
 
-    private static Fields? Validate(Request request, ValidationErrors errors)
+    private static Fields? Validate(Request request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var material = Input.RequiredText(request.MaterialName, SupplyAgreementConfiguration.MaterialMaxLength, errors, "materialName", "The material");
-        var unit = Input.Clean(request.Unit);
-        if (unit is null || !MeasurementUnits.All.Contains(unit))
+        var unit = lists.TryUnit(request.Unit, out var listed) ? listed : null;
+        if (unit is null)
         {
-            errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            errors.Add("unit", lists.UnitError);
         }
 
         var quantity = request.AgreedQuantity is null ? null : NumberInput.RequiredQuantity(request.AgreedQuantity, errors, "agreedQuantity", "The agreed quantity");

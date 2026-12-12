@@ -87,7 +87,7 @@ internal static class PriceCatalogEndpoints
         }
 
         var errors = new ValidationErrors();
-        var code = Code(request.Code, PriceCategoryConfiguration.CodeMaxLength, errors);
+        var code = Code(request.Code, request.NameEn, PriceCategoryConfiguration.CodeMaxLength, errors);
         var (nameAr, nameEn) = Names(request, PriceCategoryConfiguration.NameMaxLength, errors);
         if (errors.HasErrors)
         {
@@ -175,7 +175,7 @@ internal static class PriceCatalogEndpoints
         }
 
         var errors = new ValidationErrors();
-        var code = Code(request.Code, PriceUnitConfiguration.CodeMaxLength, errors);
+        var code = Code(request.Code, request.NameEn, PriceUnitConfiguration.CodeMaxLength, errors);
         var (nameAr, nameEn) = Names(request, PriceUnitConfiguration.NameMaxLength, errors);
         if (errors.HasErrors)
         {
@@ -254,10 +254,13 @@ internal static class PriceCatalogEndpoints
         return TypedResults.Ok(PriceUnitView.From(unit));
     }
 
-    /// <summary>A code: Latin letters and digits, no spaces, so the client can key its labels on it.</summary>
-    private static string? Code(string? code, int maxLength, ValidationErrors errors)
+    /// <summary>
+    /// A code: Latin letters and digits, no spaces, so the client can key its labels on it. When none is sent it is
+    /// made from the English name ("Safety supplies" → "SafetySupplies").
+    /// </summary>
+    internal static string? Code(string? code, string? nameEn, int maxLength, ValidationErrors errors)
     {
-        var clean = Input.RequiredText(code, maxLength, errors, "code", "The code");
+        var clean = Input.RequiredText(Input.Clean(code) ?? CodeFromName(nameEn, maxLength), maxLength, errors, "code", "The code");
         if (clean is not null && !clean.All(char.IsAsciiLetterOrDigit))
         {
             errors.Add("code", "The code uses Latin letters and digits only, with no spaces.");
@@ -267,7 +270,15 @@ internal static class PriceCatalogEndpoints
         return clean;
     }
 
-    private static (string? NameAr, string? NameEn) Names(Request request, int maxLength, ValidationErrors errors) => (
+    /// <summary>The Latin letters and digits of <paramref name="nameEn"/>, each word capitalized; null when it has none.</summary>
+    internal static string? CodeFromName(string? nameEn, int maxLength)
+    {
+        var words = System.Text.RegularExpressions.Regex.Split(nameEn ?? "", "[^A-Za-z0-9]+");
+        var code = string.Concat(words.Where(word => word.Length > 0).Select(word => char.ToUpperInvariant(word[0]) + word[1..]));
+        return code.Length == 0 ? null : code[..Math.Min(code.Length, maxLength)];
+    }
+
+    internal static (string? NameAr, string? NameEn) Names(Request request, int maxLength, ValidationErrors errors) => (
         Input.RequiredText(request.NameAr, maxLength, errors, "nameAr", "The Arabic name"),
         Input.RequiredText(request.NameEn, maxLength, errors, "nameEn", "The English name"));
 }

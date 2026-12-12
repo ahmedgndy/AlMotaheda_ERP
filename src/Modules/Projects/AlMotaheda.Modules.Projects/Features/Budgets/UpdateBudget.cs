@@ -39,8 +39,10 @@ internal static class UpdateBudget
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -54,7 +56,7 @@ internal static class UpdateBudget
             errors.Add("lines", "lines is required. Send [] for a budget with no lines.");
         }
 
-        var lines = BudgetFields.Lines(request.Lines ?? [], errors);
+        var lines = BudgetFields.Lines(request.Lines ?? [], errors, lists);
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
         if (errors.HasErrors)
         {

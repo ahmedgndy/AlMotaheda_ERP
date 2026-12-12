@@ -43,6 +43,7 @@ public sealed class WorkforceModule : IModule
         services.AddScoped<INoticeDetails, WorkforceNoticeDetails>();
         services.AddScoped<IProjectCostSource, LaborCostSource>();
         services.AddScoped<IWorkInboxSource, WorkforceInboxSource>();
+        services.AddScoped<ICodeListUsage, WorkforceCodeListUsage>();
         services.AddScoped<IPersonalOverviewSource, Integration.WorkforcePersonalOverview>();
         services.AddScoped<IPaymentSource, WorkerPaymentSource>();
         services.AddScoped<IPriceExceptionSource, WorkerRatePriceExceptionSource>();

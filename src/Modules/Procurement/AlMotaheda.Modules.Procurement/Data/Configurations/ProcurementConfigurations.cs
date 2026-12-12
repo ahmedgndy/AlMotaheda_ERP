@@ -82,7 +82,6 @@ internal sealed class RequisitionLineConfiguration : IEntityTypeConfiguration<Re
         builder.ToTable(nameof(RequisitionLine), table =>
         {
             table.HasCheckConstraint("CK_RequisitionLine_Quantity", "[Quantity] > 0");
-            table.HasCheckConstraint("CK_RequisitionLine_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
         });
 
         builder.Property(line => line.Description).HasMaxLength(ProcurementColumns.DescriptionMaxLength).IsUnicode();

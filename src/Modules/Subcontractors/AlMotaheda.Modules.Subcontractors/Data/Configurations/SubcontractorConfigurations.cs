@@ -133,8 +133,6 @@ internal sealed class ContractItemConfiguration : IEntityTypeConfiguration<Contr
     {
         builder.ToTable(nameof(ContractItem), table =>
         {
-            table.HasCheckConstraint("CK_ContractItem_WorkType", $"[WorkType] IN ({SqlList.Of(WorkTypes.All)})");
-            table.HasCheckConstraint("CK_ContractItem_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_ContractItem_Quantity", "[Quantity] > 0");
             table.HasCheckConstraint("CK_ContractItem_UnitPrice", "[UnitPrice] > 0");
             table.HasCheckConstraint("CK_ContractItem_PricingMethod", $"[PricingMethod] IN ({SqlList.Of(PricingMethods.All)})");
@@ -224,7 +222,6 @@ internal sealed class ManpowerSheetConfiguration : IEntityTypeConfiguration<Manp
         builder.ToTable(nameof(ManpowerSheet), table =>
         {
             table.HasCheckConstraint("CK_ManpowerSheet_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<WorkStatus>())})");
-            table.HasCheckConstraint("CK_ManpowerSheet_WorkType", $"[WorkType] IN ({SqlList.Of(WorkTypes.All)})");
             table.HasCheckConstraint("CK_ManpowerSheet_Dates", "[ToDate] >= [FromDate]");
             table.HasCheckConstraint("CK_ManpowerSheet_Crew", "[Workers] > 0 AND [Days] > 0 AND [DailyRate] > 0");
             table.HasCheckConstraint(

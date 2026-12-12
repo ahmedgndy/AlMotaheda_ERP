@@ -53,8 +53,10 @@ internal static class CreateSupplyRequest
         SupplyRequestViews views,
         CompanyClock clock,
         ProcurementLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -184,7 +186,7 @@ internal static class CreateSupplyRequest
             }
 
             // A supply is recorded in the shared measurement units; a price item priced per another unit (a meal, an hour) isn't a material.
-            if (!MeasurementUnits.TryParse(priced.Unit, out var unit))
+            if (!lists.TryUnit(priced.Unit, out var unit))
             {
                 errors.Add($"lines[{index}].priceItemId", $"The price list item is priced per {priced.Unit}, which isn't a supply unit.");
                 continue;

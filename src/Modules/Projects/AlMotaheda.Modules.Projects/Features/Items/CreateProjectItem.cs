@@ -38,15 +38,17 @@ internal static class CreateProjectItem
         IProjectAccess access,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = ItemFields.Validate(request, errors);
+        var fields = ItemFields.Validate(request, errors, lists);
         if (request.ParentItemId is < 1)
         {
             errors.Add("parentItemId", "parentItemId is not valid.");

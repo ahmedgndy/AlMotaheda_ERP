@@ -77,6 +77,12 @@ internal sealed partial class ProjectsLog
     [LoggerMessage(EventId = 2885, Level = LogLevel.Information, Message = "User {ActorId} saved price unit {UnitId} ({Code})")]
     public partial void PriceUnitSaved(int actorId, int unitId, string code);
 
+    [LoggerMessage(EventId = 2887, Level = LogLevel.Information, Message = "User {ActorId} saved category {CategoryId} ({Code})")]
+    public partial void WorkCategorySaved(int actorId, int categoryId, string code);
+
+    [LoggerMessage(EventId = 2888, Level = LogLevel.Information, Message = "User {ActorId} removed {List} entry {Code}: deleted {Deleted}, deactivated because in use or built in {Deactivated}")]
+    public partial void CodeListEntryRemoved(int actorId, string list, string code, bool deleted, bool deactivated);
+
     [LoggerMessage(EventId = 2886, Level = LogLevel.Warning, Message = "User {ActorId} was refused on {SourceType} {SourceId}: price exception {ExceptionId} is {Status}")]
     public partial void PriceGateRefused(int actorId, string sourceType, int sourceId, int exceptionId, string status);
 }

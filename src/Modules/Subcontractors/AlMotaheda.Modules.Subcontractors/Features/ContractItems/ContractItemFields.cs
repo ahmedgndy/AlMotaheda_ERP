@@ -28,18 +28,18 @@ internal sealed record ContractItemFields(
     string? Description,
     string? Notes)
 {
-    public static ContractItemFields? Validate(IContractItemFieldsRequest request, ValidationErrors errors)
+    public static ContractItemFields? Validate(IContractItemFieldsRequest request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var name = Input.RequiredText(request.Name, ContractItemConfiguration.NameMaxLength, errors, "name", "The item name");
 
-        if (!WorkTypes.TryParse(request.WorkType, out var workType))
+        if (!lists.TryWorkType(request.WorkType, out var workType))
         {
-            errors.Add("workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+            errors.Add("workType", lists.WorkTypeError("workType"));
         }
 
-        if (!MeasurementUnits.TryParse(request.Unit, out var unit))
+        if (!lists.TryUnit(request.Unit, out var unit))
         {
-            errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            errors.Add("unit", lists.UnitError);
         }
 
         var quantity = NumberInput.RequiredQuantity(request.Quantity, errors, "quantity", "The quantity");

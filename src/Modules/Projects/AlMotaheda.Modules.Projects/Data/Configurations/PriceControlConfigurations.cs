@@ -40,6 +40,26 @@ internal sealed class PriceUnitConfiguration : IEntityTypeConfiguration<PriceUni
     }
 }
 
+internal sealed class WorkCategoryConfiguration : IEntityTypeConfiguration<WorkCategory>
+{
+    public const string CodeIndex = "UX_WorkCategory_Code";
+
+    /// <summary>The work-type columns of every module are 30 characters.</summary>
+    public const int CodeMaxLength = 30;
+    public const int NameMaxLength = 100;
+
+    public void Configure(EntityTypeBuilder<WorkCategory> builder)
+    {
+        builder.ToTable(nameof(WorkCategory));
+        builder.Property(category => category.Code).HasMaxLength(CodeMaxLength).IsUnicode(false);
+        builder.Property(category => category.NameAr).HasMaxLength(NameMaxLength).IsUnicode();
+        builder.Property(category => category.NameEn).HasMaxLength(NameMaxLength).IsUnicode();
+        builder.Property(category => category.RowVersion).IsRowVersion();
+        builder.HasIndex(category => category.Code).IsUnique().HasDatabaseName(CodeIndex);
+        builder.HasData(PriceControlSeed.WorkCategories);
+    }
+}
+
 internal sealed class PriceExceptionConfiguration : IEntityTypeConfiguration<PriceException>
 {
     /// <summary>One open case per transaction. A lost race is answered with the case that won.</summary>

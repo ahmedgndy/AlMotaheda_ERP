@@ -44,6 +44,13 @@ internal sealed record PriceCategoryView(int Id, string Code, string NameAr, str
 }
 
 /// <summary>A unit prices are quoted per.</summary>
+/// <summary>A kind of work (item category) of the managed list.</summary>
+internal sealed record WorkCategoryView(int Id, string Code, string NameAr, string NameEn, bool IsActive, int SortOrder, string RowVersion)
+{
+    public static WorkCategoryView From(WorkCategory category) =>
+        new(category.Id, category.Code, category.NameAr, category.NameEn, category.IsActive, category.SortOrder, RowVersions.Format(category.RowVersion));
+}
+
 internal sealed record PriceUnitView(int Id, string Code, string NameAr, string NameEn, bool IsActive, int SortOrder, string RowVersion)
 {
     public static PriceUnitView From(PriceUnit unit) =>

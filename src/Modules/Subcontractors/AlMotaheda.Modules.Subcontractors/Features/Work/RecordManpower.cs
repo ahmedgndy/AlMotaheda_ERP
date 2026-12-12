@@ -60,8 +60,10 @@ internal static class RecordManpower
         SubcontractorsLog log,
         ContractGate gate,
         IProjectDirectory directory,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (SubCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -88,9 +90,9 @@ internal static class RecordManpower
         var days = NumberInput.RequiredQuantity(request.Days, errors, "days", "The days");
         var dailyRate = NumberInput.OptionalMoney(request.DailyRate, errors, "dailyRate", "The daily rate");
 
-        if (!WorkTypes.TryParse(request.WorkType, out var workType))
+        if (!lists.TryWorkType(request.WorkType, out var workType))
         {
-            errors.Add("workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+            errors.Add("workType", lists.WorkTypeError("workType"));
         }
 
         if (request.ProjectItemId is < 1)

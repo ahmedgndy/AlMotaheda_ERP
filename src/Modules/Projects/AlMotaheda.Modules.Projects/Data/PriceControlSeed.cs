@@ -11,6 +11,7 @@ namespace AlMotaheda.Modules.Projects.Data;
 internal static class PriceControlSeed
 {
     private static readonly DateTime SeededAt = new(2026, 10, 20, 0, 0, 0, DateTimeKind.Utc);
+    private static readonly DateTime WorkSeededAt = new(2026, 12, 12, 0, 0, 0, DateTimeKind.Utc);
 
     public static IReadOnlyList<PriceCategory> Categories { get; } =
     [
@@ -61,6 +62,28 @@ internal static class PriceControlSeed
         Unit(23, MeasurementUnits.Carton, "كرتونة", "Carton"),
         Unit(24, MeasurementUnits.Bucket, "جردل", "Bucket"),
     ];
+
+    /// <summary>The built-in kinds of work (item categories), seeded on 2026-12-12 with the app's labels.</summary>
+    public static IReadOnlyList<WorkCategory> WorkCategories { get; } =
+    [
+        Work(1, WorkTypes.Concrete, "خرسانة", "Concrete"),
+        Work(2, WorkTypes.SteelFixing, "حدادة مسلح", "Steel fixing"),
+        Work(3, WorkTypes.Formwork, "نجارة مسلح", "Formwork"),
+        Work(4, WorkTypes.Brickwork, "مباني", "Brickwork"),
+        Work(5, WorkTypes.Plastering, "محارة", "Plastering"),
+        Work(6, WorkTypes.Tiling, "بلاط وسيراميك", "Tiling"),
+        Work(7, WorkTypes.Painting, "دهانات", "Painting"),
+        Work(8, WorkTypes.Excavation, "حفر", "Excavation"),
+        Work(9, WorkTypes.Waterproofing, "عزل", "Waterproofing"),
+        Work(10, WorkTypes.Piling, "خوازيق", "Piling"),
+        Work(11, WorkTypes.Mep, "كهروميكانيك", "MEP"),
+        Work(12, WorkTypes.Guarding, "حراسة", "Guarding"),
+        Work(13, WorkTypes.EquipmentOperation, "تشغيل معدات", "Equipment operation"),
+        Work(14, WorkTypes.General, "أعمال عامة", "General works"),
+    ];
+
+    private static WorkCategory Work(int id, string code, string nameAr, string nameEn) =>
+        new() { Id = id, Code = code, NameAr = nameAr, NameEn = nameEn, IsActive = true, SortOrder = id, UpdatedAt = WorkSeededAt };
 
     private static PriceCategory Category(int id, string code, string nameAr, string nameEn) =>
         new() { Id = id, Code = code, NameAr = nameAr, NameEn = nameEn, IsActive = true, SortOrder = id, UpdatedAt = SeededAt };

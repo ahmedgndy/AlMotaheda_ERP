@@ -83,8 +83,10 @@ internal static class RecordWorkEntry
         ContractGate gate,
         CompanyClock clock,
         SubcontractorsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (SubCaller.From(httpContext.User) is not { } caller || !ItemPermissions.CanWrite(caller))
         {
             return ApiProblem.ForbiddenResult();
@@ -103,12 +105,12 @@ internal static class RecordWorkEntry
         }
 
         var description = Input.RequiredText(request.Description, ContractItemConfiguration.NameMaxLength, errors, "description", "The description");
-        var (method, unit, quantity, unitPrice, rateUnit) = Pricing.Read(request, errors);
+        var (method, unit, quantity, unitPrice, rateUnit) = Pricing.Read(request, errors, lists);
 
         var workType = WorkTypes.General;
-        if (Input.Clean(request.WorkType) is not null && !WorkTypes.TryParse(request.WorkType, out workType))
+        if (Input.Clean(request.WorkType) is not null && !lists.TryWorkType(request.WorkType, out workType))
         {
-            errors.Add("workType", $"workType must be one of: {string.Join(", ", WorkTypes.All)}.");
+            errors.Add("workType", lists.WorkTypeError("workType"));
         }
 
         var notes = Input.OptionalText(request.Notes, WorkReview.NoteMaxLength, errors, "notes", "Notes");
@@ -337,7 +339,7 @@ internal static class RecordWorkEntry
 /// <summary>Reads a work entry's pricing: every method becomes a unit, a quantity and a rate, so the amount is always quantity × rate.</summary>
 internal static class Pricing
 {
-    public static (string Method, string Unit, decimal? Quantity, decimal? Rate, string? RateUnit) Read(RecordWorkEntry.Request request, ValidationErrors errors)
+    public static (string Method, string Unit, decimal? Quantity, decimal? Rate, string? RateUnit) Read(RecordWorkEntry.Request request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var method = PricingMethods.Quantity;
         if (Input.Clean(request.PricingMethod) is not null && !PricingMethods.TryParse(request.PricingMethod, out method))
@@ -363,9 +365,9 @@ internal static class Pricing
                 return (method, PricingMethods.UnitOf(method)!, agreed is null ? null : 1m, agreed, null);
 
             case PricingMethods.Quantity:
-                if (!MeasurementUnits.TryParse(request.Unit, out var unit))
+                if (!lists.TryUnit(request.Unit, out var unit))
                 {
-                    errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+                    errors.Add("unit", lists.UnitError);
                 }
 
                 return (method, unit,

@@ -70,7 +70,6 @@ internal sealed class BudgetLineConfiguration : IEntityTypeConfiguration<BudgetL
         builder.ToTable(nameof(BudgetLine), table =>
         {
             table.HasCheckConstraint("CK_BudgetLine_CostGroup", $"[CostGroup] IN ({SqlList.Of(CostGroups.All)})");
-            table.HasCheckConstraint("CK_BudgetLine_Unit", $"[Unit] IS NULL OR [Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_BudgetLine_LineNo", "[LineNo] >= 1");
             table.HasCheckConstraint("CK_BudgetLine_Amount", "[Amount] > 0");
 
@@ -190,8 +189,6 @@ internal sealed class DailyReportLineConfiguration : IEntityTypeConfiguration<Da
     {
         builder.ToTable(nameof(DailyReportLine), table =>
         {
-            table.HasCheckConstraint("CK_DailyReportLine_WorkType", $"[WorkType] IN ({SqlList.Of(WorkTypes.All)})");
-            table.HasCheckConstraint("CK_DailyReportLine_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_DailyReportLine_PerformedBy", $"[PerformedBy] IN ({SqlList.Of(Enum.GetNames<WorkPerformer>())})");
             table.HasCheckConstraint("CK_DailyReportLine_LineNo", "[LineNo] >= 1");
             table.HasCheckConstraint("CK_DailyReportLine_Quantity", "[Quantity] > 0");
@@ -229,7 +226,6 @@ internal sealed class DailyReportMaterialConfiguration : IEntityTypeConfiguratio
     {
         builder.ToTable(nameof(DailyReportMaterial), table =>
         {
-            table.HasCheckConstraint("CK_DailyReportMaterial_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_DailyReportMaterial_Quantity", "[Quantity] > 0");
         });
 

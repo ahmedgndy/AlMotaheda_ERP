@@ -26,7 +26,6 @@ internal sealed class ProjectExpenseConfiguration : IEntityTypeConfiguration<Pro
             table.HasCheckConstraint(
                 "CK_ProjectExpense_Category",
                 $"[Category] IS NULL OR [Category] IN ({SqlList.Of(Enum.GetNames<ExpenseCategory>())})");
-            table.HasCheckConstraint("CK_ProjectExpense_Unit", $"[Unit] IS NULL OR [Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_ProjectExpense_Amount", "[Amount] > 0");
 
             // A supply has a supplier (or, paid from custody, a named payee), an item, a unit, a quantity and a price, and

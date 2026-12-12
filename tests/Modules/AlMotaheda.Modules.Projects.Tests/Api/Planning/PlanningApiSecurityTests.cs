@@ -108,8 +108,8 @@ public sealed class PlanningApiSecurityTests
         { "GET", "/api/projects/1/budget-comparison?budgetId=0", "", ["budgetId"] },
         {
             "POST", "/api/projects/1/budgets",
-            """{"title":"%T201%","notes":"%T1001%","copyFromBudgetId":0,"lines":[{"costGroup":"Food","projectItemId":0,"description":"","unit":"Box","quantity":-1,"unitPrice":0.001},{"costGroup":"Labor","description":"Crew","amount":0},null]}""",
-            ["copyFromBudgetId", "lines[0].costGroup", "lines[0].description", "lines[0].projectItemId", "lines[0].quantity", "lines[0].unit", "lines[0].unitPrice", "lines[1].amount", "lines[2]", "notes", "title"]
+            """{"title":"%T201%","notes":"%T1001%","copyFromBudgetId":0,"lines":[{"costGroup":"Food","projectItemId":0,"description":"","unit":"","quantity":-1,"unitPrice":0.001},{"costGroup":"Labor","description":"Crew","amount":0},null]}""",
+            ["copyFromBudgetId", "lines[0].costGroup", "lines[0].description", "lines[0].projectItemId", "lines[0].quantity", "lines[0].unitPrice", "lines[1].amount", "lines[2]", "notes", "title"]
         },
         {
             "PUT", "/api/projects/1/budgets/2",
@@ -120,7 +120,7 @@ public sealed class PlanningApiSecurityTests
         { "GET", "/api/projects/1/catalog-items?category=Food&status=Gone&priceStatus=Cheap&page=0", "", ["category", "page", "priceStatus", "status"] },
         {
             "POST", "/api/projects/1/catalog-items",
-            """{"nameAr":"","nameEn":"","category":"Food","unit":"Box","price":0,"effectiveFrom":"01/02/2026","estimatedQuantity":-1,"supplierId":0}""",
+            """{"nameAr":"","nameEn":"","category":"Food","unit":"","price":0,"effectiveFrom":"01/02/2026","estimatedQuantity":-1,"supplierId":0}""",
             ["category", "effectiveFrom", "estimatedQuantity", "nameAr", "nameEn", "price", "supplierId", "unit"]
         },
         {
@@ -135,7 +135,7 @@ public sealed class PlanningApiSecurityTests
         { "GET", "/api/projects/1/daily-reports?status=Lost&from=2026-02-10&to=2026-02-01&authorUserId=0", "", ["authorUserId", "status", "to"] },
         {
             "POST", "/api/projects/1/daily-reports",
-            """{"reportDate":"2999-01-01","workersPresent":-1,"lines":[{"workType":"Dancing","description":"","unit":"Box","quantity":0,"performedBy":"Subcontractor"}],"materials":[{"materialName":"","unit":"Bag","quantity":0}],"equipment":[{"equipmentId":0,"equipmentName":"Loader","hours":25}]}""",
+            """{"reportDate":"2999-01-01","workersPresent":-1,"lines":[{"workType":"","description":"","unit":"","quantity":0,"performedBy":"Subcontractor"}],"materials":[{"materialName":"","unit":"Bag","quantity":0}],"equipment":[{"equipmentId":0,"equipmentName":"Loader","hours":25}]}""",
             ["equipment[0].equipmentId", "equipment[0].hours", "lines[0].description", "lines[0].quantity", "lines[0].subcontractorName", "lines[0].unit", "lines[0].workType", "materials[0].materialName", "materials[0].quantity", "reportDate", "workersPresent"]
         },
         { "PUT", "/api/projects/1/daily-reports/2", """{"lines":[]}""", ["lines", "rowVersion"] },

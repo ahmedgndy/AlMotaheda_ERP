@@ -51,6 +51,31 @@ internal sealed class PriceUnit
     public byte[] RowVersion { get; set; } = [];
 }
 
+/// <summary>
+/// A kind of work: the category (التصنيف) of a project item, and the work type of a daily report line, an attendance
+/// line, a trade and a subcontract item. Configurable like <see cref="PriceUnit"/>; seeded with the built-in
+/// <see cref="Contracts.WorkTypes"/>. Records store the code.
+/// </summary>
+internal sealed class WorkCategory
+{
+    public int Id { get; set; }
+
+    /// <summary>Unique, stable, Latin letters and digits: records store it.</summary>
+    public required string Code { get; set; }
+
+    public required string NameAr { get; set; }
+    public required string NameEn { get; set; }
+
+    public bool IsActive { get; set; } = true;
+
+    public int SortOrder { get; set; }
+
+    public DateTime? UpdatedAt { get; set; }
+    public int? UpdatedBy { get; set; }
+
+    public byte[] RowVersion { get; set; } = [];
+}
+
 /// <summary>How a range is expressed. Stored by name on <see cref="PriceRange"/>.</summary>
 internal enum PriceRuleKind
 {

@@ -31,6 +31,7 @@ public sealed class ProcurementModule : IModule
 
         services.AddCompanyClock();
         services.AddScoped<IProjectCostSource, CommittedCostSource>();
+        services.AddScoped<ICodeListUsage, ProcurementCodeListUsage>();
         services.AddScoped<Contracts.ISupplierOrders, Integration.SupplierOrders>();
         services.AddScoped<Integration.InvoicePriceChecks>();
         services.AddScoped<IPriceExceptionSource, Integration.InvoicePriceExceptionSource>();

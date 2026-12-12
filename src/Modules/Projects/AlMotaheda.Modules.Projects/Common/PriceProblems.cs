@@ -44,6 +44,7 @@ internal static class PriceControlProblems
 {
     public const string CategoryExists = "price_category_exists";
     public const string UnitExists = "price_unit_exists";
+    public const string WorkCategoryExists = "work_category_exists";
     public const string ExceptionPending = "price_exception_pending";
     public const string ExceptionRejected = "price_exception_rejected";
     public const string ExceptionOpen = "price_exception_open";
@@ -51,6 +52,11 @@ internal static class PriceControlProblems
     public static ProblemHttpResult CategoryNotFound() => WorkspaceProblems.NotFound("price category");
 
     public static ProblemHttpResult UnitNotFound() => WorkspaceProblems.NotFound("price unit");
+
+    public static ProblemHttpResult WorkCategoryNotFound() => WorkspaceProblems.NotFound("category");
+
+    public static ProblemHttpResult WorkCategoryCodeTaken() =>
+        ApiProblem.Create(StatusCodes.Status409Conflict, WorkCategoryExists, "A category with this code or name already exists.");
 
     public static ProblemHttpResult ExceptionNotFound() => WorkspaceProblems.NotFound("price exception");
 

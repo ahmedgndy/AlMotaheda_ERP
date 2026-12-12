@@ -47,15 +47,17 @@ internal static class CreateCatalogItem
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = CatalogItemFields.Validate(request, errors);
+        var fields = CatalogItemFields.Validate(request, errors, lists);
         var price = NumberInput.RequiredMoney(request.Price, errors, "price", "The price");
         var effectiveFrom = Input.OptionalDate(request.EffectiveFrom, errors, "effectiveFrom", "The effective date") ?? clock.Today;
         if (errors.HasErrors)

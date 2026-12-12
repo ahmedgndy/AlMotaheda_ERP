@@ -162,8 +162,6 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_BudgetLine_LineNo", "[LineNo] >= 1");
 
                             t.HasCheckConstraint("CK_BudgetLine_Pricing", "([Quantity] IS NULL AND [UnitPrice] IS NULL) OR ([Quantity] IS NOT NULL AND [UnitPrice] IS NOT NULL AND [Quantity] > 0 AND [UnitPrice] > 0 AND ABS([Amount] - ROUND([Quantity] * [UnitPrice], 2)) < 0.01)");
-
-                            t.HasCheckConstraint("CK_BudgetLine_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -252,8 +250,6 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_CatalogItem_EstimatedQuantity", "[EstimatedQuantity] >= 0");
 
                             t.HasCheckConstraint("CK_CatalogItem_Status", "[Status] IN ('Active', 'Inactive')");
-
-                            t.HasCheckConstraint("CK_CatalogItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -846,10 +842,6 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                             t.HasCheckConstraint("CK_DailyReportLine_Subcontractor", "([PerformedBy] = 'Internal' AND [SubcontractorName] IS NULL AND [SubContractId] IS NULL) OR ([PerformedBy] = 'Subcontractor' AND ([SubcontractorName] IS NOT NULL OR [SubContractId] IS NOT NULL))");
 
-                            t.HasCheckConstraint("CK_DailyReportLine_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
-
-                            t.HasCheckConstraint("CK_DailyReportLine_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
-
                             t.HasCheckConstraint("CK_DailyReportLine_WorkersCount", "[WorkersCount] IS NULL OR [WorkersCount] >= 0");
                         });
                 });
@@ -888,8 +880,6 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                     b.ToTable("DailyReportMaterial", "projects", t =>
                         {
                             t.HasCheckConstraint("CK_DailyReportMaterial_Quantity", "[Quantity] > 0");
-
-                            t.HasCheckConstraint("CK_DailyReportMaterial_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -2693,8 +2683,6 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_ProjectExpense_Source", "([SourceType] IS NULL AND [SourceId] IS NULL) OR ([SourceType] IS NOT NULL AND [SourceId] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ProjectExpense_Status", "[Status] IN ('Recorded', 'Approved', 'Returned', 'Rejected')");
-
-                            t.HasCheckConstraint("CK_ProjectExpense_Unit", "[Unit] IS NULL OR [Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -2861,15 +2849,11 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
 
                     b.ToTable("ProjectItem", "projects", t =>
                         {
-                            t.HasCheckConstraint("CK_ProjectItem_Category", "[Category] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
-
                             t.HasCheckConstraint("CK_ProjectItem_Deactivation", "([Status] = 'Active' AND [DeactivatedAt] IS NULL AND [DeactivatedBy] IS NULL) OR ([Status] = 'Inactive' AND [DeactivatedAt] IS NOT NULL AND [DeactivatedBy] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_ProjectItem_Parent", "[ParentItemId] IS NULL OR [ParentItemId] <> [Id]");
 
                             t.HasCheckConstraint("CK_ProjectItem_Status", "[Status] IN ('Active', 'Inactive')");
-
-                            t.HasCheckConstraint("CK_ProjectItem_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
                         });
                 });
 
@@ -3434,8 +3418,215 @@ namespace AlMotaheda.Modules.Projects.Data.Migrations
                             t.HasCheckConstraint("CK_SupplyAgreement_Dates", "[EndDate] IS NULL OR [StartDate] IS NULL OR [EndDate] >= [StartDate]");
 
                             t.HasCheckConstraint("CK_SupplyAgreement_Status", "[Status] IN ('Active', 'Closed')");
+                        });
+                });
 
-                            t.HasCheckConstraint("CK_SupplyAgreement_Unit", "[Unit] IN ('Bag', 'Ton', 'M3', 'M2', 'M', 'Piece', 'Trip', 'Roll', 'Lot', 'Job', 'Day', 'Visit', 'Brick', 'Liter', 'Kg', 'Other', 'Carton', 'Bucket')");
+            modelBuilder.Entity("AlMotaheda.Modules.Projects.Data.WorkCategory", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("NameAr")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("NameEn")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("UpdatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("UpdatedBy")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UX_WorkCategory_Code");
+
+                    b.ToTable("WorkCategory", "projects");
+
+                    b.HasData(
+                        new
+                        {
+                            Id = 1,
+                            Code = "Concrete",
+                            IsActive = true,
+                            NameAr = "خرسانة",
+                            NameEn = "Concrete",
+                            RowVersion = new byte[0],
+                            SortOrder = 1,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 2,
+                            Code = "SteelFixing",
+                            IsActive = true,
+                            NameAr = "حدادة مسلح",
+                            NameEn = "Steel fixing",
+                            RowVersion = new byte[0],
+                            SortOrder = 2,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 3,
+                            Code = "Formwork",
+                            IsActive = true,
+                            NameAr = "نجارة مسلح",
+                            NameEn = "Formwork",
+                            RowVersion = new byte[0],
+                            SortOrder = 3,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 4,
+                            Code = "Brickwork",
+                            IsActive = true,
+                            NameAr = "مباني",
+                            NameEn = "Brickwork",
+                            RowVersion = new byte[0],
+                            SortOrder = 4,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 5,
+                            Code = "Plastering",
+                            IsActive = true,
+                            NameAr = "محارة",
+                            NameEn = "Plastering",
+                            RowVersion = new byte[0],
+                            SortOrder = 5,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 6,
+                            Code = "Tiling",
+                            IsActive = true,
+                            NameAr = "بلاط وسيراميك",
+                            NameEn = "Tiling",
+                            RowVersion = new byte[0],
+                            SortOrder = 6,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 7,
+                            Code = "Painting",
+                            IsActive = true,
+                            NameAr = "دهانات",
+                            NameEn = "Painting",
+                            RowVersion = new byte[0],
+                            SortOrder = 7,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 8,
+                            Code = "Excavation",
+                            IsActive = true,
+                            NameAr = "حفر",
+                            NameEn = "Excavation",
+                            RowVersion = new byte[0],
+                            SortOrder = 8,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 9,
+                            Code = "Waterproofing",
+                            IsActive = true,
+                            NameAr = "عزل",
+                            NameEn = "Waterproofing",
+                            RowVersion = new byte[0],
+                            SortOrder = 9,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 10,
+                            Code = "Piling",
+                            IsActive = true,
+                            NameAr = "خوازيق",
+                            NameEn = "Piling",
+                            RowVersion = new byte[0],
+                            SortOrder = 10,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 11,
+                            Code = "Mep",
+                            IsActive = true,
+                            NameAr = "كهروميكانيك",
+                            NameEn = "MEP",
+                            RowVersion = new byte[0],
+                            SortOrder = 11,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 12,
+                            Code = "Guarding",
+                            IsActive = true,
+                            NameAr = "حراسة",
+                            NameEn = "Guarding",
+                            RowVersion = new byte[0],
+                            SortOrder = 12,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 13,
+                            Code = "EquipmentOperation",
+                            IsActive = true,
+                            NameAr = "تشغيل معدات",
+                            NameEn = "Equipment operation",
+                            RowVersion = new byte[0],
+                            SortOrder = 13,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
+                        },
+                        new
+                        {
+                            Id = 14,
+                            Code = "General",
+                            IsActive = true,
+                            NameAr = "أعمال عامة",
+                            NameEn = "General works",
+                            RowVersion = new byte[0],
+                            SortOrder = 14,
+                            UpdatedAt = new DateTime(2026, 12, 12, 0, 0, 0, 0, DateTimeKind.Utc)
                         });
                 });
 

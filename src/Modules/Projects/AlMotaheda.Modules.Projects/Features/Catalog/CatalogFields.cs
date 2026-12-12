@@ -26,7 +26,7 @@ internal sealed record CatalogItemFields(
     decimal EstimatedQuantity,
     int? SupplierId)
 {
-    public static CatalogItemFields? Validate(ICatalogItemRequest request, ValidationErrors errors)
+    public static CatalogItemFields? Validate(ICatalogItemRequest request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var nameAr = Input.RequiredText(request.NameAr, CatalogItemConfiguration.NameMaxLength, errors, "nameAr", "The Arabic name");
         var nameEn = Input.RequiredText(request.NameEn, CatalogItemConfiguration.NameMaxLength, errors, "nameEn", "The English name");
@@ -36,9 +36,9 @@ internal sealed record CatalogItemFields(
             errors.Add("category", $"category must be one of: {string.Join(", ", Enum.GetNames<CatalogCategory>())}.");
         }
 
-        if (!MeasurementUnits.TryParse(request.Unit, out var unit))
+        if (!lists.TryUnit(request.Unit, out var unit))
         {
-            errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            errors.Add("unit", lists.UnitError);
         }
 
         var estimated = request.EstimatedQuantity ?? 0;

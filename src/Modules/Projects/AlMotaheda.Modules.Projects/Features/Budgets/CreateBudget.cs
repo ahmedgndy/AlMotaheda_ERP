@@ -44,8 +44,10 @@ internal static class CreateBudget
         IUserDirectory users,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -54,7 +56,7 @@ internal static class CreateBudget
         var errors = new ValidationErrors();
         var title = BudgetFields.Title(request.Title, errors);
         var notes = BudgetFields.Notes(request.Notes, errors);
-        var lines = BudgetFields.Lines(request.Lines ?? [], errors);
+        var lines = BudgetFields.Lines(request.Lines ?? [], errors, lists);
 
         if (request.CopyFromBudgetId is < 1)
         {

@@ -9,6 +9,7 @@ internal sealed partial class ProjectsDbContext
     public DbSet<PriceRange> PriceRanges => Set<PriceRange>();
     public DbSet<PriceCategory> PriceCategories => Set<PriceCategory>();
     public DbSet<PriceUnit> PriceUnits => Set<PriceUnit>();
+    public DbSet<WorkCategory> WorkCategories => Set<WorkCategory>();
     public DbSet<PriceException> PriceExceptions => Set<PriceException>();
     public DbSet<PriceExceptionAlert> PriceExceptionAlerts => Set<PriceExceptionAlert>();
     public DbSet<CostAlert> CostAlerts => Set<CostAlert>();

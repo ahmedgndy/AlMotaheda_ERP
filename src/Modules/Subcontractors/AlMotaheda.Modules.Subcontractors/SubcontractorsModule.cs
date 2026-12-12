@@ -39,6 +39,7 @@ public sealed class SubcontractorsModule : IModule
         services.AddScoped<INoticeDetails, SubcontractorNoticeDetails>();
         services.AddScoped<IProjectCostSource, SubcontractCostSource>();
         services.AddScoped<IWorkInboxSource, SubcontractorsInboxSource>();
+        services.AddScoped<ICodeListUsage, SubcontractorsCodeListUsage>();
         services.AddScoped<IPaymentSource, SubcontractPaymentSource>();
         services.AddScoped<IProjectRecordOwnership, SubcontractRecordOwnership>();
         services.AddScoped<IReportSource, SubcontractorReports>();

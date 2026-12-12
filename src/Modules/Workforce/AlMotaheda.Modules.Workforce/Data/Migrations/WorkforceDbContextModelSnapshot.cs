@@ -128,8 +128,6 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                             t.HasCheckConstraint("CK_AttendanceLine_RateOverride", "([RateOverride] IS NULL AND [RateOverrideReason] IS NULL) OR ([RateOverride] > 0 AND [RateOverrideReason] IS NOT NULL)");
 
                             t.HasCheckConstraint("CK_AttendanceLine_Shift", "[Shift] IN ('Day', 'Night')");
-
-                            t.HasCheckConstraint("CK_AttendanceLine_WorkType", "[WorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
                         });
                 });
 
@@ -764,8 +762,6 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.ToTable("Trade", "workforce", t =>
                         {
                             t.HasCheckConstraint("CK_Trade_DefaultDailyRate", "[DefaultDailyRate] > 0");
-
-                            t.HasCheckConstraint("CK_Trade_DefaultWorkType", "[DefaultWorkType] IN ('Concrete', 'SteelFixing', 'Formwork', 'Brickwork', 'Plastering', 'Tiling', 'Painting', 'Excavation', 'Waterproofing', 'Piling', 'Mep', 'Guarding', 'EquipmentOperation', 'General')");
                         });
 
                     b.HasData(

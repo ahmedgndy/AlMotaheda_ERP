@@ -82,7 +82,7 @@ internal sealed record ExpenseFields(
     string? PayeeName = null)
 {
     /// <param name="today">The company's business date; a record can't be dated after it.</param>
-    public static ExpenseFields? Validate(IExpenseFieldsRequest request, DateOnly today, ValidationErrors errors)
+    public static ExpenseFields? Validate(IExpenseFieldsRequest request, DateOnly today, ValidationErrors errors, CodeListSnapshot lists)
     {
         var hasKind = Input.TryParseName<ExpenseKind>(request.Kind, out var kind);
         if (!hasKind)
@@ -170,9 +170,9 @@ internal sealed record ExpenseFields(
 
             itemName = Input.RequiredText(request.ItemName, ProjectExpenseConfiguration.ItemNameMaxLength, errors, "itemName", "The item name");
 
-            if (!MeasurementUnits.TryParse(request.Unit, out var parsedUnit))
+            if (!lists.TryUnit(request.Unit, out var parsedUnit))
             {
-                errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+                errors.Add("unit", lists.UnitError);
             }
             else
             {

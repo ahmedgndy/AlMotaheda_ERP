@@ -70,15 +70,17 @@ internal static class UpdateExpense
         IOptions<ProjectsOptions> options,
         CompanyClock clock,
         ProjectsLog log,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProjectCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
         }
 
         var errors = new ValidationErrors();
-        var fields = ExpenseFields.Validate(request, clock.Today, errors);
+        var fields = ExpenseFields.Validate(request, clock.Today, errors, lists);
         ExpenseCatalogRule.Check(fields, options.Value, errors);
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
         if (errors.HasErrors)

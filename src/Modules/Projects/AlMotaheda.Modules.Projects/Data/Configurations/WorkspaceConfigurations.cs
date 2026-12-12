@@ -67,8 +67,6 @@ internal sealed class ProjectItemConfiguration : IEntityTypeConfiguration<Projec
         builder.ToTable(nameof(ProjectItem), table =>
         {
             table.HasCheckConstraint("CK_ProjectItem_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<ProjectItemStatus>())})");
-            table.HasCheckConstraint("CK_ProjectItem_Category", $"[Category] IN ({SqlList.Of(WorkTypes.All)})");
-            table.HasCheckConstraint("CK_ProjectItem_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
 
             // Deactivation details exist exactly while the item is inactive.
             table.HasCheckConstraint(
@@ -124,7 +122,6 @@ internal sealed class CatalogItemConfiguration : IEntityTypeConfiguration<Catalo
         {
             table.HasCheckConstraint("CK_CatalogItem_Category", $"[Category] IN ({SqlList.Of(Enum.GetNames<CatalogCategory>())})");
             table.HasCheckConstraint("CK_CatalogItem_Status", $"[Status] IN ({SqlList.Of(Enum.GetNames<CatalogItemStatus>())})");
-            table.HasCheckConstraint("CK_CatalogItem_Unit", $"[Unit] IN ({SqlList.Of(MeasurementUnits.All)})");
             table.HasCheckConstraint("CK_CatalogItem_EstimatedQuantity", "[EstimatedQuantity] >= 0");
         });
 

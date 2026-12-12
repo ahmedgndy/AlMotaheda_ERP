@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody", "ManagedCodeLists"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -59,6 +59,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("[RowVersion] rowversion NOT NULL")]
     [InlineData("CREATE UNIQUE INDEX [UX_PriceCategory_Code] ON [projects].[PriceCategory] ([Code])")]
     [InlineData("CREATE UNIQUE INDEX [UX_PriceUnit_Code] ON [projects].[PriceUnit] ([Code])")]
+    [InlineData("CREATE UNIQUE INDEX [UX_WorkCategory_Code] ON [projects].[WorkCategory] ([Code])")]
     [InlineData("CREATE UNIQUE INDEX [UX_PriceException_Source_Pending] ON [projects].[PriceException] ([SourceType], [SourceId]) WHERE [Status] = 'Pending'")]
     [InlineData("CREATE UNIQUE INDEX [UX_PriceExceptionAlert_Exception_Recipient] ON [projects].[PriceExceptionAlert] ([ExceptionId], [RecipientUserId])")]
     [InlineData("CONSTRAINT [CK_PriceException_Status] CHECK ([Status] IN ('Pending', 'ApprovedOnce', 'ApprovedWithPriceChange', 'Rejected', 'Withdrawn'))")]

@@ -47,8 +47,10 @@ internal static class CreateRequisition
         CompanyClock clock,
         ProcurementLog log,
         IProjectDirectory directory,
+        ICodeLists codeLists,
         CancellationToken cancellationToken)
     {
+        var lists = await codeLists.GetAsync(cancellationToken);
         if (ProcurementCaller.From(httpContext.User) is not { } caller)
         {
             return ApiProblem.ForbiddenResult();
@@ -75,9 +77,9 @@ internal static class CreateRequisition
             if (line.CatalogItemId is null)
             {
                 Input.RequiredText(line.Description, ProcurementColumns.DescriptionMaxLength, errors, $"lines[{index}].description", "The description");
-                if (!MeasurementUnits.TryParse(line.Unit, out _))
+                if (!lists.TryUnit(line.Unit, out _))
                 {
-                    errors.Add($"lines[{index}].unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+                    errors.Add($"lines[{index}].unit", lists.UnitError);
                 }
             }
         }
@@ -118,7 +120,7 @@ internal static class CreateRequisition
                 errors.Add($"lines[{index}].projectItemId", "The cost item isn't an active item of this project.");
             }
 
-            MeasurementUnits.TryParse(line.Unit, out var unit);
+            lists.TryUnit(line.Unit, out var unit);
             var lineUnit = item?.Unit ?? unit;
 
             // A Price Control item must be active and priced per the line's unit, or the invoice couldn't be compared.

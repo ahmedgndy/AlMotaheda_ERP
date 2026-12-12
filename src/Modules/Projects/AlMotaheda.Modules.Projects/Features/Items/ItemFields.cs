@@ -21,19 +21,19 @@ internal interface IItemFieldsRequest
 /// <summary>The project item form after validation. One set of rules for create and edit.</summary>
 internal sealed record ItemFields(string NameAr, string NameEn, string Category, string Unit, string? Description, string? Notes)
 {
-    public static ItemFields? Validate(IItemFieldsRequest request, ValidationErrors errors)
+    public static ItemFields? Validate(IItemFieldsRequest request, ValidationErrors errors, CodeListSnapshot lists)
     {
         var nameAr = Input.RequiredText(request.NameAr, ProjectItemConfiguration.NameMaxLength, errors, "nameAr", "The Arabic name");
         var nameEn = Input.RequiredText(request.NameEn, ProjectItemConfiguration.NameMaxLength, errors, "nameEn", "The English name");
 
-        if (!WorkTypes.TryParse(request.Category, out var category))
+        if (!lists.TryWorkType(request.Category, out var category))
         {
-            errors.Add("category", $"category must be one of: {string.Join(", ", WorkTypes.All)}.");
+            errors.Add("category", lists.WorkTypeError("category"));
         }
 
-        if (!MeasurementUnits.TryParse(request.Unit, out var unit))
+        if (!lists.TryUnit(request.Unit, out var unit))
         {
-            errors.Add("unit", $"unit must be one of: {string.Join(", ", MeasurementUnits.All)}.");
+            errors.Add("unit", lists.UnitError);
         }
 
         var description = Input.OptionalText(request.Description, ProjectItemConfiguration.TextMaxLength, errors, "description", "The description");
