@@ -159,5 +159,8 @@ the Executive pays at once from treasury, others raise a payment request or pay 
 a project equipment cost, owner-billed fuel is on the owner's statement, fuel included in the rate is litres only ·
 month stays on older rentals only.
 
+Later the same day: an owner's payment is paid without an attached proof (receipt, transfer or cheque photo), unlike
+supplier and subcontractor payments; one payment may cover several projects, so there is no one project Archive to hold it.
+
 Open: equipment requests (engineer asks) still name a supplier; it is mapped to an owner and the rental stays
 invoice-billed. Moving requests to owners and pricing methods is a follow-up.

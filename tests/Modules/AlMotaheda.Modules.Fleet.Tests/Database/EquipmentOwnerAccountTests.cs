@@ -135,7 +135,8 @@ public sealed class EquipmentOwnerAccountTests(SqlServerFixture database)
     [DatabaseFact]
     public async Task An_owner_is_paid_through_finance_never_beyond_what_is_owed_and_a_voided_payment_is_owed_again()
     {
-        await using var api = await ProjectsApi.StartAsync(database);
+        // As on production, where suppliers' and subcontractors' payments need their proof: an owner's payment is paid without one.
+        await using var api = await ProjectsApi.StartAsync(database, new Dictionary<string, string?> { ["Finance:PaymentEvidenceRequired"] = "true" });
         var cast = await api.CastAsync();
         var owner = (await CreatedAsync(api, cast.Executive, "/api/equipment-owners", OwnerBody("Upper Egypt Cranes"))).Id();
         var crane = await MachineAsync(api, cast.Executive, owner, "Crane", "Day", 1_000m);

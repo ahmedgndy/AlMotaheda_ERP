@@ -48,8 +48,12 @@ internal sealed class PaymentRequestWorkflow(
     CompanyClock clock,
     FinanceLog log)
 {
-    /// <summary>Payments to an outside party that need their proof before they are paid (<see cref="FinanceOptions.PaymentEvidenceRequired"/>).</summary>
-    private static readonly string[] EvidencedSources = [PaymentSourceTypes.SupplierPayment, PaymentSourceTypes.SubcontractPayment, PaymentSourceTypes.EquipmentCostPayment, PaymentSourceTypes.EquipmentOwnerPayment];
+    /// <summary>
+    /// Payments to an outside party that need their proof before they are paid (<see cref="FinanceOptions.PaymentEvidenceRequired"/>).
+    /// An equipment owner's payment is not one of them (owner, 2026-12-12): it may span several projects, so it has no one
+    /// project's Archive to hold the proof.
+    /// </summary>
+    private static readonly string[] EvidencedSources = [PaymentSourceTypes.SupplierPayment, PaymentSourceTypes.SubcontractPayment, PaymentSourceTypes.EquipmentCostPayment];
 
     public static string LockName(int requestId) => $"AlMotaheda.Finance.Request.{requestId}";
 
