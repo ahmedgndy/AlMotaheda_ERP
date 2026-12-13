@@ -1,6 +1,7 @@
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.BuildingBlocks.Http;
 using AlMotaheda.BuildingBlocks.Time;
+using AlMotaheda.BuildingBlocks.Validation;
 using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Projects.Contracts;
 using AlMotaheda.Modules.Workforce.Common;
@@ -26,6 +27,8 @@ namespace AlMotaheda.Modules.Workforce.Features.Sheets;
 /// The client sends no rate and no amount: the server computes them (a preview now, frozen at approval).
 /// One sheet per engineer, project, day and shift (409 <c>sheet_exists</c>), and a worker once per day and shift
 /// on any sheet (409 <c>worker_already_recorded</c>); unique indexes are the last guard for both.
+/// An optional <c>idempotencyKey</c> (a GUID) makes a resend return the first sheet with 200 and record nothing; the
+/// key on another project or another recorder's sheet is 409 <c>idempotency_key_reused</c>.
 /// </remarks>
 internal static class CreateSheet
 {
@@ -34,7 +37,8 @@ internal static class CreateSheet
         string? Shift,
         string? Notes,
         bool? Submit,
-        IReadOnlyList<LaborLineInput>? Lines) : ISheetFormRequest;
+        IReadOnlyList<LaborLineInput>? Lines,
+        string? IdempotencyKey = null) : ISheetFormRequest;
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/labor/sheets", HandleAsync)
@@ -42,7 +46,7 @@ internal static class CreateSheet
             .WithName("CreateLaborSheet")
             .WithSummary("Record a day's labor sheet on a project (Draft, or Submitted with submit: true); the server computes the pay");
 
-    internal static async Task<Results<Created<LaborSheetView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
+    internal static async Task<Results<Created<LaborSheetView>, Ok<LaborSheetView>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
         Request request,
         HttpContext httpContext,
@@ -65,6 +69,19 @@ internal static class CreateSheet
 
         var errors = new ValidationErrors();
         var form = SheetForm.Validate(request, clock.Today, checkDateWindow: true, errors, lists);
+        Guid? key = null;
+        if (Input.Clean(request.IdempotencyKey) is { } keyText)
+        {
+            if (Guid.TryParse(keyText, out var parsed) && parsed != Guid.Empty)
+            {
+                key = parsed;
+            }
+            else
+            {
+                errors.Add("idempotencyKey", "idempotencyKey must be a GUID.");
+            }
+        }
+
         if (errors.HasErrors)
         {
             return WorkforceProblems.Validation(errors);
@@ -74,6 +91,24 @@ internal static class CreateSheet
         if (project is null)
         {
             return WorkforceProblems.ProjectNotFound();
+        }
+
+        if (key is { } sentKey)
+        {
+            var earlier = await db.DailySheets.AsNoTracking()
+                .Where(sheet => sheet.IdempotencyKey == sentKey)
+                .Select(sheet => new { sheet.Id, sheet.ProjectId, sheet.RecordedBy })
+                .FirstOrDefaultAsync(cancellationToken);
+            if (earlier is not null)
+            {
+                if (earlier.ProjectId != projectId || earlier.RecordedBy != caller.UserId)
+                {
+                    return WorkforceProblems.KeyUsedElsewhere();
+                }
+
+                var first = await LaborSheetView.LoadAsync(db, projectItems, users, caller, options.Value.PaySettings, projectId, earlier.Id, cancellationToken);
+                return TypedResults.Ok(first!);
+            }
         }
 
         if (project.WritesBlocked)
@@ -109,6 +144,7 @@ internal static class CreateSheet
             SubmittedAt = form.Submit ? now : null,
             Notes = form.Notes,
             CreatedAt = now,
+            IdempotencyKey = key,
         };
         SheetReferences.AddLines(sheet, check.Lines!, now, caller.UserId);
         db.DailySheets.Add(sheet);
@@ -155,6 +191,11 @@ internal static class SheetSaving
         catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, DailySheetConfiguration.RecorderDayIndex))
         {
             return WorkforceProblems.SheetAlreadyExists();
+        }
+        catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, DailySheetConfiguration.IdempotencyKeyIndex))
+        {
+            // The same create, sent twice at once: the other one made the sheet.
+            return WorkforceProblems.KeyUsedElsewhere();
         }
         catch (DbUpdateException exception) when (SqlViolations.IsUnique(exception, AttendanceLineConfiguration.WorkerShiftIndex))
         {

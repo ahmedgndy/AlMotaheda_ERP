@@ -126,5 +126,6 @@ public sealed class ProjectsModule : IModule
         TrackingEndpoints.Map(api);
         GetWorkInbox.Map(api);
         Features.Overview.PersonalOverview.Map(api);
+        Features.DailyTransactions.DailyTransactionEndpoints.Map(api);
     }
 }

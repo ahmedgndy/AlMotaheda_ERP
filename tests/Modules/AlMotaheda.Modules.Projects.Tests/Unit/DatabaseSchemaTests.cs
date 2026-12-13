@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody", "ManagedCodeLists"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody", "ManagedCodeLists", "DailyTransactions", "DailyTransactionsText"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -83,6 +83,22 @@ public sealed class DatabaseSchemaTests
         Assert.Contains(expected, db.Database.GenerateCreateScript());
     }
 
+    [Theory]
+    [InlineData("Payload")]
+    [InlineData("EntityLabel")]
+    [InlineData("Description")]
+    [InlineData("Unit")]
+    [InlineData("ErrorMessage")]
+    [InlineData("ErrorFields")]
+    public void Daily_entry_text_that_can_be_arabic_is_unicode(string column)
+    {
+        using var db = CreateContext();
+
+        // varchar turned an Arabic description into "????" on the demo database.
+        var property = db.Model.FindEntityType(typeof(DailyEntry))!.FindProperty(column)!;
+        Assert.StartsWith("nvarchar", property.GetColumnType());
+    }
+
     [Fact]
     public void Site_check_refuses_one_coordinate_without_the_other()
     {
@@ -115,6 +131,9 @@ public sealed class DatabaseSchemaTests
             script);
         Assert.Contains(
             "ALTER TABLE [projects].[PriceExceptionAlert] ADD CONSTRAINT [FK_PriceExceptionAlert_User_RecipientUserId] FOREIGN KEY ([RecipientUserId]) REFERENCES [access].[User] ([Id])",
+            script);
+        Assert.Contains(
+            "ALTER TABLE [projects].[DailyBatch] ADD CONSTRAINT [FK_DailyBatch_User_UserId] FOREIGN KEY ([UserId]) REFERENCES [access].[User] ([Id])",
             script);
         // The classification is carried into the category before its column goes.
         Assert.Contains("JOIN [projects].[PriceCategory] category ON category.Code = item.Classification", script);

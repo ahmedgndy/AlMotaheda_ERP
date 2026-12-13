@@ -9,6 +9,9 @@ internal sealed class DailySheetConfiguration : IEntityTypeConfiguration<DailySh
     /// <summary>One live sheet per engineer, project, day and shift (decision W1). A rejected sheet frees the slot.</summary>
     public const string RecorderDayIndex = "UX_DailySheet_Recorder_Day";
 
+    /// <summary>A create sent twice with its key makes one sheet.</summary>
+    public const string IdempotencyKeyIndex = "UX_DailySheet_IdempotencyKey";
+
     /// <summary>The foreign key to <c>projects.Project</c>. Added by hand in the migration: Projects owns that table.</summary>
     public const string ProjectForeignKey = "FK_DailySheet_Project_ProjectId";
 
@@ -40,6 +43,11 @@ internal sealed class DailySheetConfiguration : IEntityTypeConfiguration<DailySh
             .IsUnique()
             .HasFilter("[Status] <> 'Rejected'")
             .HasDatabaseName(RecorderDayIndex);
+
+        builder.HasIndex(sheet => sheet.IdempotencyKey)
+            .IsUnique()
+            .HasFilter("[IdempotencyKey] IS NOT NULL")
+            .HasDatabaseName(IdempotencyKeyIndex);
 
         // The sheets list of a project (by date) and the review queue (by status).
         builder.HasIndex(sheet => new { sheet.ProjectId, sheet.WorkDate }, "IX_DailySheet_Project_Date");

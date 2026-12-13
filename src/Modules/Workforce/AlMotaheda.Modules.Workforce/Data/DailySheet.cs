@@ -41,6 +41,9 @@ internal sealed class DailySheet
 
     public byte[] RowVersion { get; set; } = [];
 
+    /// <summary>The key a client sent with the create (the daily transactions hub always does): a resend returns this sheet.</summary>
+    public Guid? IdempotencyKey { get; set; }
+
     public List<AttendanceLine> Lines { get; } = [];
 
     /// <summary>Draft or Returned → Submitted by its recorder; Submitted → Approved, Returned or Rejected by a reviewer.</summary>

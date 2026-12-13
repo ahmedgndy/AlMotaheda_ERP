@@ -171,6 +171,9 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                     b.Property<DateTime>("CreatedAt")
                         .HasColumnType("datetime2(3)");
 
+                    b.Property<Guid?>("IdempotencyKey")
+                        .HasColumnType("uniqueidentifier");
+
                     b.Property<string>("Notes")
                         .HasMaxLength(1000)
                         .IsUnicode(true)
@@ -224,6 +227,11 @@ namespace AlMotaheda.Modules.Workforce.Data.Migrations
                         .HasColumnType("date");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("IdempotencyKey")
+                        .IsUnique()
+                        .HasDatabaseName("UX_DailySheet_IdempotencyKey")
+                        .HasFilter("[IdempotencyKey] IS NOT NULL");
 
                     b.HasIndex("ProjectId", "WorkDate", "Shift", "RecordedBy")
                         .IsUnique()
