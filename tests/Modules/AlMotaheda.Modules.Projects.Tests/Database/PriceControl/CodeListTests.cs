@@ -2,6 +2,7 @@ using System.Net;
 using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
 using AlMotaheda.Modules.Projects.Tests.Database.Core;
+using Microsoft.EntityFrameworkCore;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
 
 namespace AlMotaheda.Modules.Projects.Tests.Database.PriceControl;
@@ -77,6 +78,76 @@ public sealed class CodeListTests(SqlServerFixture database)
             new { nameAr = "مستلزمات أمان", nameEn = "Safety supplies", isActive = true, rowVersion = retired.GetProperty("rowVersion").GetString() });
         await EnsureStatus(reactivated, HttpStatusCode.OK);
         Assert.Contains("SafetySupplies", Codes(await ListsAsync(api, cast.Engineer), "workCategories"));
+    }
+
+    [DatabaseFact]
+    public async Task A_category_typed_in_a_form_is_found_or_added_once_and_shared_with_everyone()
+    {
+        await using var api = await ProjectsApi.StartAsync(database);
+        var cast = await api.CastAsync();
+        var (buyerId, buyer) = await api.CreateSignedInUserAsync(cast.Executive, "purchasing");
+        buyer = await api.GrantAsync(cast.Executive, buyer, "catalog", "View", "Create");
+        const string path = "/api/work-categories/find-or-create";
+
+        // "Arabic / English" adds one category with both names; the creator is recorded on the row.
+        var (status, created, category) = await FindOrCreateAsync(api, buyer, "معدات ثقيله / Heavy Equipment");
+        Assert.Equal((HttpStatusCode.Created, true), (status, created));
+        Assert.Equal(("HeavyEquipment", "معدات ثقيله", "Heavy Equipment", true),
+            (category.GetProperty("code").GetString(), category.GetProperty("nameAr").GetString(), category.GetProperty("nameEn").GetString(),
+                category.GetProperty("isActive").GetBoolean()));
+        var audit = await api.QueryAsync(db => db.WorkCategories.AsNoTracking().SingleAsync(row => row.Code == "HeavyEquipment"));
+        Assert.Equal(buyerId, audit.UpdatedBy);
+
+        // The same name again (spaces, case, either language) selects it instead of adding a second one; so does a built-in.
+        foreach (var typed in new[] { "  heavy   EQUIPMENT ", "معدات  ثقيله", "Heavy Equipment / معدات ثقيله" })
+        {
+            var again = await FindOrCreateAsync(api, buyer, typed);
+            Assert.Equal((HttpStatusCode.OK, false, category.Id()), (again.Status, again.Created, again.Category.Id()));
+        }
+
+        var concrete = await FindOrCreateAsync(api, cast.Executive, "concrete");
+        Assert.Equal((HttpStatusCode.OK, false, "Concrete"), (concrete.Status, concrete.Created, concrete.Category.GetProperty("code").GetString()));
+
+        // An Arabic-only name gets a generated code and the same Arabic text as its English name.
+        var scaffolding = await FindOrCreateAsync(api, buyer, "سقالات");
+        Assert.Equal((HttpStatusCode.Created, "سقالات"), (scaffolding.Status, scaffolding.Category.GetProperty("nameEn").GetString()));
+        Assert.StartsWith("Category", scaffolding.Category.GetProperty("code").GetString());
+
+        // Four people adding the same new name at once get the one row.
+        var racers = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => FindOrCreateAsync(api, cast.Executive, "Lifting gear")));
+        Assert.Single(racers.Select(racer => racer.Category.Id()).Distinct());
+        Assert.Single(racers, racer => racer.Created);
+        Assert.Equal(1, await api.QueryAsync(db => db.WorkCategories.CountAsync(row => row.NameEn == "Lifting gear")));
+        var racedArabic = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => FindOrCreateAsync(api, cast.Executive, "رافعات شوكية")));
+        Assert.Single(racedArabic.Select(racer => racer.Category.Id()).Distinct());
+
+        // Without catalog Create a user only searches; a blank name is refused by field.
+        Assert.Equal(HttpStatusCode.Forbidden, (await api.SendAsync(HttpMethod.Post, path, cast.Engineer, new { name = "Formwork props" })).StatusCode);
+        var blank = await api.SendAsync(HttpMethod.Post, path, buyer, new { name = "   " });
+        Assert.Equal(["name"], await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(blank));
+
+        // Everyone signed in sees it at once and an item can use it; the item keeps it after it is deactivated, and
+        // typing it again reactivates it rather than adding a copy.
+        Assert.Contains("HeavyEquipment", Codes(await ListsAsync(api, cast.Engineer), "workCategories"));
+        var item = await CreatedAsync(api, cast.Manager, $"/api/projects/{cast.ProjectId}/items",
+            new { nameAr = "معدات ثقيله", nameEn = "Heavy Equipment", category = "HeavyEquipment", unit = "Day" });
+        Assert.Equal("HeavyEquipment", item.GetProperty("category").GetString());
+        Assert.Equal((false, true), await RemoveAsync(api, cast.Executive, $"/api/work-categories/{category.Id()}"));
+        var back = await FindOrCreateAsync(api, buyer, "heavy equipment");
+        Assert.Equal((HttpStatusCode.OK, false, category.Id(), true), (back.Status, back.Created, back.Category.Id(), back.Category.GetProperty("isActive").GetBoolean()));
+        Assert.Equal(1, await api.QueryAsync(db => db.WorkCategories.CountAsync(row => row.NameEn == "Heavy Equipment")));
+
+        // The Price Control form refuses a second category with the same name, spaces and case ignored.
+        var copy = await api.SendAsync(HttpMethod.Post, "/api/work-categories", cast.Executive, new { nameAr = "معدات  ثقيله", nameEn = "HEAVY equipment", code = "HeavyKit" });
+        Assert.Equal((HttpStatusCode.Conflict, "work_category_exists"), (copy.StatusCode, await CodeOf(copy)));
+    }
+
+    private static async Task<(HttpStatusCode Status, bool Created, JsonElement Category)> FindOrCreateAsync(ProjectsApi api, Session session, string name)
+    {
+        var response = await api.SendAsync(HttpMethod.Post, "/api/work-categories/find-or-create", session, new { name });
+        Assert.True(response.StatusCode is HttpStatusCode.OK or HttpStatusCode.Created, $"{response.StatusCode}: {await response.Content.ReadAsStringAsync()}");
+        var body = await Json(response);
+        return (response.StatusCode, body.GetProperty("created").GetBoolean(), body.GetProperty("category"));
     }
 
     private static async Task<JsonElement> ListsAsync(ProjectsApi api, Session session, string query = "")

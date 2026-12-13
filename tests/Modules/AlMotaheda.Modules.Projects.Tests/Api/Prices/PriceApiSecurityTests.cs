@@ -29,6 +29,7 @@ public sealed class PriceApiSecurityTests
         { "PUT", "/api/price-units/1", "C" },
         { "DELETE", "/api/price-units/1", "C" },
         { "POST", "/api/work-categories", "C" },
+        { "POST", "/api/work-categories/find-or-create", "C" },
         { "PUT", "/api/work-categories/1", "C" },
         { "DELETE", "/api/work-categories/1", "C" },
         { "GET", "/api/price-exceptions", "V" },
@@ -132,6 +133,7 @@ public sealed class PriceApiSecurityTests
     private static object? ValidBody(string method, string path) => method switch
     {
         "GET" or "DELETE" => null,
+        _ when path.EndsWith("/find-or-create", StringComparison.Ordinal) => new { name = "معدات ثقيلة / Heavy equipment" },
         "PUT" => new { nameAr = "أسمنت", nameEn = "Cement", classification = "CementAggregates", status = "Active", rowVersion = RowVersion },
         _ when path.Contains("/price-categories", StringComparison.Ordinal) || path.Contains("/price-units", StringComparison.Ordinal)
             || path.Contains("/work-categories", StringComparison.Ordinal) =>

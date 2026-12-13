@@ -30,6 +30,13 @@ internal static class CodeListEndpoints
     /// <param name="Deactivated">The entry is in use or built in: it was kept and deactivated instead.</param>
     internal sealed record RemoveResponse(bool Deleted, bool Deactivated);
 
+    /// <param name="Name">What the user typed in a category picker: one name, or "Arabic name / English name".</param>
+    internal sealed record FindOrCreateRequest(string? Name);
+
+    /// <param name="Category">The category to select in the form.</param>
+    /// <param name="Created">This call added it; false when a category with the same name already existed.</param>
+    internal sealed record FindOrCreateResponse(WorkCategoryView Category, bool Created);
+
     public static void Map(IEndpointRouteBuilder api)
     {
         api.MapGet("/code-lists", ListAsync)
@@ -40,6 +47,11 @@ internal static class CodeListEndpoints
             .RequirePermission(PricePermissions.Module, PermissionAction.Create)
             .WithName("CreateWorkCategory")
             .WithSummary("Add a category (kind of work); the code is made from the English name when left out");
+
+        api.MapPost("/work-categories/find-or-create", FindOrCreateCategoryAsync)
+            .RequirePermission(PricePermissions.Module, PermissionAction.Create)
+            .WithName("FindOrCreateWorkCategory")
+            .WithSummary("Pick a category by name from a form: the existing one with the same name (case and spaces ignored), or a new one");
 
         api.MapPut("/work-categories/{categoryId:int}", UpdateCategoryAsync)
             .RequirePermission(PricePermissions.Module, PermissionAction.Create)
@@ -87,7 +99,8 @@ internal static class CodeListEndpoints
             return ProjectProblems.Validation(errors);
         }
 
-        if (await db.WorkCategories.AnyAsync(category => category.Code == code || category.NameAr == nameAr || category.NameEn == nameEn, cancellationToken))
+        if (await db.WorkCategories.AnyAsync(category => category.Code == code, cancellationToken)
+            || await FindByNameAsync(db, [nameAr!, nameEn!], null, cancellationToken) is not null)
         {
             return PriceControlProblems.WorkCategoryCodeTaken();
         }
@@ -110,6 +123,79 @@ internal static class CodeListEndpoints
 
         log.WorkCategorySaved(userId, category.Id, category.Code);
         return TypedResults.Created($"/api/work-categories/{category.Id}", WorkCategoryView.From(category));
+    }
+
+    /// <summary>
+    /// The category picker's "add" step: a name that matches an existing category (trimmed, repeated spaces collapsed,
+    /// case ignored, against either name) selects that one, reactivating it if it was deactivated; otherwise the category
+    /// is added with a code made from the English name (or <c>Category{n}</c> for an Arabic-only name). Two people adding
+    /// the same name at once both get the one row: the loser of the unique code index re-reads it.
+    /// </summary>
+    internal static async Task<Results<Ok<FindOrCreateResponse>, Created<FindOrCreateResponse>, ValidationProblem, ProblemHttpResult>> FindOrCreateCategoryAsync(
+        FindOrCreateRequest request, HttpContext httpContext, ProjectsDbContext db, CompanyClock clock, ProjectsLog log, CancellationToken cancellationToken)
+    {
+        if (httpContext.User.GetUserId() is not { } userId)
+        {
+            return ApiProblem.ForbiddenResult();
+        }
+
+        var errors = new ValidationErrors();
+        var (nameAr, nameEn) = CategoryNames.FromTyped(request.Name, WorkCategoryConfiguration.NameMaxLength, errors);
+        if (errors.HasErrors)
+        {
+            return ProjectProblems.Validation(errors);
+        }
+
+        for (var attempt = 0; ; attempt++)
+        {
+            if (await FindByNameAsync(db, [nameAr!, nameEn!], null, cancellationToken) is { } existing)
+            {
+                if (!existing.IsActive)
+                {
+                    existing.IsActive = true;
+                    existing.UpdatedAt = clock.UtcNow;
+                    existing.UpdatedBy = userId;
+                    await db.SaveChangesAsync(cancellationToken);
+                    log.WorkCategorySaved(userId, existing.Id, existing.Code);
+                }
+
+                return TypedResults.Ok(new FindOrCreateResponse(WorkCategoryView.From(existing), false));
+            }
+
+            var fromName = PriceCatalogEndpoints.CodeFromName(nameEn, WorkCategoryConfiguration.CodeMaxLength);
+            var code = fromName is not null && attempt == 0 && !await db.WorkCategories.AnyAsync(category => category.Code == fromName, cancellationToken)
+                ? fromName
+                : $"Category{(await db.WorkCategories.MaxAsync(category => (int?)category.Id, cancellationToken) ?? 0) + 1 + attempt}";
+            var category = new WorkCategory
+            {
+                Code = code, NameAr = nameAr!, NameEn = nameEn!, IsActive = true,
+                SortOrder = (await db.WorkCategories.MaxAsync(other => (int?)other.SortOrder, cancellationToken) ?? 0) + 1,
+                UpdatedAt = clock.UtcNow, UpdatedBy = userId,
+            };
+            db.WorkCategories.Add(category);
+            try
+            {
+                await db.SaveChangesAsync(cancellationToken);
+            }
+            catch (DbUpdateException exception) when (attempt < 3 && SqlViolations.IsUnique(exception, WorkCategoryConfiguration.CodeIndex))
+            {
+                db.ChangeTracker.Clear();
+                continue;
+            }
+
+            log.WorkCategoryAddedFromForm(userId, category.Id, category.Code);
+            return TypedResults.Created($"/api/work-categories/{category.Id}", new FindOrCreateResponse(WorkCategoryView.From(category), true));
+        }
+    }
+
+    /// <summary>The category, other than <paramref name="exceptId"/>, either of whose names matches one of <paramref name="names"/>.</summary>
+    private static async Task<WorkCategory?> FindByNameAsync(ProjectsDbContext db, string[] names, int? exceptId, CancellationToken cancellationToken)
+    {
+        var keys = names.Select(CategoryNames.Key).ToHashSet();
+        var categories = await db.WorkCategories.Where(category => category.Id != exceptId).ToListAsync(cancellationToken);
+        return categories
+            .OrderByDescending(category => category.IsActive).ThenBy(category => category.Id)
+            .FirstOrDefault(category => keys.Contains(CategoryNames.Key(category.NameAr)) || keys.Contains(CategoryNames.Key(category.NameEn)));
     }
 
     internal static async Task<Results<Ok<WorkCategoryView>, ValidationProblem, ProblemHttpResult>> UpdateCategoryAsync(
@@ -135,7 +221,7 @@ internal static class CodeListEndpoints
             return PriceControlProblems.WorkCategoryNotFound();
         }
 
-        if (await db.WorkCategories.AnyAsync(other => other.Id != categoryId && (other.NameAr == nameAr || other.NameEn == nameEn), cancellationToken))
+        if (await FindByNameAsync(db, [nameAr!, nameEn!], categoryId, cancellationToken) is not null)
         {
             return PriceControlProblems.WorkCategoryCodeTaken();
         }
