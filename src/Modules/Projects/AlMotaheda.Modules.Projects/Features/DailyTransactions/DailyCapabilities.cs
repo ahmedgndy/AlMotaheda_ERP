@@ -1,6 +1,7 @@
 using System.Text.Json;
 using AlMotaheda.BuildingBlocks.Authorization;
 using AlMotaheda.Modules.Projects.Data;
+using AlMotaheda.Modules.Projects.Features.Expenses;
 using AlMotaheda.Modules.Projects.Security;
 
 namespace AlMotaheda.Modules.Projects.Features.DailyTransactions;
@@ -15,13 +16,18 @@ namespace AlMotaheda.Modules.Projects.Features.DailyTransactions;
 /// <param name="AnyOf">The permissions that let a caller use it; the module endpoint checks them again.</param>
 /// <param name="BodyKind">For two capabilities on one endpoint: the value of <c>body.kind</c> this one must send.</param>
 /// <param name="Kind">How the entry is totalled, read from the request body.</param>
+/// <param name="CustodyOnlyCategories">
+/// Categories the module accepts only from custody (channel Custody), read from the module's own rule so the app can
+/// leave them out of an entry on credit instead of keeping a second copy.
+/// </param>
 internal sealed record DailyCapability(
     string Key,
     string Group,
     string Route,
     IReadOnlyList<(string Module, PermissionAction Action)> AnyOf,
     Func<JsonElement, DailyAmountKind> Kind,
-    string? BodyKind = null)
+    string? BodyKind = null,
+    IReadOnlyList<string>? CustodyOnlyCategories = null)
 {
     /// <summary>The route values the entry must carry: every <c>{name:int}</c> of the route except <c>projectId</c>.</summary>
     public IReadOnlyList<string> RouteValues { get; } = DailyRoutes.Parameters(Route).Where(name => name != "projectId").ToList();
@@ -62,7 +68,8 @@ internal static class DailyCapabilities
         new("suppliers.payment", "suppliers", "/api/projects/{projectId:int}/supplier-payments",
             [(Payments, PermissionAction.Create)], _ => DailyAmountKind.Payment),
         new("expenses.site", "expenses", "/api/projects/{projectId:int}/expenses",
-            [(Projects, PermissionAction.Create)], ChannelKind, BodyKind: "Expense"),
+            [(Projects, PermissionAction.Create)], ChannelKind, BodyKind: "Expense",
+            CustodyOnlyCategories: [.. Enum.GetValues<ExpenseCategory>().Where(PettyExpenseRules.IsCustodyOnly).Select(category => category.ToString())]),
     ];
 
     public static DailyCapability? Find(string? key) => All.FirstOrDefault(capability => capability.Key == key);

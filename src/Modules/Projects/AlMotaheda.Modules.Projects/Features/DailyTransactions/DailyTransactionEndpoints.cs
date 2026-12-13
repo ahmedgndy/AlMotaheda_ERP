@@ -18,7 +18,9 @@ using Microsoft.EntityFrameworkCore;
 
 namespace AlMotaheda.Modules.Projects.Features.DailyTransactions;
 
-internal sealed record DailyCapabilityView(string Key, string Group, string Method, string Route, IReadOnlyList<string> RouteValues);
+/// <param name="CustodyOnlyCategories">Categories the module refuses on credit; null when the type has no category.</param>
+internal sealed record DailyCapabilityView(
+    string Key, string Group, string Method, string Route, IReadOnlyList<string> RouteValues, IReadOnlyList<string>? CustodyOnlyCategories);
 
 internal sealed record DailyCountsView(int Draft, int Ready, int Processing, int Posted, int PendingApproval, int NeedsCorrection, int Failed)
 {
@@ -267,7 +269,7 @@ internal static class DailyTransactionEndpoints
     internal static Ok<CapabilitiesResponse> Capabilities(HttpContext httpContext) =>
         TypedResults.Ok(new CapabilitiesResponse(DailyCapabilities.All
             .Where(capability => capability.AllowedFor(httpContext.User))
-            .Select(capability => new DailyCapabilityView(capability.Key, capability.Group, "POST", capability.Route, capability.RouteValues))
+            .Select(capability => new DailyCapabilityView(capability.Key, capability.Group, "POST", capability.Route, capability.RouteValues, capability.CustodyOnlyCategories))
             .ToList()));
 
     internal static async Task<Results<Ok<BatchListResponse>, ProblemHttpResult>> ListBatchesAsync(

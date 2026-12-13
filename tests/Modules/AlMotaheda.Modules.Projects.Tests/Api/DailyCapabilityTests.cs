@@ -61,6 +61,22 @@ public sealed class DailyCapabilityTests
             keys);
     }
 
+    [Fact]
+    public async Task A_site_expense_lists_the_categories_the_expense_module_takes_only_from_custody()
+    {
+        var (app, _) = await StartAsync();
+        await using var __ = app;
+        var engineer = TestTokens.Create(userId: 7, role: "engineer", permissions: [("projects", "VC")]);
+
+        var response = await Send(app, "GET", "/api/daily-transactions/capabilities", engineer);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var items = (await Json(response)).GetProperty("items").EnumerateArray().ToDictionary(item => item.GetProperty("key").GetString()!);
+        var custodyOnly = items["expenses.site"].GetProperty("custodyOnlyCategories").EnumerateArray().Select(item => item.GetString()).ToList();
+        Assert.Equal(["Meals", "DrinkingWater", "Hospitality"], custodyOnly);
+        Assert.Equal(System.Text.Json.JsonValueKind.Null, items["suppliers.purchase"].GetProperty("custodyOnlyCategories").ValueKind);
+    }
+
     private static async Task<(TestApplication App, StandInDatabase Database)> StartAsync()
     {
         var database = new StandInDatabase();
