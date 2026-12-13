@@ -5,7 +5,7 @@
 namespace AlMotaheda.Modules.Procurement.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class ManagedUnits : Migration
+    internal partial class ManagedUnits : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

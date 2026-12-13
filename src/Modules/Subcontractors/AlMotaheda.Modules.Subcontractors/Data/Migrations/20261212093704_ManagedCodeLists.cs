@@ -5,7 +5,7 @@
 namespace AlMotaheda.Modules.Subcontractors.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class ManagedCodeLists : Migration
+    internal partial class ManagedCodeLists : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)

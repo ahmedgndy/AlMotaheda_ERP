@@ -5,7 +5,7 @@
 namespace AlMotaheda.Modules.Workforce.Data.Migrations
 {
     /// <inheritdoc />
-    public partial class ManagedWorkTypes : Migration
+    internal partial class ManagedWorkTypes : Migration
     {
         /// <inheritdoc />
         protected override void Up(MigrationBuilder migrationBuilder)
