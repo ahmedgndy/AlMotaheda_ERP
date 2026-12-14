@@ -281,6 +281,34 @@ public sealed class EngineerWorkspaceTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task Cash_waiting_for_review_counts_as_paid_so_finance_never_pays_the_same_contract_value_again()
+    {
+        // Engineering audit 2026-12-13: a fixed-value payment through Finance left out custody cash still waiting for
+        // review, so the contract could be paid past its value (the cash was already in the subcontractor's hands).
+        await using var api = await ProjectsApi.StartAsync(database, Review);
+        var cast = await CastAsync(api, "ENG-WS-PC");
+        var (contractId, lineId) = await ApprovedContractAsync(api, cast, 40_000m, 100m, 400m);
+        await ApprovedMeasurementAsync(api, cast, contractId, lineId, 100m);
+        await FundEngineerAsync(api, cast, 20_000m);
+        await api.PaidAsync(cast.Accountant, cast.ProjectId, contractId, 24_000m);
+
+        // The engineer pays the remaining 16,000 in cash on site; it waits for the accountant's review.
+        var cash = await RequestPaymentAsync(api, cast.Engineer, cast.ProjectId, contractId, "Custody", 16_000m);
+        await EnsureStatus(cash, HttpStatusCode.Created);
+
+        // Finance can't be asked for that value again: 24,000 paid + 16,000 in cash = the whole 40,000.
+        var again = await api.PayAsync(cast.Accountant, cast.ProjectId, contractId, SubcontractsApi.PaymentBody(16_000m));
+        Assert.Equal("exceeds_contract_value", await CodeAsync(again));
+        Assert.Equal("exceeds_contract_value", await CodeAsync(await api.PayAsync(cast.Accountant, cast.ProjectId, contractId, SubcontractsApi.PaymentBody(0.01m))));
+
+        // The cash is confirmed: the contract is paid in full, once.
+        var confirmed = await ReviewCashAsync(api, cast.Accountant, cast.ProjectId, (await Json(cash)).GetProperty("cashPayment"), "confirm");
+        await EnsureStatus(confirmed, HttpStatusCode.OK);
+        var paid = await api.QuerySubAsync(db => db.SubPayments.Where(payment => payment.ContractId == contractId && payment.VoidedAt == null).SumAsync(payment => payment.Amount));
+        Assert.Equal(40_000m, paid);
+    }
+
+    [DatabaseFact]
     public async Task Two_identical_payment_requests_at_the_same_moment_make_one()
     {
         await using var api = await ProjectsApi.StartAsync(database, Review);

@@ -535,12 +535,19 @@ internal static class SubPaymentRequests
         var account = ContractAccount.Compute(terms, work, payments);
 
         var reserved = (await requests.ReservedAsync(PaidRecordTypes.SubContract, [contractId], shared, cancellationToken)).GetValueOrDefault(contractId);
-        var pendingCash = await db.SubCashPayments
-            .Where(payment => payment.ContractId == contractId && payment.Status == CashPaymentStatus.Pending && payment.Id != exceptCashPaymentId)
-            .SumAsync(payment => (decimal?)payment.Amount, cancellationToken) ?? 0;
+        var pendingCash = await PendingCashAsync(db, contractId, exceptCashPaymentId, cancellationToken);
 
         return PayableFigures.Of(account, reserved + pendingCash);
     }
+
+    /// <summary>
+    /// Custody cash recorded on the contract and not yet reviewed: already in the subcontractor's hands, so every
+    /// "what may still be paid" check counts it (the request, its payout and the cash form itself).
+    /// </summary>
+    internal static async Task<decimal> PendingCashAsync(SubcontractorsDbContext db, int contractId, int? exceptCashPaymentId, CancellationToken cancellationToken) =>
+        await db.SubCashPayments
+            .Where(payment => payment.ContractId == contractId && payment.Status == CashPaymentStatus.Pending && payment.Id != exceptCashPaymentId)
+            .SumAsync(payment => (decimal?)payment.Amount, cancellationToken) ?? 0;
 
     /// <summary><see cref="FiguresAsync"/> for a read: Finance's reservations are read in a transaction shared with this module.</summary>
     internal static async Task<PayableFigures> ReadFiguresAsync(

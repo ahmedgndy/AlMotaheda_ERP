@@ -74,6 +74,19 @@ internal static class TreasuryQueries
             .Where(transfer => transfer.SourceKind == TransferEndpointKind.Treasury && transfer.SourceTreasuryAccount == account
                                && (transfer.Status == CustodyTransferStatus.Requested || transfer.Status == CustodyTransferStatus.Approved));
 
+    /// <summary>
+    /// The account's opening date when <paramref name="on"/> is before it and the opening is set: a movement dated
+    /// earlier would never count in the balance (it starts at the opening date), so it is refused. Null when the date is fine.
+    /// </summary>
+    public static async Task<DateOnly?> BeforeOpeningAsync(FinanceDbContext db, LedgerAccount account, DateOnly on, CancellationToken cancellationToken)
+    {
+        var opening = await db.TreasuryAccounts.AsNoTracking()
+            .Where(candidate => candidate.Account == account && candidate.OpeningSetAt != null)
+            .Select(candidate => (DateOnly?)candidate.OpeningDate)
+            .SingleOrDefaultAsync(cancellationToken);
+        return opening is { } date && on < date ? date : null;
+    }
+
     public static async Task<TreasuryFigures> FiguresAsync(FinanceDbContext db, TreasuryAccount account, CancellationToken cancellationToken)
     {
         var entries = await Entries(db, account.Account, account.OpeningDate)
@@ -152,26 +165,82 @@ internal sealed class CustodyLedgers(FinanceDbContext db, IEnumerable<ICustodyLe
         return db.PaymentRequests.AsNoTracking().Where(request => request.SourceCustodyAccountId == accountId && open.Contains(request.Status));
     }
 
-    public async Task<CustodyFigures> FiguresAsync(CustodyAccount account, CancellationToken cancellationToken)
+    public async Task<CustodyFigures> FiguresAsync(CustodyAccount account, CancellationToken cancellationToken) =>
+        (await FiguresAsync([account], cancellationToken))[account.Id];
+
+    /// <summary>
+    /// The figures of many accounts at once: each total is one grouped query summed by SQL Server, whatever the number of
+    /// accounts or the length of their history (engineering audit 2026-12-13: it was five queries per account, and every
+    /// movement row was loaded to be added up). Kinds another module ledgers still ask that module, one account at a time.
+    /// </summary>
+    public async Task<IReadOnlyDictionary<int, CustodyFigures>> FiguresAsync(IReadOnlyCollection<CustodyAccount> accounts, CancellationToken cancellationToken)
     {
-        decimal posted, pending;
-        if (account.IsLedgeredByFinance)
+        var ids = accounts.Select(account => account.Id).Distinct().ToList();
+        if (ids.Count == 0)
         {
-            var movements = await Movements(account.Id).Select(movement => new { movement.Amount, movement.Status }).ToListAsync(cancellationToken);
-            (posted, pending) = CustodyArithmetic.Sum(movements.Select(movement => (movement.Amount, movement.Status)));
-        }
-        else
-        {
-            var source = SourceOf(account.Kind) ?? throw new InvalidOperationException($"No module keeps the ledger of {account.Kind} custody accounts.");
-            var figures = await source.FiguresAsync(account.ReferenceId ?? 0, account.HolderUserId, cancellationToken);
-            (posted, pending) = (figures.Posted, figures.Pending);
+            return new Dictionary<int, CustodyFigures>();
         }
 
-        var reserved = (await OpenTransfersOut(account.Id).SumAsync(transfer => (decimal?)transfer.Amount, cancellationToken) ?? 0)
-                       + (await OpenRequestsOut(account.Id).SumAsync(request => (decimal?)request.Amount, cancellationToken) ?? 0);
-        var inTransit = await InTransitTo(account.Id).SumAsync(transfer => (decimal?)transfer.Amount, cancellationToken) ?? 0;
-        return CustodyFigures.Of(posted, pending, reserved, inTransit);
+        var ledgered = accounts.Where(account => account.IsLedgeredByFinance).Select(account => account.Id).Distinct().ToList();
+        var sums = ledgered.Count == 0
+            ? []
+            : await db.CustodyMovements.AsNoTracking()
+                .Where(movement => ledgered.Contains(movement.AccountId)
+                                   && (movement.Status == CustodyMovementStatus.Posted || movement.Status == CustodyMovementStatus.Pending))
+                .GroupBy(movement => new { movement.AccountId, movement.Status })
+                .Select(group => new { group.Key.AccountId, group.Key.Status, Total = group.Sum(movement => movement.Amount) })
+                .ToListAsync(cancellationToken);
+
+        var transfersOut = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transfer.SourceAccountId != null && ids.Contains(transfer.SourceAccountId.Value) && !transfer.IsFundingRequest
+                               && (transfer.Status == CustodyTransferStatus.Requested || transfer.Status == CustodyTransferStatus.Approved))
+            .GroupBy(transfer => transfer.SourceAccountId!.Value)
+            .Select(group => new { AccountId = group.Key, Total = group.Sum(transfer => transfer.Amount) })
+            .ToDictionaryAsync(row => row.AccountId, row => row.Total, cancellationToken);
+        var open = PaymentRequestRules.Open;
+        var requestsOut = await db.PaymentRequests.AsNoTracking()
+            .Where(request => request.SourceCustodyAccountId != null && ids.Contains(request.SourceCustodyAccountId.Value) && open.Contains(request.Status))
+            .GroupBy(request => request.SourceCustodyAccountId!.Value)
+            .Select(group => new { AccountId = group.Key, Total = group.Sum(request => request.Amount) })
+            .ToDictionaryAsync(row => row.AccountId, row => row.Total, cancellationToken);
+        var inTransit = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transfer.DestinationAccountId != null && ids.Contains(transfer.DestinationAccountId.Value) && transfer.Status == CustodyTransferStatus.Disbursed)
+            .GroupBy(transfer => transfer.DestinationAccountId!.Value)
+            .Select(group => new { AccountId = group.Key, Total = group.Sum(transfer => transfer.Amount) })
+            .ToDictionaryAsync(row => row.AccountId, row => row.Total, cancellationToken);
+
+        var figures = new Dictionary<int, CustodyFigures>();
+        foreach (var account in accounts.DistinctBy(account => account.Id))
+        {
+            decimal posted, pending;
+            if (account.IsLedgeredByFinance)
+            {
+                (posted, pending) = CustodyArithmetic.Sum(sums.Where(row => row.AccountId == account.Id).Select(row => (row.Total, row.Status)));
+            }
+            else
+            {
+                var source = SourceOf(account.Kind) ?? throw new InvalidOperationException($"No module keeps the ledger of {account.Kind} custody accounts.");
+                var external = await source.FiguresAsync(account.ReferenceId ?? 0, account.HolderUserId, cancellationToken);
+                (posted, pending) = (external.Posted, external.Pending);
+            }
+
+            // 0.00, not 0: SQL Server answered "nothing" as 0.00, and the apps read the figure's JSON as it always was.
+            var reserved = transfersOut.GetValueOrDefault(account.Id, 0.00m) + requestsOut.GetValueOrDefault(account.Id, 0.00m);
+            figures[account.Id] = CustodyFigures.Of(posted, pending, reserved, inTransit.GetValueOrDefault(account.Id, 0.00m));
+        }
+
+        return figures;
     }
+
+    /// <summary>The last closed period of each account that has one, in one query.</summary>
+    public async Task<IReadOnlyDictionary<int, DateOnly>> LastPeriodEndsAsync(IReadOnlyCollection<int> accountIds, CancellationToken cancellationToken) =>
+        accountIds.Count == 0
+            ? new Dictionary<int, DateOnly>()
+            : await db.CustodyPeriodCloses.AsNoTracking()
+                .Where(close => accountIds.Contains(close.AccountId))
+                .GroupBy(close => close.AccountId)
+                .Select(group => new { AccountId = group.Key, Last = group.Max(close => close.PeriodEnd) })
+                .ToDictionaryAsync(row => row.AccountId, row => row.Last, cancellationToken);
 
     /// <summary>The last closed period of the account, or <c>null</c>.</summary>
     /// <summary>

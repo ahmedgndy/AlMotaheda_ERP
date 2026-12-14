@@ -270,6 +270,11 @@ internal sealed class CustodyTransferWorkflow(
                 return new TransferOutcome(FinanceProblems.TryAgainLater());
             }
 
+            if (await TreasuryQueries.BeforeOpeningAsync(db, transfer.SourceTreasuryAccount!.Value, on, cancellationToken) is { } opening)
+            {
+                return new TransferOutcome(FinanceProblems.BeforeTreasuryOpening(opening));
+            }
+
             // What the treasury can give, with this transfer's own reservation counted as available to it.
             var available = await AvailableOnSourceAsync(transfer, null, cancellationToken);
             if (transfer.Amount > available)
@@ -332,6 +337,11 @@ internal sealed class CustodyTransferWorkflow(
             if (!caller.Can(FinancePermissions.Finance, PermissionAction.Edit))
             {
                 return new TransferOutcome(ApiProblem.ForbiddenResult("Receiving cash into the treasury needs finance Edit."));
+            }
+
+            if (await TreasuryQueries.BeforeOpeningAsync(db, transfer.DestinationTreasuryAccount!.Value, on, cancellationToken) is { } opening)
+            {
+                return new TransferOutcome(FinanceProblems.BeforeTreasuryOpening(opening));
             }
 
             transfer.Receive(caller.UserId, clock.UtcNow, on, note);
@@ -511,6 +521,25 @@ internal sealed class CustodyTransferWorkflow(
         var received = transfer.Status == CustodyTransferStatus.Received;
         var now = clock.UtcNow;
         var today = clock.Today;
+
+        // Taking a received transfer back out of where it went is money out of that account: a bank or cash box never
+        // goes below zero (under its lock, like any payment), and a strict custody kept by Finance must still hold it.
+        if (received && transfer.DestinationKind == TransferEndpointKind.Treasury)
+        {
+            if (await ShortOnSourceAsync(transfer.DestinationTreasuryAccount, null, transfer.Amount, 0, cancellationToken) is { } refused)
+            {
+                return new TransferOutcome(refused);
+            }
+        }
+        else if (received && destination!.IsLedgeredByFinance && ledgers.IsStrict(destination))
+        {
+            // The account is already locked by RunAsync.
+            if (await ShortOnSourceAsync(null, destination, transfer.Amount, 0, cancellationToken) is { } refused)
+            {
+                return new TransferOutcome(refused);
+            }
+        }
+
         transfer.Reverse(caller.UserId, now, reason);
         await db.SaveChangesAsync(cancellationToken);
         var shared = SharedTransaction.Of(db);
@@ -609,26 +638,61 @@ internal sealed class CustodyTransferWorkflow(
             : FinanceProblems.NotEnoughCustody(available, amount);
     }
 
-    public async Task<CustodyTransferView> ViewAsync(CustodyTransfer transfer, FinanceCaller caller, CancellationToken cancellationToken)
+    public async Task<CustodyTransferView> ViewAsync(CustodyTransfer transfer, FinanceCaller caller, CancellationToken cancellationToken) =>
+        (await ViewsAsync([transfer], caller, cancellationToken))[0];
+
+    /// <summary>
+    /// The views of a page of transfers: their accounts, people and source balances are read once for the page (engineering
+    /// audit 2026-12-13: it was an accounts query, a people lookup and a balance check per transfer).
+    /// </summary>
+    public async Task<IReadOnlyList<CustodyTransferView>> ViewsAsync(IReadOnlyList<CustodyTransfer> transfers, FinanceCaller caller, CancellationToken cancellationToken)
     {
-        var accountIds = new[] { transfer.SourceAccountId, transfer.DestinationAccountId }.OfType<int>().Distinct().ToList();
-        var accounts = await db.CustodyAccounts.AsNoTracking().Where(account => accountIds.Contains(account.Id)).ToDictionaryAsync(account => account.Id, cancellationToken);
+        var accountIds = transfers.SelectMany(transfer => new[] { transfer.SourceAccountId, transfer.DestinationAccountId }).OfType<int>().Distinct().ToList();
+        var accounts = accountIds.Count == 0
+            ? new Dictionary<int, CustodyAccount>()
+            : await db.CustodyAccounts.AsNoTracking().Where(account => accountIds.Contains(account.Id)).ToDictionaryAsync(account => account.Id, cancellationToken);
+        int? HolderOf(int? accountId) => accountId is { } id && accounts.TryGetValue(id, out var account) ? account.HolderUserId : null;
+        var people = await users.FindAsync(
+            transfers.SelectMany(transfer => new[] { transfer.RequestedBy, transfer.DecidedBy, transfer.DisbursedBy, transfer.ReceivedBy, transfer.ClosedBy, HolderOf(transfer.SourceAccountId), HolderOf(transfer.DestinationAccountId) }
+                    .OfType<int>().Concat(transfer.Events.Select(entry => entry.ActorUserId)))
+                .Distinct().ToList(), cancellationToken);
+
+        // What each source can still give, read once per source: flagged when it can't cover the transfer; for the
+        // treasury only to whoever may see what it holds (issue 2).
+        var flagged = transfers.Where(transfer => transfer.ReservesSource && (transfer.SourceKind != TransferEndpointKind.Treasury || caller.SeesTreasury)).ToList();
+        var custodySources = flagged.Where(transfer => transfer.SourceKind != TransferEndpointKind.Treasury && transfer.SourceAccountId is { } id && accounts.ContainsKey(id))
+            .Select(transfer => accounts[transfer.SourceAccountId!.Value]).DistinctBy(account => account.Id).ToList();
+        var custodyAvailable = (await ledgers.FiguresAsync(custodySources, cancellationToken)).ToDictionary(pair => pair.Key, pair => pair.Value.Available);
+        var treasuryAvailable = new Dictionary<LedgerAccount, decimal>();
+        foreach (var account in flagged.Where(transfer => transfer.SourceKind == TransferEndpointKind.Treasury).Select(transfer => transfer.SourceTreasuryAccount).OfType<LedgerAccount>().Distinct())
+        {
+            var treasury = await db.TreasuryAccounts.AsNoTracking().SingleAsync(candidate => candidate.Account == account, cancellationToken);
+            treasuryAvailable[account] = (await TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Available;
+        }
+
+        return transfers.Select(transfer =>
+        {
+            decimal? available = !flagged.Contains(transfer) ? null
+                : transfer.SourceKind == TransferEndpointKind.Treasury
+                    ? transfer.SourceTreasuryAccount is { } treasury && treasuryAvailable.TryGetValue(treasury, out var inTreasury) ? inTreasury : null
+                    : transfer.SourceAccountId is { } id && custodyAvailable.TryGetValue(id, out var inCustody) ? inCustody : null;
+
+            // The transfer's own reservation is added back: it is part of what the source still holds for it.
+            return View(transfer, caller, accounts, people, available is { } value ? value + transfer.Amount : null);
+        }).ToList();
+    }
+
+    private static CustodyTransferView View(
+        CustodyTransfer transfer, FinanceCaller caller, IReadOnlyDictionary<int, CustodyAccount> accounts, IReadOnlyDictionary<int, UserSummary> people, decimal? available)
+    {
+        var mine = new[] { transfer.SourceAccountId, transfer.DestinationAccountId }.OfType<int>().Distinct()
+            .Select(id => accounts.GetValueOrDefault(id)).OfType<CustodyAccount>().ToList();
         var providerId = transfer.SourceAccountId is { } sourceAccountId && accounts.TryGetValue(sourceAccountId, out var sourceAccount) ? sourceAccount.HolderUserId : null;
         var recipientId = transfer.DestinationAccountId is { } destinationAccountId && accounts.TryGetValue(destinationAccountId, out var destinationAccount) ? destinationAccount.HolderUserId : null;
-        var people = await users.FindAsync(
-            new[] { transfer.RequestedBy, transfer.DecidedBy, transfer.DisbursedBy, transfer.ReceivedBy, transfer.ClosedBy, providerId, recipientId }.OfType<int>()
-                .Concat(transfer.Events.Select(entry => entry.ActorUserId)).Distinct().ToList(), cancellationToken);
         var seesMoney = caller.SeesAllCustody || caller.SeesAmounts
-                        || accounts.Values.Any(account => account.HolderUserId == caller.UserId)
+                        || mine.Any(account => account.HolderUserId == caller.UserId)
                         || transfer.RequestedBy == caller.UserId;
-
-        // Flagged when the source can't cover it; for the treasury only to whoever may see what it holds (issue 2).
-        var overdrawn = false;
-        if (transfer.ReservesSource && (transfer.SourceKind != TransferEndpointKind.Treasury || caller.SeesTreasury))
-        {
-            var available = await AvailableOnSourceAsync(transfer, transfer.SourceAccountId is { } id ? accounts[id] : null, cancellationToken);
-            overdrawn = available is { } value && transfer.Amount > value;
-        }
+        var overdrawn = available is { } value && transfer.Amount > value;
 
         return new CustodyTransferView(
             transfer.Id, transfer.Number, transfer.Status.ToString(), transfer.Purpose,

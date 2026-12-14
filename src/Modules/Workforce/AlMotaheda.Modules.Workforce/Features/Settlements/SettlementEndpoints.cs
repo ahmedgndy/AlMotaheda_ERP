@@ -405,12 +405,32 @@ internal static class SettlementEndpoints
         }
 
         // Each worker's lock too: a Finance payment request for the same worker takes the worker lock, not the project's.
-        foreach (var workerId in plan.Lines.Select(line => line.WorkerId).Order())
+        var locked = plan.Lines.Select(line => line.WorkerId).Distinct().Order().ToList();
+        foreach (var workerId in locked)
         {
             if (!await AppLock.TryAcquireAsync(db, AppLock.Worker(workerId), cancellationToken))
             {
                 return WorkforceProblems.TryAgainLater();
             }
+        }
+
+        // Planned again under the worker locks: a payment request may have taken some of these days while this one
+        // waited, and the same day must never be held twice (engineering audit 2026-12-13).
+        payables = await PayablesAsync(db, requests, projectId, periodFrom, periodTo, null, cancellationToken);
+        plan = SettlementPlan.Plan(payables, asked);
+        if (plan.TooMuchFor is { } overpaidNow)
+        {
+            return WorkforceProblems.SettlesTooMuch(overpaidNow, plan.OutstandingOfThatWorker ?? 0);
+        }
+
+        if (plan.Lines.Count == 0)
+        {
+            return WorkforceProblems.NothingToSettle();
+        }
+
+        if (plan.Lines.Any(line => !locked.Contains(line.WorkerId)))
+        {
+            return WorkforceProblems.TryAgainLater();
         }
 
         var now = clock.UtcNow;

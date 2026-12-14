@@ -41,6 +41,32 @@ public sealed class SecurityLoggingTests(SqlServerFixture database)
         }
     }
 
+    [DatabaseFact]
+    public async Task Slow_requests_and_slow_sql_are_warnings_with_the_route_template_and_no_values()
+    {
+        // Engineering audit 2026-12-13: thresholds at zero make every request and command "slow".
+        var sink = new CapturingLoggerProvider();
+        await using var api = await AccessApi.StartAsync(
+            database,
+            new Dictionary<string, string?> { ["Monitoring:SlowRequestMs"] = "0", ["Database:SlowCommandMs"] = "0" },
+            builder => builder.Logging.AddProvider(sink));
+
+        var executive = await api.SignInExecutiveAsync();
+        var created = await api.CreateUserAsync(executive, "staff");
+        var userId = created.GetProperty("id").GetInt32();
+        Assert.Equal(HttpStatusCode.OK, (await api.SendAsync(HttpMethod.Get, $"/api/users/{userId}", executive)).StatusCode);
+
+        var log = string.Join("\n", sink.Messages);
+        Assert.Contains("Slow request: GET /api/users/{id", log);
+        Assert.Contains("Slow request: POST /api/auth/login answered 200", log);
+        Assert.Contains("Slow SQL command:", log);
+        Assert.DoesNotContain($"Slow request: GET /api/users/{userId}", log);
+        foreach (var secret in new[] { AccessApi.ExecutivePassword, executive.AccessToken, executive.RefreshCookie! })
+        {
+            Assert.DoesNotContain(secret, log);
+        }
+    }
+
     private sealed class CapturingLoggerProvider : ILoggerProvider
     {
         public ConcurrentQueue<string> Messages { get; } = new();

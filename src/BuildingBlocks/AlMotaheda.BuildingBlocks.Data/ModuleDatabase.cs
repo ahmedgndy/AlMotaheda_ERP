@@ -42,6 +42,7 @@ public static class ModuleDatabase
         services.AddHttpContextAccessor();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddKeyedSingleton<ISaveChangesInterceptor, AuditTrailInterceptor>(AuditTrailServiceKey);
+        services.TryAddSingleton<SlowCommandInterceptor>();
 
         services.AddDbContext<TContext>((provider, options) =>
         {
@@ -53,7 +54,9 @@ public static class ModuleDatabase
                     CoreEventId.SaveChangesFailed,
                     CoreEventId.QueryIterationFailed,
                     RelationalEventId.CommandError,
-                    RelationalEventId.ConnectionError));
+                    RelationalEventId.ConnectionError))
+                // Slow SQL is a warning of its own, so it stands out in production logs (engineering audit 2026-12-13).
+                .AddInterceptors(provider.GetRequiredService<SlowCommandInterceptor>());
 
             if (audited)
             {

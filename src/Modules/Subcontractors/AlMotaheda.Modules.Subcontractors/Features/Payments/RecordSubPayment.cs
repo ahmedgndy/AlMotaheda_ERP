@@ -173,9 +173,15 @@ internal static class RecordSubPayment
                 return notPayable;
             }
         }
-        else if (!WorkRules.FitsContractValue(contract.Value, paid + reserved, amount.Value))
+        else
         {
-            return SubcontractorsProblems.OverValue(Math.Max(0, contract.Value - paid - reserved));
+            // Cash an engineer already handed over from custody, still waiting for review, is money paid on the
+            // contract too: without it Finance could pay the same value again (engineering audit 2026-12-13).
+            var pendingCash = await SubPaymentRequests.PendingCashAsync(db, contractId, null, cancellationToken);
+            if (!WorkRules.FitsContractValue(contract.Value, paid + reserved + pendingCash, amount.Value))
+            {
+                return SubcontractorsProblems.OverValue(Math.Max(0, contract.Value - paid - reserved - pendingCash));
+            }
         }
 
         PaymentRequestRef created;

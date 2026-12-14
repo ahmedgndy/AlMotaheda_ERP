@@ -32,7 +32,9 @@ internal sealed class WorkerPaymentSource(
 
         var payable = await WorkerPaymentQueries.PayableLines(joined, workerId).ToListAsync(cancellationToken);
         var paidParts = await WorkerPaymentQueries.PaidParts(joined, workerId).ToListAsync(cancellationToken);
-        var owed = PaymentFifo.Settle(payable, paidParts).ToDictionary(line => line.LineId, line => line.Outstanding);
+        // Days a pending weekly settlement holds (cash already paid on site) are taken, as when the request was made.
+        var settling = await Features.Settlements.SettlementQueries.HeldParts(joined, payable.Select(line => line.LineId).ToList()).ToListAsync(cancellationToken);
+        var owed = PaymentFifo.Settle(payable, paidParts.Concat(settling)).ToDictionary(line => line.LineId, line => line.Outstanding);
 
         foreach (var line in settlement.Lines)
         {

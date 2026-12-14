@@ -428,6 +428,13 @@ internal static class CustodyEndpoints
             return ProjectProblems.TryAgainLater();
         }
 
+        // A twin of this request (a retry sent while the first was still running) may have been saved while we waited
+        // for the lock: it already took the cash, so answer with it rather than "more than the custody holds".
+        if (await RepeatAsync(db, projectId, idempotencyKey, cancellationToken) is { } twin)
+        {
+            return twin.HolderUserId == holderUserId && twin.Amount == amount ? TypedResults.Ok(twin) : CoreProblems.KeyUsedElsewhere();
+        }
+
         var balance = await CustodyQueries.BalanceAsync(db, holderUserId, cancellationToken);
         if (amount > balance)
         {

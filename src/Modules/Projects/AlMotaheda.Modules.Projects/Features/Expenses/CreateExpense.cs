@@ -169,6 +169,13 @@ internal static class CreateExpense
             : CustodySpend.None;
         if (custody.Problem is not null)
         {
+            // A twin of this save (a retry sent while the first was still running) may have been saved while we waited
+            // for the custody lock: it spent the cash, so answer with it rather than "more than the custody holds".
+            if (idempotencyKey is { } twinKey && await RepeatAsync(db, users, projectId, caller, twinKey, log, cancellationToken) is { } twin)
+            {
+                return twin;
+            }
+
             log.ActionRefused(caller.UserId, nameof(CreateExpense), "more than the custody holds (S13)");
             return custody.Problem;
         }

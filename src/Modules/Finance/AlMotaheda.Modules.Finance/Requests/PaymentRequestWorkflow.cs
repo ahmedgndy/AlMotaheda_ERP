@@ -195,6 +195,11 @@ internal sealed class PaymentRequestWorkflow(
                 return new StepOutcome(FinanceProblems.TryAgainLater());
             }
 
+            if (await Features.Custody.TreasuryQueries.BeforeOpeningAsync(db, account, paidOn, cancellationToken) is { } opening)
+            {
+                return new StepOutcome(FinanceProblems.BeforeTreasuryOpening(opening));
+            }
+
             if (await db.TreasuryAccounts.AsNoTracking().SingleOrDefaultAsync(candidate => candidate.Account == account, cancellationToken) is { OpeningSetAt: not null } treasury
                 && (await Features.Custody.TreasuryQueries.FiguresAsync(db, treasury, cancellationToken)).Available is var available && request.Amount > available)
             {

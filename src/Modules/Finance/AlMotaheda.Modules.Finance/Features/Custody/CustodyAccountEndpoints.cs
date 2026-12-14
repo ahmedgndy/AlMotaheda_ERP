@@ -101,14 +101,12 @@ internal sealed class CustodyAccountViews(FinanceDbContext db, CustodyLedgers le
     {
         var people = await users.FindAsync(
             accounts.SelectMany(account => new[] { account.HolderUserId, account.OpenedBy, account.ClosedBy }).OfType<int>().Distinct().ToList(), cancellationToken);
-        var views = new List<CustodyAccountView>();
-        foreach (var account in accounts)
-        {
-            var figures = MaySee(caller, account) ? await ledgers.FiguresAsync(account, cancellationToken) : null;
-            views.Add(View(account, figures, people, await ledgers.LastPeriodEndAsync(account.Id, cancellationToken)));
-        }
-
-        return views;
+        // Every account's figures and last close in a few grouped queries, not five per account.
+        var figures = await ledgers.FiguresAsync(accounts.Where(account => MaySee(caller, account)).ToList(), cancellationToken);
+        var closes = await ledgers.LastPeriodEndsAsync(accounts.Select(account => account.Id).ToList(), cancellationToken);
+        return accounts
+            .Select(account => View(account, figures.GetValueOrDefault(account.Id), people, closes.TryGetValue(account.Id, out var last) ? last : null))
+            .ToList();
     }
 
     /// <summary>The most lines a person's custody statement returns at once (newest kept).</summary>

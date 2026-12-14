@@ -149,11 +149,7 @@ internal static class CustodyTransferEndpoints
 
         var totalCount = await query.CountAsync(cancellationToken);
         var rows = await query.OrderByDescending(transfer => transfer.Id).Skip((page - 1) * pageSize).Take(pageSize).Include(transfer => transfer.Events).ToListAsync(cancellationToken);
-        var items = new List<CustodyTransferView>();
-        foreach (var transfer in rows)
-        {
-            items.Add(await workflow.ViewAsync(transfer, caller, cancellationToken));
-        }
+        var items = (await workflow.ViewsAsync(rows, caller, cancellationToken)).ToList();
 
         return TypedResults.Ok(new ListResponse(items, page, pageSize, totalCount, counts.ToDictionary(entry => entry.Key.ToString(), entry => entry.Count)));
     }

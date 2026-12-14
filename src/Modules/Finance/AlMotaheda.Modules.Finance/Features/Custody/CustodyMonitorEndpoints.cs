@@ -148,14 +148,16 @@ internal static class CustodyMonitorEndpoints
         }
 
         var accounts = await query.OrderBy(account => account.Kind).ThenBy(account => account.Id).ToListAsync(cancellationToken);
+        if (projectId is { } project)
+        {
+            accounts = accounts.Where(account => ProjectOf(account) == project).ToList();
+        }
+
+        var batch = await BatchAsync(accounts, ledgers, db, cancellationToken);
         var rows = new List<CustodyMonitorRow>();
         foreach (var account in accounts)
         {
-            var row = await RowAsync(account, first, last, ledgers, db, cancellationToken);
-            if (projectId is { } project && row.ProjectId != project)
-            {
-                continue;
-            }
+            var row = await RowAsync(account, first, last, batch, ledgers, cancellationToken);
 
             if (attention && row.PendingCount == 0 && row.UnsupportedCount == 0 && row.Owed == 0 && row.OpenTransfers == 0)
             {
@@ -212,7 +214,7 @@ internal static class CustodyMonitorEndpoints
             return FinanceProblems.CustodyAccountNotFound();
         }
 
-        var row = await RowAsync(account, first, last, ledgers, db, cancellationToken);
+        var row = await RowAsync(account, first, last, await BatchAsync([account], ledgers, db, cancellationToken), ledgers, cancellationToken);
         var statement = await ledgers.StatementPageAsync(account, from is null ? null : first, to is null ? null : last, page, pageSize, cancellationToken);
         var transfers = await db.CustodyTransfers.AsNoTracking()
             .Where(transfer => (transfer.SourceAccountId == accountId || transfer.DestinationAccountId == accountId)
@@ -263,20 +265,35 @@ internal static class CustodyMonitorEndpoints
         return (first, last);
     }
 
-    private static async Task<CustodyMonitorRow> RowAsync(CustodyAccount account, DateOnly from, DateOnly to, CustodyLedgers ledgers, FinanceDbContext db, CancellationToken cancellationToken)
+    private static int? ProjectOf(CustodyAccount account) => account.Kind == CustodyAccountKinds.EngineerProject ? account.ReferenceId : null;
+
+    /// <summary>What every row needs, for all the listed accounts at once (a few grouped queries, not four per account).</summary>
+    private sealed record MonitorBatch(IReadOnlyDictionary<int, CustodyFigures> Figures, IReadOnlyDictionary<int, DateOnly> PeriodEnds, IReadOnlyDictionary<int, int> OpenTransfers);
+
+    private static async Task<MonitorBatch> BatchAsync(IReadOnlyList<CustodyAccount> accounts, CustodyLedgers ledgers, FinanceDbContext db, CancellationToken cancellationToken)
     {
-        var figures = await ledgers.FiguresAsync(account, cancellationToken);
+        var ids = accounts.Select(account => account.Id).ToList();
+        var open = await db.CustodyTransfers.AsNoTracking()
+            .Where(transfer => transfer.Status == CustodyTransferStatus.Requested || transfer.Status == CustodyTransferStatus.Approved || transfer.Status == CustodyTransferStatus.Disbursed)
+            .Where(transfer => (transfer.SourceAccountId != null && ids.Contains(transfer.SourceAccountId.Value))
+                               || (transfer.DestinationAccountId != null && ids.Contains(transfer.DestinationAccountId.Value)))
+            .Select(transfer => new { transfer.SourceAccountId, transfer.DestinationAccountId })
+            .ToListAsync(cancellationToken);
+        var counts = ids.ToDictionary(id => id, id => open.Count(transfer => transfer.SourceAccountId == id || transfer.DestinationAccountId == id));
+        return new MonitorBatch(await ledgers.FiguresAsync(accounts, cancellationToken), await ledgers.LastPeriodEndsAsync(ids, cancellationToken), counts);
+    }
+
+    private static async Task<CustodyMonitorRow> RowAsync(CustodyAccount account, DateOnly from, DateOnly to, MonitorBatch batch, CustodyLedgers ledgers, CancellationToken cancellationToken)
+    {
+        var figures = batch.Figures[account.Id];
         var activity = await ledgers.ActivityAsync(account, from, to, cancellationToken);
-        var openTransfers = await db.CustodyTransfers.AsNoTracking().CountAsync(
-            transfer => (transfer.SourceAccountId == account.Id || transfer.DestinationAccountId == account.Id)
-                        && (transfer.Status == CustodyTransferStatus.Requested || transfer.Status == CustodyTransferStatus.Approved || transfer.Status == CustodyTransferStatus.Disbursed),
-            cancellationToken);
-        var projectId = account.Kind == CustodyAccountKinds.EngineerProject ? account.ReferenceId : null;
+        var openTransfers = batch.OpenTransfers.GetValueOrDefault(account.Id);
+        var projectId = ProjectOf(account);
         return new CustodyMonitorRow(
             account.Id, account.Number, account.Kind, CustodyAccountViews.LedgerOwnerOf(account.Kind), account.HolderUserId, null, null, account.ReferenceId, projectId,
             account.NameAr, account.NameEn, account.Status.ToString(),
             figures.Posted, figures.Pending, activity.PendingCount, figures.Reserved, figures.InTransit, figures.Available, Math.Max(0, -figures.Posted),
             activity.Received, activity.Returned, activity.TransferredOut, activity.Spent, activity.Unsupported, activity.UnsupportedCount, openTransfers,
-            activity.LastEntryDate, await ledgers.LastPeriodEndAsync(account.Id, cancellationToken), $"/api/custody-monitor/{account.Id}");
+            activity.LastEntryDate, batch.PeriodEnds.TryGetValue(account.Id, out var lastClose) ? lastClose : null, $"/api/custody-monitor/{account.Id}");
     }
 }

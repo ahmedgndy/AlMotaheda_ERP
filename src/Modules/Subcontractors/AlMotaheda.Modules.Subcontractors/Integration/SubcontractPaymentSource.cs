@@ -50,7 +50,9 @@ internal sealed class SubcontractPaymentSource(
         var ceiling = contract.Model == ContractModel.OpenAccount
             ? await OpenAccounts.ApprovedWorkAsync(joined, line.RecordId, cancellationToken)
             : contract.Value;
-        if (!WorkRules.FitsContractValue(ceiling, paid, settlement.Amount))
+        // Custody cash already handed over and waiting for review counts as paid: Finance never pays it again.
+        var pendingCash = await SubPaymentRequests.PendingCashAsync(joined, line.RecordId, null, cancellationToken);
+        if (!WorkRules.FitsContractValue(ceiling, paid + pendingCash, settlement.Amount))
         {
             throw new PaymentNotPayableException(contract.Model == ContractModel.OpenAccount
                 ? "The payment is more than the approved work still unpaid on this account."

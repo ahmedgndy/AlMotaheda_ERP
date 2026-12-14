@@ -146,8 +146,8 @@ internal static class CustodyFundingEndpoints
         }
 
         var seesBalances = caller.SeesAllCustody || caller.SeesAmounts;
-        var mine = new List<FundingAccountView>();
-        var providers = new List<FundingAccountView>();
+        var mine = new List<CustodyAccount>();
+        var providers = new List<CustodyAccount>();
         foreach (var account in accounts)
         {
             var isMine = account.HolderUserId == caller.UserId;
@@ -156,11 +156,15 @@ internal static class CustodyFundingEndpoints
                 continue;
             }
 
-            var available = isMine || seesBalances ? (await ledgers.FiguresAsync(account, cancellationToken)).Available : (decimal?)null;
-            (isMine ? mine : providers).Add(View(account, holders[account.HolderUserId!.Value], available));
+            (isMine ? mine : providers).Add(account);
         }
 
-        return TypedResults.Ok(new ProvidersResponse(mine, providers, seesBalances));
+        // The balances of the listed accounts in a few grouped queries, not five per account.
+        var figures = await ledgers.FiguresAsync(seesBalances ? [.. mine, .. providers] : mine, cancellationToken);
+        FundingAccountView ViewOf(CustodyAccount account) =>
+            View(account, holders[account.HolderUserId!.Value], figures.TryGetValue(account.Id, out var known) ? known.Available : null);
+
+        return TypedResults.Ok(new ProvidersResponse(mine.Select(ViewOf).ToList(), providers.Select(ViewOf).ToList(), seesBalances));
     }
 
     internal static FundingAccountView View(CustodyAccount account, UserSummary holder, decimal? available) => new(
@@ -386,11 +390,7 @@ internal static class CustodyFundingEndpoints
 
         var totalCount = await query.CountAsync(cancellationToken);
         var rows = await query.OrderByDescending(transfer => transfer.Id).Skip((page - 1) * pageSize).Take(pageSize).Include(transfer => transfer.Events).ToListAsync(cancellationToken);
-        var items = new List<CustodyTransferView>();
-        foreach (var transfer in rows)
-        {
-            items.Add(await workflow.ViewAsync(transfer, caller, cancellationToken));
-        }
+        var items = (await workflow.ViewsAsync(rows, caller, cancellationToken)).ToList();
 
         var toDecide = await toMe.Where(transfer => transfer.Status == CustodyTransferStatus.Requested)
             .GroupBy(_ => 1).Select(group => new { Count = group.Count(), Amount = group.Sum(transfer => transfer.Amount) }).SingleOrDefaultAsync(cancellationToken);

@@ -250,6 +250,38 @@ public sealed class PettyExpenseTests(SqlServerFixture database)
     }
 
     [DatabaseFact]
+    public async Task A_retry_sent_while_the_first_save_still_runs_answers_with_it_even_when_the_custody_is_now_empty()
+    {
+        // Engineering audit 2026-12-13: the twin of a save that spends (or returns) the whole custody waited for the
+        // custody lock, then found the cash gone and answered "custody_insufficient"; the app marked the entry for
+        // correction and re-entering it recorded it twice. Under the lock the twin now answers with the first.
+        await using var api = await ProjectsApi.StartAsync(database, new Dictionary<string, string?> { ["Projects:CustodyBalanceCheck"] = "Block" });
+        var team = await api.TeamAsync("BDR-PET-TWN");
+        for (var round = 0; round < 4; round++)
+        {
+            await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 100m);
+            var body = PettyBody(100m, key: Guid.NewGuid());
+            var twins = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => api.SendAsync(HttpMethod.Post, $"/api/projects/{team.ProjectId}/expenses", team.Engineer, body)));
+            Assert.All(twins, twin => Assert.True(twin.IsSuccessStatusCode, $"round {round}: {(int)twin.StatusCode}"));
+            Assert.Single((await Task.WhenAll(twins.Select(Json))).Select(twin => twin.Id()).Distinct());
+        }
+
+        Assert.Equal(4, await api.QueryAsync(db => db.ProjectExpenses.CountAsync(expense => expense.ProjectId == team.ProjectId)));
+        Assert.Equal(0m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
+
+        for (var round = 0; round < 4; round++)
+        {
+            await api.FundAsync(team.Engineer, team.Executive, team.ProjectId, 50m);
+            var key = Guid.NewGuid();
+            var twins = await Task.WhenAll(Enumerable.Range(0, 3).Select(_ => api.ReturnAsync(team.Accountant, team.ProjectId, team.EngineerId, 50m, key)));
+            Assert.All(twins, twin => Assert.True(twin.IsSuccessStatusCode, $"return round {round}: {(int)twin.StatusCode}"));
+        }
+
+        Assert.Equal(4, await api.QueryAsync(db => db.CustodyEntries.CountAsync(entry => entry.ProjectId == team.ProjectId && entry.Kind == CustodyEntryKind.Return)));
+        Assert.Equal(0m, await api.BalanceAsync(team.Accountant, team.ProjectId, team.EngineerId));
+    }
+
+    [DatabaseFact]
     public async Task The_reviewers_hear_of_a_petty_expense_and_the_engineer_hears_the_decision_once_and_truly()
     {
         await using var api = await ProjectsApi.StartAsync(database);

@@ -29,6 +29,7 @@ internal static class FinanceProblems
     public const string BatchClosed = "batch_closed";
     public const string NotTheHolder = "not_the_holder";
     public const string AlreadyPosted = "already_posted";
+    public const string BeforeOpeningDate = "before_opening_date";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -90,6 +91,10 @@ internal static class FinanceProblems
     public static ProblemHttpResult NotEnoughTreasury(decimal available, decimal amount) =>
         // Never the figure: whoever asks or pays out may not see what the Executive holds (issue 2).
         Conflict(TreasuryInsufficient, $"The treasury account doesn't have {amount:0.00} available.");
+
+    /// <summary>The treasury balance counts entries from the opening date on: an earlier movement would never show.</summary>
+    public static ProblemHttpResult BeforeTreasuryOpening(DateOnly openingDate) =>
+        Conflict(BeforeOpeningDate, $"The date can't be before the treasury account's opening date ({openingDate:yyyy-MM-dd}).");
 
     public static ProblemHttpResult CustodyIsBusy() =>
         ApiProblem.Create(StatusCodes.Status503ServiceUnavailable, CustodyBusy, "This custody is being updated by someone else. Try again in a moment.");
