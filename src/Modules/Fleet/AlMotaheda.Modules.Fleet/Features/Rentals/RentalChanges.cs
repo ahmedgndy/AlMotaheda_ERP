@@ -5,6 +5,7 @@ using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Fleet.Common;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Data.Configurations;
+using AlMotaheda.Modules.Fleet.Features.Reviews;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -12,6 +13,7 @@ using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 
@@ -93,14 +95,18 @@ internal static class RequestRentalCharge
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment-rentals/{agreementId:int}/charges", HandleAsync)
-            .RequirePermission(FleetPermissions.Module, PermissionAction.Edit)
             .WithName("RequestEquipmentRentalCharge")
-            .WithSummary("Ask to add an extra charge to a rental (amount and reason; waits for approval)");
+            .WithSummary("Ask to add an extra charge to a rental (amount and reason; waits for its stage-3 review). Equipment Create or Edit on a usage-billed rental; Edit on an older one");
 
     internal static async Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId, int agreementId, Request request, HttpContext httpContext, FleetDbContext db, IProjectAccess access, IUserDirectory users,
         ISupplierDirectory suppliers, IProjectItems projectItems, CompanyClock clock, FleetLog log, IExecutiveCheck executives, CancellationToken cancellationToken)
     {
+        if (FleetCaller.From(httpContext.User) is not { } caller || !caller.CanRecordCosts)
+        {
+            return ApiProblem.ForbiddenResult("Adding a charge needs equipment Create or Edit.");
+        }
+
         var errors = new ValidationErrors();
         var amount = NumberInput.RequiredMoney(request.Amount, errors, "amount", "The amount");
         var chargeType = Input.OptionalName<ChargeType>(request.ChargeType, errors, "chargeType");
@@ -110,14 +116,29 @@ internal static class RequestRentalCharge
         return await RentalChangeRequest.HandleAsync(
             RentalChangeKind.Charge, projectId, agreementId, request.IdempotencyKey, request.Reason, errors, httpContext, db, access, users, suppliers,
             projectItems, clock, log,
-            (_, change) =>
+            (terms, change) =>
             {
+                // An older (invoice-billed) rental's charges stay with equipment Edit.
+                if (terms.RateBasis is not null && !caller.Can(PermissionAction.Edit))
+                {
+                    return ApiProblem.ForbiddenResult("Adding a charge to this rental needs equipment Edit.");
+                }
+
                 change.Amount = amount!.Value;
                 change.ChargeType = chargeType;
                 return null;
             },
             cancellationToken,
-            token => FleetExecutive.IsActiveAsync(httpContext.User, executives, token));
+            // Counts at once only when the machine's registration (stage 1) is approved (the review keeps its order).
+            async token => await StagesApprovedAsync(db, agreementId, token) && await FleetExecutive.IsActiveAsync(httpContext.User, executives, token));
+    }
+
+    internal static async Task<bool> StagesApprovedAsync(FleetDbContext db, int agreementId, CancellationToken cancellationToken)
+    {
+        var registration = await db.EquipmentRentalAgreements.AsNoTracking().Where(agreement => agreement.Id == agreementId)
+            .Select(agreement => (StageStatus?)db.Equipment.Where(machine => machine.Id == agreement.EquipmentId).Select(machine => machine.RegistrationStatus).First())
+            .SingleOrDefaultAsync(cancellationToken);
+        return registration == StageStatus.Approved;
     }
 }
 
@@ -340,6 +361,27 @@ internal static class RentalChangeDecisionFlow
             return terms is null ? FleetProblems.RentalNotFound() : FleetProblems.RentalChangeNotFound();
         }
 
+        // A charge is money (stage 3, owner request 2026-12-14): an Accountant or an Executive decides it, after the
+        // machine's registration (stage 1). A charge is an amount, not a rate, so it has no price stage of its own.
+        if (change.Kind == RentalChangeKind.Charge && terms.RateBasis is null)
+        {
+            if (!await ReviewRules.IsFinancialReviewerAsync(caller, httpContext.User, httpContext.RequestServices.GetRequiredService<IExecutiveCheck>(), cancellationToken))
+            {
+                log.ActionRefused(caller.UserId, $"Decide{outcome}RentalChange", "not an Accountant or active Executive");
+                return FleetProblems.FinancialReviewerOnly();
+            }
+
+            if (change.Status != RentalChangeStatus.Requested)
+            {
+                return await ReviewRules.AlreadyDecidedAsync(db, users, ReviewStage.Charge, changeId, change.Status.ToString(), cancellationToken);
+            }
+
+            if (outcome == RentalChangeStatus.Approved && !await RequestRentalCharge.StagesApprovedAsync(db, agreementId, cancellationToken))
+            {
+                return FleetProblems.StageWaiting(ReviewStage.Registration);
+            }
+        }
+
         var rule = terms.Changes.Single(candidate => candidate.Id == changeId);
         switch (RentalAgreementRules.Decide(terms, rule, change.RequestedBy, caller.UserId))
         {
@@ -356,6 +398,12 @@ internal static class RentalChangeDecisionFlow
 
         change.Decide(outcome, caller.UserId, clock.UtcNow, note);
         db.Entry(change).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion!;
+        if (change.Kind == RentalChangeKind.Charge && terms.RateBasis is null)
+        {
+            var equipmentId = await db.EquipmentRentalAgreements.Where(agreement => agreement.Id == agreementId).Select(agreement => agreement.EquipmentId).SingleAsync(cancellationToken);
+            ReviewHistory.Add(db, ReviewStage.Charge, change.Id, equipmentId, agreementId, projectId,
+                outcome == RentalChangeStatus.Approved ? ReviewAction.Approved : ReviewAction.Rejected, caller, clock.UtcNow, note, log);
+        }
         try
         {
             await db.SaveChangesAsync(cancellationToken);

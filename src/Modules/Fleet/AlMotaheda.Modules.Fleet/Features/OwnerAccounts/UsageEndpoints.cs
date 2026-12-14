@@ -8,6 +8,7 @@ using AlMotaheda.Modules.Fleet.Common;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Data.Configurations;
 using AlMotaheda.Modules.Fleet.Features.Costs;
+using AlMotaheda.Modules.Fleet.Features.Reviews;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -26,9 +27,11 @@ namespace AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 /// </summary>
 internal static class UsageEndpoints
 {
+    /// <param name="PriceItemId">The Price Control item the rate is priced by; the rental's own item when left out.</param>
+    /// <param name="Rate">The rate per unit: an approved price, or a proposal with <paramref name="PriceReason"/>; the rental's agreed rate when left out.</param>
     internal sealed record UsageRequest(
         Guid? IdempotencyKey, string? WorkDate, string? OperatorName, decimal? Quantity, int? Hours, int? Minutes, decimal? MeterStart, decimal? MeterEnd,
-        string? Notes);
+        string? Notes, int? PriceItemId = null, decimal? Rate = null, string? PriceReason = null);
 
     internal sealed record FuelRequest(
         Guid? IdempotencyKey, string? FuelDate, decimal? Liters, decimal? PricePerLiter, string? SuppliedBy, string? PaidBy, bool? IncludedInRate,
@@ -37,6 +40,11 @@ internal static class UsageEndpoints
     internal sealed record DeductionRequest(Guid? IdempotencyKey, string? DeductionDate, decimal? Amount, string? Reason, string? Notes);
 
     internal sealed record ReviewRequest(string? Note, string? RowVersion);
+
+    /// <summary>A recorder's correction of returned (or rejected) work: the same fields as recording it.</summary>
+    internal sealed record UsageCorrectionRequest(
+        string? WorkDate, string? OperatorName, decimal? Quantity, int? Hours, int? Minutes, decimal? MeterStart, decimal? MeterEnd, string? Notes, string? RowVersion,
+        int? PriceItemId = null, decimal? Rate = null, string? PriceReason = null);
 
     public static void Map(IEndpointRouteBuilder api)
     {
@@ -47,9 +55,14 @@ internal static class UsageEndpoints
             .WithName("GetEquipmentRentalAccount")
             .WithSummary("A usage-billed rental's work, fuel, deductions and payments, with its balance and what may be paid now (money with See money)");
 
+        api.MapGet("/equipment-rate-items", RateItemsAsync)
+            .RequireAnyPermission((FleetPermissions.Module, PermissionAction.View), (FleetPermissions.Module, PermissionAction.Create))
+            .WithName("ListEquipmentRateItems")
+            .WithSummary("The Price Control items of equipment rental (\"Excavator daily rate\", per Day) with the approved price in force on a date (default today): what an operation's rate is picked from or proposed against");
+
         api.MapPost(agreement + "/usage", RecordUsageAsync)
             .WithName("RecordEquipmentUsage")
-            .WithSummary("Record a machine's work in the agreement's pricing method (days, half-days, hours+minutes, trips, units, or the fixed amount); the rate is frozen on the entry");
+            .WithSummary("Record a machine's work in the agreement's pricing method (days, half-days, hours+minutes, trips, units, or the fixed amount) at a rate priced by its Price Control item (priceItemId, rate; priceReason for a rate that is not an approved price, which opens a price case). The rate and amount are frozen on the entry");
 
         api.MapPost(agreement + "/fuel", RecordFuelAsync)
             .WithName("RecordEquipmentFuel")
@@ -62,29 +75,73 @@ internal static class UsageEndpoints
         foreach (var kind in new[] { "usage", "fuel", "deductions" })
         {
             api.MapPost($"{agreement}/{kind}/{{recordId:int}}/approve", (int projectId, int agreementId, int recordId, ReviewRequest request, HttpContext httpContext,
-                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-                    ReviewAsync(kind, RecordStatus.Approved, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, clock, log, cancellationToken))
+                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, CompanyClock clock, FleetLog log,
+                    CancellationToken cancellationToken) =>
+                    ReviewAsync(kind, RecordStatus.Approved, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, executives, clock, log, cancellationToken))
                 .RequirePermission(FleetPermissions.Module, PermissionAction.Approve)
                 .WithName($"ApproveEquipment{Name(kind)}")
-                .WithSummary($"Approve a {kind} record (equipment Approve, not the recorder). 409 own_record");
+                .WithSummary($"Stage 3: approve a {kind} record (an Accountant or Executive, not the recorder; first decision is final; stages 1 and 2 approved first). 403 financial_reviewer_required; 409 own_record, already_decided, earlier_stage_pending");
 
             api.MapPost($"{agreement}/{kind}/{{recordId:int}}/reject", (int projectId, int agreementId, int recordId, ReviewRequest request, HttpContext httpContext,
-                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-                    ReviewAsync(kind, RecordStatus.Rejected, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, clock, log, cancellationToken))
+                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, CompanyClock clock, FleetLog log,
+                    CancellationToken cancellationToken) =>
+                    ReviewAsync(kind, RecordStatus.Rejected, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, executives, clock, log, cancellationToken))
                 .RequirePermission(FleetPermissions.Module, PermissionAction.Approve)
                 .WithName($"RejectEquipment{Name(kind)}")
-                .WithSummary($"Reject a {kind} record with a note (equipment Approve, not the recorder)");
+                .WithSummary($"Stage 3: reject a {kind} record with a reason (an Accountant or Executive, not the recorder)");
 
             api.MapPost($"{agreement}/{kind}/{{recordId:int}}/reverse", (int projectId, int agreementId, int recordId, ReviewRequest request, HttpContext httpContext,
-                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, CompanyClock clock, FleetLog log, CancellationToken cancellationToken) =>
-                    ReviewAsync(kind, RecordStatus.Reversed, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, clock, log, cancellationToken))
+                    FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, CompanyClock clock, FleetLog log,
+                    CancellationToken cancellationToken) =>
+                    ReviewAsync(kind, RecordStatus.Reversed, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, executives, clock, log, cancellationToken))
                 .RequirePermission(FleetPermissions.Module, PermissionAction.Approve)
                 .WithName($"ReverseEquipment{Name(kind)}")
                 .WithSummary($"Reverse an approved {kind} record with a reason (audited; it stops counting). 409 would_overpay when the owner was already paid for it");
         }
     }
 
+    /// <summary>Stage 3 for usage only: return it to its recorder for correction, and the recorder's correction.</summary>
+    public static void MapCorrections(IEndpointRouteBuilder api)
+    {
+        const string usage = "/projects/{projectId:int}/equipment-rentals/{agreementId:int}/usage/{recordId:int}";
+        api.MapPost(usage + "/return", (int projectId, int agreementId, int recordId, ReviewRequest request, HttpContext httpContext,
+                FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, CompanyClock clock, FleetLog log,
+                CancellationToken cancellationToken) =>
+                ReviewAsync("usage", RecordStatus.CorrectionRequested, projectId, agreementId, recordId, request, httpContext, db, access, users, requests, executives, clock, log,
+                    cancellationToken))
+            .RequirePermission(FleetPermissions.Module, PermissionAction.Approve)
+            .WithName("ReturnEquipmentUsage")
+            .WithSummary("Stage 3: return a usage record to its recorder for correction, with comments (an Accountant or Executive, not the recorder)");
+
+        api.MapPut(usage, CorrectUsageAsync)
+            .WithName("CorrectEquipmentUsage")
+            .WithSummary("The recorder corrects a returned or rejected usage record: it is priced again and waits for review again (equipment Create or Edit). 409 invalid_status");
+    }
+
     private static string Name(string kind) => kind switch { "usage" => "Usage", "fuel" => "Fuel", _ => "Deduction" };
+
+    /// <summary>One equipment-rental price item with its approved price on the asked date (all null when none is approved).</summary>
+    internal sealed record RateItemView(int Id, string NameAr, string NameEn, string Unit, decimal? MinPrice, decimal? MaxPrice, decimal? ReferencePrice);
+
+    /// <summary>The Price Control category of equipment rental rates (seeded "تأجير معدات").</summary>
+    internal const string RateCategory = "EquipmentRental";
+
+    internal static async Task<Results<Ok<List<RateItemView>>, ValidationProblem>> RateItemsAsync(
+        IPriceControl priceControl, CompanyClock clock, CancellationToken cancellationToken, string? date = null)
+    {
+        var errors = new ValidationErrors();
+        var day = Input.OptionalDate(date, errors, "date", "The date") ?? clock.Today;
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        var items = await priceControl.ListItemsAsync([RateCategory], day, cancellationToken);
+        return TypedResults.Ok(items
+            .Select(listing => new RateItemView(listing.Item.Id, listing.Item.NameAr, listing.Item.NameEn, listing.Item.Unit, listing.MinPrice, listing.MaxPrice,
+                listing.ReferencePrice))
+            .ToList());
+    }
 
     internal static async Task<Results<Ok<AgreementAccountView>, ProblemHttpResult>> AccountAsync(
         int projectId, int agreementId, HttpContext httpContext, FleetDbContext db, IProjectAccess access, IUserDirectory users, IPaymentRequests requests,
@@ -100,16 +157,21 @@ internal static class UsageEndpoints
             return FleetProblems.ProjectNotFound();
         }
 
-        var view = await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller.SeesMoney, caller.UserId, cancellationToken);
+        var view = await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller, cancellationToken, Prices(httpContext));
         return view is null ? FleetProblems.RentalNotFound() : TypedResults.Ok(view);
     }
 
     /// <summary>What a record form needs of its agreement, read once.</summary>
     private sealed record AgreementFacts(
-        int Id, int OwnerId, int EquipmentId, PricingMethod? Method, decimal Rate, DateOnly StartDate, DateOnly? ActualReturnDate, bool FuelIncluded);
+        int Id, int OwnerId, int EquipmentId, PricingMethod? Method, decimal Rate, DateOnly StartDate, DateOnly? ActualReturnDate, bool FuelIncluded,
+        StageStatus Registration, int? PriceItemId, string? CustomUnit, int? OwnerSupplierId, string MachineName);
 
     /// <summary>The shared checks of a record form: caller, project, agreement, date window, key, the Executive.</summary>
-    private sealed record Gate(FleetCaller Caller, AgreementFacts Agreement, bool ExecutiveNow);
+    private sealed record Gate(FleetCaller Caller, AgreementFacts Agreement, bool ExecutiveNow)
+    {
+        /// <summary>Stage 1 is approved: an Executive's own record may count at once (stage order still applies).</summary>
+        public bool RegistrationApproved => Agreement.Registration == StageStatus.Approved;
+    }
 
     private static async Task<(Gate? Gate, ProblemHttpResult? Problem)> OpenAsync(
         int projectId, int agreementId, DateOnly? date, string dateField, ValidationErrors errors, HttpContext httpContext, FleetDbContext db,
@@ -139,7 +201,11 @@ internal static class UsageEndpoints
         var agreement = await db.EquipmentRentalAgreements.AsNoTracking()
             .Where(candidate => candidate.Id == agreementId && candidate.ProjectId == projectId)
             .Select(candidate => new AgreementFacts(candidate.Id, candidate.OwnerId, candidate.EquipmentId, candidate.PricingMethod, candidate.Rate,
-                candidate.StartDate, candidate.ActualReturnDate, candidate.FuelIncluded))
+                candidate.StartDate, candidate.ActualReturnDate, candidate.FuelIncluded,
+                db.Equipment.Where(machine => machine.Id == candidate.EquipmentId).Select(machine => machine.RegistrationStatus).First(),
+                candidate.PriceItemId, candidate.CustomUnit,
+                db.EquipmentOwners.Where(owner => owner.Id == candidate.OwnerId).Select(owner => owner.LegacySupplierId).FirstOrDefault(),
+                db.Equipment.Where(machine => machine.Id == candidate.EquipmentId).Select(machine => machine.AssetNo + " " + machine.NameEn).First()))
             .SingleOrDefaultAsync(cancellationToken);
         if (agreement is null)
         {
@@ -181,12 +247,18 @@ internal static class UsageEndpoints
 
     internal static async Task<Results<Created<AgreementAccountView>, Ok<AgreementAccountView>, ValidationProblem, ProblemHttpResult>> RecordUsageAsync(
         int projectId, int agreementId, UsageRequest request, HttpContext httpContext, FleetDbContext db, IProjectAccess access, IUserDirectory users,
-        IPaymentRequests requests, IExecutiveCheck executives, IProjectDirectory directory, CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
+        IPaymentRequests requests, IExecutiveCheck executives, IProjectDirectory directory, IPriceControl priceControl, CompanyClock clock, FleetLog log,
+        CancellationToken cancellationToken)
     {
         var errors = new ValidationErrors();
         var date = Input.RequiredDate(request.WorkDate, errors, "workDate", "The work date");
         var operatorName = Input.OptionalText(request.OperatorName, EquipmentUsageConfiguration.OperatorMaxLength, errors, "operatorName", "The operator");
         var notes = Input.OptionalText(request.Notes, EquipmentUsageConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var priceReason = Input.OptionalText(request.PriceReason, EquipmentUsageConfiguration.NoteMaxLength, errors, "priceReason", "The reason");
+        if (request.Rate is <= 0)
+        {
+            errors.Add("rate", "The rate must be above zero.");
+        }
         if (request.MeterStart is < 0 || request.MeterEnd is < 0 || (request.MeterStart is { } start && request.MeterEnd is { } end && end < start))
         {
             errors.Add("meterEnd", "The closing meter reading can't be below the opening one.");
@@ -206,18 +278,26 @@ internal static class UsageEndpoints
             errors.Add(field, messages[0]);
         }
 
+        var key = request.IdempotencyKey ?? Guid.Empty;
+        if (!errors.HasErrors && await RepeatAsync(db.EquipmentUsages, key, agreementId, db, users, requests, projectId, gate.Caller, cancellationToken) is { } repeat)
+        {
+            return repeat;
+        }
+
+        // Stage 2: the rate is priced by its Price Control item (an approved price, or a proposal with its reason).
+        var (price, priceProblem) = await UsagePrice.CheckAsync(priceControl, request.PriceItemId ?? gate.Agreement.PriceItemId, request.Rate ?? gate.Agreement.Rate,
+            method, gate.Agreement.CustomUnit, measure, date, gate.Agreement.OwnerSupplierId, priceReason, errors, cancellationToken);
+        if (priceProblem is not null)
+        {
+            return priceProblem;
+        }
+
         if (errors.HasErrors)
         {
             return FleetProblems.Validation(errors);
         }
 
-        var key = request.IdempotencyKey!.Value;
-        if (await RepeatAsync(db.EquipmentUsages, key, agreementId, db, users, requests, projectId, gate.Caller, cancellationToken) is { } repeat)
-        {
-            return repeat;
-        }
-
-        var amount = UsagePricing.Amount(method, gate.Agreement.Rate, measure);
+        var amount = UsagePricing.Amount(method, price!.Rate, measure);
         if (amount <= 0)
         {
             errors.Add("quantity", "The amount comes to zero.");
@@ -252,25 +332,42 @@ internal static class UsageEndpoints
             Minutes = method == PricingMethod.Hour ? request.Minutes : null,
             MeterStart = request.MeterStart,
             MeterEnd = request.MeterEnd,
-            Rate = gate.Agreement.Rate,
             Amount = amount,
             Notes = notes,
             IdempotencyKey = key,
             RecordedAt = now,
             RecordedBy = gate.Caller.UserId,
         };
-        if (gate.ExecutiveNow)
+        UsagePrice.Apply(usage, price);
+
+        // An active Executive's own operation counts at once only at an approved price on an approved machine.
+        var atOnce = gate.ExecutiveNow && gate.RegistrationApproved && !price.IsProposal;
+        if (atOnce)
         {
             ApproveAtOnce(usage, gate.Caller.UserId, now, OwnerAccountRules.ExecutiveAtOnceNote);
         }
         else
         {
-            db.Notify(await directory.ManagerIdsAsync(projectId, cancellationToken), gate.Caller.UserId, NoticeTypes.EquipmentCostRecorded, usage, projectId,
+            // Stage 3 is financial: the Accountants and Executives review it; the project's managers are told too.
+            var finance = (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken)).Select(user => user.Id);
+            db.Notify((await directory.ManagerIdsAsync(projectId, cancellationToken)).Concat(finance), gate.Caller.UserId, NoticeTypes.EquipmentCostRecorded, usage, projectId,
                 "سجّل {actor} تشغيل معدة مؤجرة — في انتظار المراجعة.", "{actor} recorded rented-equipment work — waiting for review.");
         }
 
         db.EquipmentUsages.Add(usage);
-        if (await SaveAsync(db, transaction, EquipmentUsageConfiguration.IdempotencyKeyIndex, cancellationToken) is false)
+        if (await SaveAsync(db, transaction, EquipmentUsageConfiguration.IdempotencyKeyIndex, cancellationToken, () =>
+            {
+                ReviewHistory.Add(db, ReviewStage.Usage, usage.Id, usage.EquipmentId, agreementId, projectId, ReviewAction.Submitted, gate.Caller, now, notes, log);
+                if (atOnce)
+                {
+                    ReviewHistory.Add(db, ReviewStage.Usage, usage.Id, usage.EquipmentId, agreementId, projectId, ReviewAction.ApprovedAtOnce, gate.Caller, now,
+                        OwnerAccountRules.ExecutiveAtOnceNote, log);
+                }
+            },
+            // A price-change proposal goes to the Price Control Center in the same transaction.
+            price.IsProposal
+                ? () => UsagePrice.OpenCaseAsync(priceControl, db, usage, price, gate.Agreement.MachineName, gate.Agreement.OwnerSupplierId, gate.Caller.UserId, cancellationToken)
+                : null) is false)
         {
             return await RepeatAsync(db.EquipmentUsages, key, agreementId, db, users, requests, projectId, gate.Caller, cancellationToken)
                    ?? FleetProblems.KeyUsedElsewhere();
@@ -278,7 +375,7 @@ internal static class UsageEndpoints
 
         log.OwnerRecordSaved(gate.Caller.UserId, projectId, agreementId, "usage", usage.Id, usage.Status.ToString());
         return TypedResults.Created($"/api/projects/{projectId}/equipment-rentals/{agreementId}/account",
-            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller.SeesMoney, gate.Caller.UserId, cancellationToken))!);
+            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller, cancellationToken, Prices(httpContext)))!);
     }
 
     internal static async Task<Results<Created<AgreementAccountView>, Ok<AgreementAccountView>, ValidationProblem, ProblemHttpResult>> RecordFuelAsync(
@@ -407,13 +504,14 @@ internal static class UsageEndpoints
                 ? "Company-paid: the equipment cost is reviewed in the cost workflow."
                 : "Consumption only: no money is owed for it.");
         }
-        else if (gate.ExecutiveNow)
+        else if (gate.ExecutiveNow && gate.RegistrationApproved)
         {
             ApproveAtOnce(fuel, gate.Caller.UserId, now, OwnerAccountRules.ExecutiveAtOnceNote);
         }
 
         db.EquipmentFuelRecords.Add(fuel);
-        if (await SaveAsync(db, transaction, EquipmentFuelRecordConfiguration.IdempotencyKeyIndex, cancellationToken) is false)
+        if (await SaveAsync(db, transaction, EquipmentFuelRecordConfiguration.IdempotencyKeyIndex, cancellationToken, () =>
+                ReviewSteps.Recorded(db, ReviewStage.Fuel, fuel, fuel.EquipmentId, projectId, gate.Caller, now, notes, log)) is false)
         {
             return await RepeatAsync(db.EquipmentFuelRecords, key, agreementId, db, users, requests, projectId, gate.Caller, cancellationToken)
                    ?? FleetProblems.KeyUsedElsewhere();
@@ -421,7 +519,7 @@ internal static class UsageEndpoints
 
         log.OwnerRecordSaved(gate.Caller.UserId, projectId, agreementId, "fuel:" + posting, fuel.Id, fuel.Status.ToString());
         return TypedResults.Created($"/api/projects/{projectId}/equipment-rentals/{agreementId}/account",
-            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller.SeesMoney, gate.Caller.UserId, cancellationToken))!);
+            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller, cancellationToken, Prices(httpContext)))!);
     }
 
     internal static async Task<Results<Created<AgreementAccountView>, Ok<AgreementAccountView>, ValidationProblem, ProblemHttpResult>> RecordDeductionAsync(
@@ -490,7 +588,8 @@ internal static class UsageEndpoints
         }
 
         db.EquipmentDeductions.Add(deduction);
-        if (await SaveAsync(db, transaction, EquipmentDeductionConfiguration.IdempotencyKeyIndex, cancellationToken) is false)
+        if (await SaveAsync(db, transaction, EquipmentDeductionConfiguration.IdempotencyKeyIndex, cancellationToken, () =>
+                ReviewSteps.Recorded(db, ReviewStage.Deduction, deduction, deduction.EquipmentId, projectId, gate.Caller, now, reason, log)) is false)
         {
             return await RepeatAsync(db.EquipmentDeductions, key, agreementId, db, users, requests, projectId, gate.Caller, cancellationToken)
                    ?? FleetProblems.KeyUsedElsewhere();
@@ -498,13 +597,17 @@ internal static class UsageEndpoints
 
         log.OwnerRecordSaved(gate.Caller.UserId, projectId, agreementId, deduction.OverAuthorized ? "deduction:over" : "deduction", deduction.Id, deduction.Status.ToString());
         return TypedResults.Created($"/api/projects/{projectId}/equipment-rentals/{agreementId}/account",
-            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller.SeesMoney, gate.Caller.UserId, cancellationToken))!);
+            (await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller, cancellationToken, Prices(httpContext)))!);
     }
 
-    /// <summary>Approve, reject or reverse a usage, fuel or deduction record, under the owner's lock.</summary>
+    /// <summary>
+    /// Approve, reject, return (usage) or reverse a usage, fuel or deduction record, under the owner's lock. Stage 3 is
+    /// financial: an Accountant or an active Executive with equipment Approve, never the recorder, once. Approval waits
+    /// for stages 1 and 2 and prices the work at the agreement's approved rate (frozen from then on).
+    /// </summary>
     internal static async Task<Results<Ok<AgreementAccountView>, ValidationProblem, ProblemHttpResult>> ReviewAsync(
         string kind, RecordStatus outcome, int projectId, int agreementId, int recordId, ReviewRequest request, HttpContext httpContext, FleetDbContext db,
-        IProjectAccess access, IUserDirectory users, IPaymentRequests requests, CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
+        IProjectAccess access, IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -532,6 +635,14 @@ internal static class UsageEndpoints
             return FleetProblems.CompletedProject();
         }
 
+        // Stage 3 is financial: an Accountant or an active Executive (checked after the project, which a caller who
+        // can't see it never learns exists).
+        if (!await ReviewRules.IsFinancialReviewerAsync(caller, httpContext.User, executives, cancellationToken))
+        {
+            log.ActionRefused(caller.UserId, $"Review{Name(kind)}", "not an Accountant or active Executive");
+            return FleetProblems.FinancialReviewerOnly();
+        }
+
         var ownerId = await db.EquipmentRentalAgreements.Where(agreement => agreement.Id == agreementId && agreement.ProjectId == projectId)
             .Select(agreement => (int?)agreement.OwnerId).SingleOrDefaultAsync(cancellationToken);
         if (ownerId is null)
@@ -545,6 +656,15 @@ internal static class UsageEndpoints
             return FleetProblems.TryAgainLater();
         }
 
+        // Read under the lock: the terms in force now and where stage 1 stands.
+        var terms = await db.EquipmentRentalAgreements.AsNoTracking().Where(agreement => agreement.Id == agreementId)
+            .Select(agreement => new
+            {
+                agreement.PricingMethod,
+                Registration = db.Equipment.Where(machine => machine.Id == agreement.EquipmentId).Select(machine => machine.RegistrationStatus).First(),
+            })
+            .SingleAsync(cancellationToken);
+
         IReviewedRecord? record = kind switch
         {
             "usage" => await db.EquipmentUsages.SingleOrDefaultAsync(row => row.Id == recordId && row.AgreementId == agreementId, cancellationToken),
@@ -556,19 +676,43 @@ internal static class UsageEndpoints
             return FleetProblems.NotFound(kind == "deductions" ? "deduction" : kind + " record");
         }
 
+        var stage = StageOf(kind);
         var decision = outcome == RecordStatus.Reversed ? OwnerAccountRules.Reverse(record.Status) : OwnerAccountRules.Decide(record.Status, record.RecordedBy, caller.UserId);
         switch (decision)
         {
             case ReviewDecision.OwnRecord:
+                log.ActionRefused(caller.UserId, $"Review{Name(kind)}", "deciding own record");
                 return FleetProblems.ReviewerIsRecorder();
+            case ReviewDecision.WrongStatus when outcome != RecordStatus.Reversed && record.DecidedBy is { } decider:
+            {
+                // The first decision is final: the second reviewer is told who decided and when.
+                var people = await Lookups.UsersAsync(users, [decider], cancellationToken);
+                var last = await ReviewRules.LastDecisionAsync(db, stage, recordId, cancellationToken);
+                var person = FleetPerson.From(decider, people);
+                return FleetProblems.DecidedAlready(record.Status.ToString(), person.NameEn.Length > 0 ? person.NameEn : person.NameAr, last?.Role, record.DecidedAt);
+            }
             case ReviewDecision.WrongStatus:
                 return FleetProblems.WrongStatus($"This record is {record.Status}.");
+        }
+
+        // The stages run in order: the machine's registration, then the operation's price in the Price Control Center.
+        var priceOpen = outcome == RecordStatus.Approved && record is EquipmentUsage priced
+                        && await UsagePrice.IsOpenAsync(Prices(httpContext)!, priced, cancellationToken);
+        if (outcome == RecordStatus.Approved && ReviewRules.Waiting(terms.Registration, priceOpen) is { } waiting)
+        {
+            return FleetProblems.StageWaiting(waiting);
         }
 
         // A company-paid fuel record is reversed through its equipment cost, never here.
         if (record is EquipmentFuelRecord { Posting: not FuelPosting.OwnerStatement } && outcome == RecordStatus.Reversed)
         {
             return FleetProblems.WrongStatus("Only owner-billed fuel carries owner money. Correct a company fuel cost in the equipment costs.");
+        }
+
+        // Approved work keeps its own rate and amount (priced when recorded, its price reviewed in stage 2): never repriced.
+        if (outcome == RecordStatus.Approved && record is EquipmentUsage work && terms.PricingMethod != work.Method)
+        {
+            return FleetProblems.WrongStatus("The rental's pricing method changed after this work was recorded. Return it for correction.");
         }
 
         var balance = await OwnerLedger.AgreementBalanceAsync(db, agreementId, cancellationToken);
@@ -607,6 +751,33 @@ internal static class UsageEndpoints
             record.DecisionNote = note;
         }
 
+        var equipmentId = record switch { EquipmentUsage usage => usage.EquipmentId, EquipmentFuelRecord fuel => fuel.EquipmentId, EquipmentDeduction row => row.EquipmentId, _ => 0 };
+        ReviewHistory.Add(db, stage, recordId, equipmentId, agreementId, projectId,
+            outcome switch
+            {
+                RecordStatus.Approved => ReviewAction.Approved,
+                RecordStatus.Rejected => ReviewAction.Rejected,
+                RecordStatus.CorrectionRequested => ReviewAction.CorrectionRequested,
+                _ => ReviewAction.Reversed,
+            },
+            caller, now, note, log);
+        if (outcome != RecordStatus.Reversed)
+        {
+            db.Notify([record.RecordedBy], caller.UserId, NoticeTypes.EquipmentReviewDecided, record, projectId,
+                outcome switch
+                {
+                    RecordStatus.Approved => "اعتُمد تسجيل تشغيل/مصروف معدة مؤجرة.",
+                    RecordStatus.Rejected => $"رُفض تسجيل معدة مؤجرة: {note}",
+                    _ => $"أُعيد تسجيل تشغيل معدة للتصحيح: {note}",
+                },
+                outcome switch
+                {
+                    RecordStatus.Approved => "A rented-equipment record was approved.",
+                    RecordStatus.Rejected => $"A rented-equipment record was rejected: {note}",
+                    _ => $"A rented-equipment usage record was returned for correction: {note}",
+                });
+        }
+
         db.Entry(record).Property(nameof(IReviewedRecord.RowVersion)).OriginalValue = rowVersion;
         try
         {
@@ -619,8 +790,146 @@ internal static class UsageEndpoints
 
         await transaction.CommitAsync(cancellationToken);
         log.OwnerRecordReviewed(caller.UserId, projectId, agreementId, kind, recordId, outcome.ToString());
-        return TypedResults.Ok((await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller.SeesMoney, caller.UserId, cancellationToken))!);
+        return TypedResults.Ok((await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller, cancellationToken, Prices(httpContext)))!);
     }
+
+    private static ReviewStage StageOf(string kind) => kind switch { "usage" => ReviewStage.Usage, "fuel" => ReviewStage.Fuel, _ => ReviewStage.Deduction };
+
+    /// <summary>
+    /// <c>PUT …/usage/{id}</c>: the recorder corrects returned (or rejected) work. Kept as the same record with its
+    /// history; it is priced again at the agreement's current terms and waits for its review again.
+    /// </summary>
+    internal static async Task<Results<Ok<AgreementAccountView>, ValidationProblem, ProblemHttpResult>> CorrectUsageAsync(
+        int projectId, int agreementId, int recordId, UsageCorrectionRequest request, HttpContext httpContext, FleetDbContext db, IProjectAccess access,
+        IUserDirectory users, IPaymentRequests requests, IExecutiveCheck executives, IProjectDirectory directory, IPriceControl priceControl, CompanyClock clock,
+        FleetLog log, CancellationToken cancellationToken)
+    {
+        var errors = new ValidationErrors();
+        var date = Input.RequiredDate(request.WorkDate, errors, "workDate", "The work date");
+        var operatorName = Input.OptionalText(request.OperatorName, EquipmentUsageConfiguration.OperatorMaxLength, errors, "operatorName", "The operator");
+        var notes = Input.OptionalText(request.Notes, EquipmentUsageConfiguration.NotesMaxLength, errors, "notes", "Notes");
+        var priceReason = Input.OptionalText(request.PriceReason, EquipmentUsageConfiguration.NoteMaxLength, errors, "priceReason", "The reason");
+        if (request.Rate is <= 0)
+        {
+            errors.Add("rate", "The rate must be above zero.");
+        }
+        var rowVersion = RowVersions.Parse(request.RowVersion, errors);
+        if (request.MeterStart is < 0 || request.MeterEnd is < 0 || (request.MeterStart is { } start && request.MeterEnd is { } end && end < start))
+        {
+            errors.Add("meterEnd", "The closing meter reading can't be below the opening one.");
+        }
+
+        var (gate, problem) = await OpenAsync(projectId, agreementId, date, "workDate", errors, httpContext, db, access, executives, clock, cancellationToken);
+        if (problem is not null)
+        {
+            return problem;
+        }
+
+        var method = gate!.Agreement.Method!.Value;
+        var measure = new UsageQuantity(request.Quantity, request.Hours, request.Minutes);
+        foreach (var (field, messages) in UsagePricing.Validate(method, measure))
+        {
+            errors.Add(field, messages[0]);
+        }
+
+        // The record being corrected: its own price item and rate stay unless the correction changes them.
+        var current = await db.EquipmentUsages.AsNoTracking().Where(row => row.Id == recordId && row.AgreementId == agreementId)
+            .Select(row => new { row.PriceItemId, row.Rate }).SingleOrDefaultAsync(cancellationToken);
+        var (price, priceProblem) = await UsagePrice.CheckAsync(priceControl, request.PriceItemId ?? current?.PriceItemId ?? gate.Agreement.PriceItemId,
+            request.Rate ?? current?.Rate ?? gate.Agreement.Rate, method, gate.Agreement.CustomUnit, measure, date, gate.Agreement.OwnerSupplierId, priceReason, errors,
+            cancellationToken);
+        if (priceProblem is not null)
+        {
+            return priceProblem;
+        }
+
+        if (errors.HasErrors)
+        {
+            return FleetProblems.Validation(errors);
+        }
+
+        var amount = UsagePricing.Amount(method, price!.Rate, measure);
+        if (amount <= 0)
+        {
+            errors.Add("quantity", "The amount comes to zero.");
+            return FleetProblems.Validation(errors);
+        }
+
+        await using var transaction = await db.Database.BeginTransactionAsync(cancellationToken);
+        if (!await AppLock.TryAcquireAsync(db, AppLock.Owner(gate.Agreement.OwnerId), cancellationToken))
+        {
+            return FleetProblems.TryAgainLater();
+        }
+
+        var usage = await db.EquipmentUsages.SingleOrDefaultAsync(row => row.Id == recordId && row.AgreementId == agreementId, cancellationToken);
+        if (usage is null)
+        {
+            return FleetProblems.NotFound("usage record");
+        }
+
+        if (usage.RecordedBy != gate.Caller.UserId)
+        {
+            return FleetProblems.NotTheRecorder();
+        }
+
+        // Returned or rejected work is corrected; so is waiting work whose price the Price Control Center rejected.
+        var priceRejected = usage.Status == RecordStatus.Recorded && usage.PriceExceptionId is not null
+                            && UsagePrice.Status(usage, await UsagePrice.StatesAsync(priceControl, [usage], cancellationToken)) == "Rejected";
+        if (usage.Status is not (RecordStatus.CorrectionRequested or RecordStatus.Rejected) && !priceRejected)
+        {
+            return FleetProblems.WrongStatus($"Only work returned for correction, rejected, or with its price rejected is corrected. This record is {usage.Status}.");
+        }
+
+        var now = clock.UtcNow;
+        usage.WorkDate = date!.Value;
+        usage.OperatorName = operatorName;
+        usage.Method = method;
+        usage.Quantity = method is PricingMethod.Hour or PricingMethod.Fixed ? null : request.Quantity;
+        usage.Hours = method == PricingMethod.Hour ? request.Hours : null;
+        usage.Minutes = method == PricingMethod.Hour ? request.Minutes : null;
+        usage.MeterStart = request.MeterStart;
+        usage.MeterEnd = request.MeterEnd;
+        usage.Amount = amount;
+        usage.Notes = notes;
+        usage.Status = RecordStatus.Recorded;
+        usage.DecidedAt = null;
+        usage.DecidedBy = null;
+        usage.DecisionNote = null;
+        db.Entry(usage).Property(row => row.RowVersion).OriginalValue = rowVersion!;
+        ReviewHistory.Add(db, ReviewStage.Usage, usage.Id, usage.EquipmentId, agreementId, projectId, ReviewAction.Resubmitted, gate.Caller, now, notes, log);
+
+        // Stage 2 again: a case still counting against the old price is withdrawn, and a proposal opens a fresh one.
+        var previousCase = usage.PriceExceptionId;
+        UsagePrice.Apply(usage, price);
+        if (previousCase is not null)
+        {
+            await priceControl.WithdrawExceptionsAsync(UsagePrice.Source, usage.Id, gate.Caller.UserId, SharedTransaction.Of(db), cancellationToken);
+        }
+
+        if (price.IsProposal)
+        {
+            await UsagePrice.OpenCaseAsync(priceControl, db, usage, price, gate.Agreement.MachineName, gate.Agreement.OwnerSupplierId, gate.Caller.UserId, cancellationToken);
+        }
+
+        var finance = (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken)).Select(user => user.Id);
+        db.Notify((await directory.ManagerIdsAsync(projectId, cancellationToken)).Concat(finance), gate.Caller.UserId, NoticeTypes.EquipmentReviewWaiting, usage, projectId,
+            "صحّح {actor} تشغيل معدة مؤجرة — في انتظار المراجعة.", "{actor} corrected rented-equipment work — waiting for review.");
+        try
+        {
+            await db.SaveChangesAsync(cancellationToken);
+        }
+        catch (DbUpdateConcurrencyException)
+        {
+            return ApiProblem.ConcurrencyConflictResult();
+        }
+
+        await transaction.CommitAsync(cancellationToken);
+        log.OwnerRecordSaved(gate.Caller.UserId, projectId, agreementId, "usage:corrected", usage.Id, usage.Status.ToString());
+        return TypedResults.Ok((await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, gate.Caller, cancellationToken, Prices(httpContext)))!);
+    }
+
+    /// <summary>Price Control, for the account view's price names and the stage-2 state (resolved per request).</summary>
+    private static IPriceControl? Prices(HttpContext httpContext) => httpContext.RequestServices.GetService(typeof(IPriceControl)) as IPriceControl;
 
     public const string FixedAlreadyRecorded = "fixed_already_recorded";
     public const string DeductionTooLarge = "deduction_exceeds_owed";
@@ -634,8 +943,13 @@ internal static class UsageEndpoints
         }
     }
 
-    /// <summary>Saves and commits; false when the same key won a race (the caller answers with the first record).</summary>
-    private static async Task<bool> SaveAsync(FleetDbContext db, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, string keyIndex, CancellationToken cancellationToken)
+    /// <summary>
+    /// Saves and commits; false when the same key won a race (the caller answers with the first record). <paramref name="then"/>
+    /// adds what needs the new record's id (its review history), saved in the same transaction.
+    /// </summary>
+    private static async Task<bool> SaveAsync(
+        FleetDbContext db, Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction, string keyIndex, CancellationToken cancellationToken, Action? then = null,
+        Func<Task>? thenAsync = null)
     {
         try
         {
@@ -646,6 +960,17 @@ internal static class UsageEndpoints
             await transaction.RollbackAsync(cancellationToken);
             db.ChangeTracker.Clear();
             return false;
+        }
+
+        if (then is not null || thenAsync is not null)
+        {
+            then?.Invoke();
+            if (thenAsync is not null)
+            {
+                await thenAsync();
+            }
+
+            await db.SaveChangesAsync(cancellationToken);
         }
 
         await transaction.CommitAsync(cancellationToken);
@@ -669,6 +994,19 @@ internal static class UsageEndpoints
             return FleetProblems.KeyUsedElsewhere();
         }
 
-        return TypedResults.Ok((await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller.SeesMoney, caller.UserId, cancellationToken))!);
+        return TypedResults.Ok((await AgreementAccounts.LoadAsync(db, users, requests, projectId, agreementId, caller, cancellationToken))!);
+    }
+}
+
+/// <summary>The review history of a stage-3 record when it is recorded.</summary>
+internal static class ReviewSteps
+{
+    public static void Recorded(FleetDbContext db, ReviewStage stage, IReviewedRecord record, int equipmentId, int projectId, FleetCaller caller, DateTime now, string? note, FleetLog log)
+    {
+        ReviewHistory.Add(db, stage, record.Id, equipmentId, record.AgreementId, projectId, ReviewAction.Submitted, caller, now, note, log);
+        if (record.Status == RecordStatus.Approved)
+        {
+            ReviewHistory.Add(db, stage, record.Id, equipmentId, record.AgreementId, projectId, ReviewAction.ApprovedAtOnce, caller, now, record.DecisionNote, log);
+        }
     }
 }

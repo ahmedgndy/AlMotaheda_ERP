@@ -280,3 +280,88 @@ shown apart. Its commitment is the agreed estimate less what is already recognis
 **Tests.** `EquipmentOwnerAccountTests` (DB: the owner's examples — tractor 13 days × 250 = 3,250; loader 3 h 20 min ×
 1,000 = 3,333.33; excavator 3,500 fixed + 2,000 transport; tanker trips — plus parallel generic rentals, review rules,
 fuel postings, deductions, reversals, statements, payments, voids and an older supplier rental) and `UsagePricingTests`.
+
+## 10. Three-stage review of rented equipment (owner requests 2026-12-14)
+
+The site engineer (equipment View + Create) adds a rented machine, its owner, the rental and each day's work, and
+approves nothing. Three reviews, separate and in order; nothing counts or is paid before its approval. The second
+request of the same day replaced the rental-level rate review with a Price Control price per operation (below).
+
+| Stage | Subject | Who decides | Statuses |
+|---|---|---|---|
+| 1 Registration | `Equipment.RegistrationStatus` (rented machines only) | equipment Approve, not the registrar | Approved, Pending, Rejected, CorrectionRequested |
+| 2 Price | each `EquipmentUsage`'s rate against its Price Control item (doc 10) | the Executive in the Price Control Center, for a rate outside the approved price; a rate within it needs no decision | Approved, Pending, Rejected (`priceStatus`) |
+| 3 Usage | each `EquipmentUsage` (also fuel and deductions) | an Accountant or an active Executive, with equipment Approve, not the recorder | Recorded, Approved, Rejected, CorrectionRequested, Reversed |
+
+**Financial rule (final).** Stage 3 needs EITHER the Accountant OR the Executive: the first decision is final; a second
+reviewer gets 409 `already_decided` naming who decided, in which role and when. A Manager has equipment Approve but is
+not a financial reviewer (403 `financial_reviewer_required`). Approval is not payment: the owner is paid through Finance
+as before (§9).
+
+**Order.** A day's work can't be approved before its machine's registration nor while its price waits or was rejected
+(409 `earlier_stage_pending`). The agreement carries `registrationStatus` and `waitingFor` (`Registration` or null);
+each day carries `priceStatus` and its own `waitingFor` (`Registration`, `Price` or null).
+
+**Registration.** A machine registered by anyone but an active Executive starts Pending (from the registry or with a
+rental's `newEquipment`). A pending machine is not `available`, is listed only to its registrar and to reviewers, and
+can't be rented by anyone else (409 `registration_pending`). The registrar may correct it while it is in review
+(`PUT /api/rented-equipment/{id}` with Create): a returned or rejected one goes back to Pending. A material change of an
+approved machine (identity or owner) by anyone but the Executive reopens stage 1 (history `Reopened`). Once approved,
+the machine and its rental are shared by every engineer of the project (no copy per engineer): any user who can record
+on the project records days on it, and every one of them sees the whole history with each day's engineer, rate and
+amount.
+
+**Price (stage 2).** The daily rate is a Price Control item of category `EquipmentRental` in the rental's unit (Day,
+Hour, Trip, Month; Fixed → Lot; Custom → its unit), e.g. "Excavator daily rate" per Day in EGP — not a rate stored on
+the rental or the machine. `GET /api/equipment-rate-items?date=` lists the items with their approved price on that day.
+Each day is recorded with `priceItemId` (default: the rental's), `rate` and, outside the approved price, `priceReason`:
+- within the approved range (or below it): `WithinRange`/`BelowRange`, price Approved, the day goes to stage 3;
+- above it, or no approved price yet: a proposal for that day only. The reason is required (400 `priceReason`); a
+  `PriceException` (source `EquipmentUsage`, the usage id) opens in the same transaction, even under the `Warn` policy;
+  under `Block` the day is refused (409). The Executive approves it once (that day only), approves it with a new
+  approved price (a new range from its date; days before keep their rates), or rejects it. A rejected day is corrected
+  by its engineer (`PUT …/usage/{id}`): the old case is withdrawn and the new rate checked again.
+- a unit that does not match the rental's (400), an inactive item (400).
+History never changes: an approved price is never edited (doc 10), each day keeps the item, rate, check and reason it
+was recorded with, and the Price Control Center keeps every case with its decision.
+
+**Usage.** Amount = billable quantity × the day's rate. `POST …/usage/{id}/return` (note required) sends it back; the
+recorder corrects it with `PUT …/usage/{id}` (also a rejected one, or one whose price was rejected), which re-prices
+and resubmits it. A resend with the same `idempotencyKey` returns the saved account and creates nothing. Approval posts
+exactly once: the owner ledger and the project's Equipment cost (Rental, on the rental's work item) are derived from
+approved records, under the owner lock, the status check and the row version.
+
+**Executive at once.** An active Executive's own machine and work are approved with them (owner decision 2026-12-12,
+history `ApprovedAtOnce`) — only when the registration is approved and the rate is within the approved price; the
+Executive's own proposal waits for the Price Control decision like anyone's.
+
+**History and queues.** `EquipmentReviewEntry` is the append-only history of every stage (who, role, when, comment;
+a comment is required to reject or return). `GET /api/equipment-reviews?scope=review|mine&stage=` lists what waits for
+the caller (with `canDecide`, `canApprove`, `waitingFor`, `priceStatus`, `priceExceptionId`, last decision) or what
+they submitted; the `Price` stage lists days whose price case is open (decided in the Price Control Center, not there).
+`GET /api/equipment-reviews/history?stage=&subjectId=`. Notices `EquipmentReviewWaiting` (to project managers,
+accountants and Executives; also when a registration approval releases days waiting) and `EquipmentReviewDecided` (to
+the submitter); a price case notifies the Executive through Price Control.
+
+**Endpoints added.** `POST /api/equipment/{id}/registration/approve|reject|return`; `GET /api/equipment-rate-items`
+(equipment View or Create); `POST …/usage/{id}/return`; `PUT …/usage/{id}`; usage bodies gain `priceItemId`, `rate`,
+`priceReason`; usage views gain `priceItemId`, `priceItemNameAr/En`, `priceUnit`, `priceCheck`, `priceStatus`,
+`priceExceptionId`, `priceReason`, `waitingFor`. Permission changes: renting from an owner and adding a charge need
+equipment Create or Edit (checked in the handler; the older supplier path still needs Edit).
+
+**Database.** Fleet migration `20261214123710_EquipmentThreeStageReview`: `Equipment.RegistrationStatus` (default
+`Approved`, so every existing machine stays approved), `EquipmentUsage.PriceItemId`, `PriceCheck`, `PriceExceptionId`,
+`PriceReason` (null on existing rows, which count as before), table `EquipmentReviewEntry`, and `CorrectionRequested`
+added to the usage, fuel and deduction status CHECKs. Projects migration `20261214123716_EquipmentUsagePriceCases`
+adds `EquipmentUsage` to `CK_PriceException_SourceType`. Before rollout the Executive adds the equipment-rental price
+items (e.g. "Excavator daily rate") in the Price Control Center; without one an engineer can't record a day.
+
+**Tests.** `EquipmentThreeStageReviewTests` (DB): two engineers share one approved excavator (registration first and
+final, no duplicate machine, each day keeps its engineer and item, a resend counted once, engineers and a manager can't
+approve money, an engineer of another project can't record, Accountant OR Executive once, owner balance and project
+cost 2,800); a rate above the approved price waits for the Price Control Center (reason required, can't be approved
+first, an engineer can't decide it, rejected → corrected → case withdrawn, approved once for one day only, a new
+approved price from its date while earlier days keep their rates, cost 6,400 with the open proposal excluded, the
+Executive's own day at once only within the price). `EquipmentOwnerAccountTests` and the daily chain record with a
+price item. Flutter: `review_models_test`, `usage_price_form_test` (the amount before submitting, the reason for a
+proposal).

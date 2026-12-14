@@ -80,7 +80,13 @@ public static class PriceExceptionSources
     /// <summary>A line of a supply request: the supplier's proposed unit price above its reference range (Procurement).</summary>
     public const string SupplyRequestLine = "SupplyRequestLine";
 
-    public static IReadOnlyList<string> All { get; } = [ProjectExpense, SupplierInvoiceLine, VehicleExpense, OfficeExpense, EquipmentCost, EquipmentRequest, WorkerRate, SupplyRequestLine];
+    /// <summary>
+    /// One day's operation of a rented machine whose rate is not an approved price: the engineer's price-change proposal
+    /// (above the item's range, or no range yet) (Fleet, owner request 2026-12-14).
+    /// </summary>
+    public const string EquipmentUsage = "EquipmentUsage";
+
+    public static IReadOnlyList<string> All { get; } = [ProjectExpense, SupplierInvoiceLine, VehicleExpense, OfficeExpense, EquipmentCost, EquipmentRequest, WorkerRate, SupplyRequestLine, EquipmentUsage];
 }
 
 public sealed record PriceItemRef(int Id, string NameAr, string NameEn, string Unit, string CategoryCode, bool IsActive);

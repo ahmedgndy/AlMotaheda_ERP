@@ -211,7 +211,10 @@ public sealed class DailyTransactionsChainTests(SqlServerFixture database)
     private static object SubcontractorBody(string nameEn) =>
         new { nameAr = $"مقاول {nameEn}", nameEn, specialty = "Civil", phone = "01000000002" };
 
-    /// <summary>An owner, a machine of theirs and a usage-billed rental on project A (January 2026), made by the Executive and the manager.</summary>
+    /// <summary>
+    /// An owner, a machine of theirs and a usage-billed rental on project A (January 2026), made by the Executive and the
+    /// manager, its rate priced by an equipment-rental Price Control item (stage 2, owner request 2026-12-14).
+    /// </summary>
     private static async Task<(int Owner, int Agreement)> RentalAsync(ProjectsApi api, FleetApi.Cast cast, string name, string method, decimal rate)
     {
         var owner = await CreatedIdAsync(api, cast.Executive, "/api/equipment-owners",
@@ -220,10 +223,14 @@ public sealed class DailyTransactionsChainTests(SqlServerFixture database)
         {
             nameAr = $"معدة {name}", nameEn = name, category = "Heavy", typeName = name, ownerId = owner, defaultPricingMethod = method, defaultRate = rate, isGeneric = false,
         })).GetProperty("machine").GetProperty("id").GetInt32();
+        var priceItem = (await CreatedAsync(api, cast.Executive, "/api/price-items", new
+        {
+            nameAr = $"يومية {name}", nameEn = $"{name} rate", categoryCode = "EquipmentRental", unit = method, minPrice = rate / 2, maxPrice = rate * 2, effectiveFrom = "2025-12-01",
+        })).GetProperty("item").GetProperty("id").GetInt32();
         var agreement = await CreatedIdAsync(api, cast.Manager, $"/api/projects/{cast.ProjectA}/equipment-rentals", new
         {
-            idempotencyKey = Guid.NewGuid(), equipmentId = machine, ownerId = owner, pricingMethod = method, rate, startDate = "2026-01-01", expectedEndDate = "2026-01-31",
-            agreedQuantity = 20m, fuelIncluded = false,
+            idempotencyKey = Guid.NewGuid(), equipmentId = machine, ownerId = owner, pricingMethod = method, rate, priceItemId = priceItem, startDate = "2026-01-01",
+            expectedEndDate = "2026-01-31", agreedQuantity = 20m, fuelIncluded = false,
         });
         return (owner, agreement);
     }

@@ -45,9 +45,9 @@ public sealed class FleetApiSecurityTests
         { "PUT", "/api/projects/1/equipment/2/item", "equipment:E" },
         { "GET", "/api/projects/1/equipment-rentals", "equipment:V" },
         { "GET", "/api/projects/1/equipment-rentals/2", "equipment:V" },
-        { "POST", "/api/projects/1/equipment-rentals", "equipment:E" },
+        { "POST", "/api/projects/1/equipment-rentals", "equipment:CE" },
         { "POST", "/api/projects/1/equipment-rentals/2/extensions", "equipment:E" },
-        { "POST", "/api/projects/1/equipment-rentals/2/charges", "equipment:E" },
+        { "POST", "/api/projects/1/equipment-rentals/2/charges", "equipment:CE" },
         { "POST", "/api/projects/1/equipment-rentals/2/changes/3/approve", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/changes/3/reject", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/return", "equipment:E" },
@@ -73,7 +73,7 @@ public sealed class FleetApiSecurityTests
         { "GET", "/api/rented-equipment", "equipment:V" },
         { "GET", "/api/rented-equipment/1", "equipment:V" },
         { "POST", "/api/rented-equipment", "equipment:C" },
-        { "PUT", "/api/rented-equipment/1", "equipment:E" },
+        { "PUT", "/api/rented-equipment/1", "equipment:CE" },
         { "GET", "/api/rented-equipment/1/statement", "equipment:F" },
         { "GET", "/api/projects/1/equipment-rentals/2/account", "equipment:V" },
         { "POST", "/api/projects/1/equipment-rentals/2/usage", "equipment:CE" },
@@ -82,6 +82,15 @@ public sealed class FleetApiSecurityTests
         { "POST", "/api/projects/1/equipment-rentals/2/usage/3/approve", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/usage/3/reject", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/usage/3/reverse", "equipment:A" },
+        // The three-stage review (owner request 2026-12-14).
+        { "POST", "/api/projects/1/equipment-rentals/2/usage/3/return", "equipment:A" },
+        { "PUT", "/api/projects/1/equipment-rentals/2/usage/3", "equipment:CE" },
+        { "GET", "/api/equipment-rate-items", "equipment:VC" },
+        { "POST", "/api/equipment/1/registration/approve", "equipment:A" },
+        { "POST", "/api/equipment/1/registration/reject", "equipment:A" },
+        { "POST", "/api/equipment/1/registration/return", "equipment:A" },
+        { "GET", "/api/equipment-reviews", "equipment:V" },
+        { "GET", "/api/equipment-reviews/history?stage=Usage&subjectId=1", "equipment:V" },
         { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/approve", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/reject", "equipment:A" },
         { "POST", "/api/projects/1/equipment-rentals/2/fuel/3/reverse", "equipment:A" },
@@ -534,6 +543,19 @@ public sealed class FleetApiSecurityTests
         if (path.EndsWith("/item", StringComparison.Ordinal))
         {
             return new { projectItemId = 5, rowVersion = RowVersion };
+        }
+
+        // A review decision of the three stages: a note (needed to reject or return) and the row version.
+        if (path.Contains("/registration/", StringComparison.Ordinal)
+            || (path.Contains("/usage/", StringComparison.Ordinal) && path.EndsWith("/return", StringComparison.Ordinal)))
+        {
+            return new { note = "Not as agreed", rowVersion = RowVersion };
+        }
+
+        if (method == "PUT" && path.Contains("/usage/", StringComparison.Ordinal))
+        {
+            var today = DateOnly.FromDateTime(DateTime.UtcNow).ToString("yyyy-MM-dd");
+            return new { workDate = today, quantity = 1m, rate = 900m, priceItemId = 7, rowVersion = RowVersion };
         }
 
         if (path.StartsWith("/api/equipment-owners", StringComparison.Ordinal))

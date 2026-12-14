@@ -76,7 +76,12 @@ internal static class EquipmentQueries
             query = query.Where(equipment => equipment.Status == status);
         }
 
-        // Available = in service and not on a project now.
+        // Available = in service and not on a project now (and not a rented machine still in its registration review).
+        if (filter.Available is true)
+        {
+            query = query.Where(equipment => equipment.RegistrationStatus == StageStatus.Approved);
+        }
+
         if (filter.Available is true)
         {
             query = query.Where(equipment => equipment.Status == EquipmentStatus.InService

@@ -175,4 +175,10 @@ internal sealed partial class FleetLog(ILogger<FleetLog> logger)
 
     [LoggerMessage(EventId = 5306, Level = LogLevel.Information, Message = "Owner payment {PaymentId} of request {RequestId} voided")]
     public partial void OwnerPaymentVoided(int paymentId, int requestId);
+
+    [LoggerMessage(EventId = 5312, Level = LogLevel.Information, Message = "Price case of equipment operation {UsageId}: {Status} by user {ActorId}")]
+    public partial void UsagePriceCaseDecided(int actorId, int usageId, string status);
+
+    [LoggerMessage(EventId = 5311, Level = LogLevel.Information, Message = "User {ActorId} ({Role}) {Action} {Stage} {SubjectId} of equipment {EquipmentId} (agreement {AgreementId})")]
+    public partial void ReviewStep(int actorId, string role, string action, string stage, int subjectId, int equipmentId, int? agreementId);
 }

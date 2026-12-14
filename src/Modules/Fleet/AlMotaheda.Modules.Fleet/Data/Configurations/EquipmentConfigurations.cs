@@ -30,6 +30,11 @@ internal sealed class EquipmentConfiguration : IEntityTypeConfiguration<Equipmen
 
             // An owner is named only on a rented machine.
             table.HasCheckConstraint("CK_Equipment_Owner", "[OwnerId] IS NULL OR [Ownership] = 'Rented'");
+
+            // Stage 1 of the rented-equipment review; a company machine is always Approved.
+            table.HasCheckConstraint(
+                "CK_Equipment_RegistrationStatus",
+                $"[RegistrationStatus] IN ({SqlList.Of(Enum.GetNames<StageStatus>())}) AND ([RegistrationStatus] = 'Approved' OR [Ownership] = 'Rented')");
         });
 
         builder.Property(equipment => equipment.AssetNo).HasMaxLength(AssetNoMaxLength);
@@ -44,6 +49,8 @@ internal sealed class EquipmentConfiguration : IEntityTypeConfiguration<Equipmen
         builder.Property(equipment => equipment.Status).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
         builder.Property(equipment => equipment.Description).HasMaxLength(NotesMaxLength).IsUnicode();
         builder.Property(equipment => equipment.DefaultPricingMethod).HasConversion<string>().HasMaxLength(30).IsUnicode(false);
+        builder.Property(equipment => equipment.RegistrationStatus).HasConversion<string>().HasMaxLength(30).IsUnicode(false)
+            .HasDefaultValue(StageStatus.Approved).HasSentinel((StageStatus)(-1));
         builder.Property(equipment => equipment.RowVersion).IsRowVersion();
 
         builder.HasIndex(equipment => equipment.AssetNo).IsUnique().HasDatabaseName(AssetNoIndex);

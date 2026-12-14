@@ -26,7 +26,9 @@ A record names a price item  ──►  PriceCheck.Compare(unit price, quantity,
 ```
 
 Sources of a case (`PriceExceptionSources`): `ProjectExpense` (a supply or expense recorded on a project, by hand
-or from custody) and `SupplierInvoiceLine` (Procurement). A line without a price item is **not checked**: naming an
+or from custody), `SupplierInvoiceLine` (Procurement) and `EquipmentUsage` (a rented machine's day of work above its
+equipment-rental item's approved price, Fleet; doc 16 §10 — opened under every policy but `Block`, which refuses the
+day, and withdrawn when the engineer corrects the day). A line without a price item is **not checked**: naming an
 item is what puts a record under Price Control (the requisition form and the supply form offer the active items).
 
 Variance (per case, kept as recorded): `VariancePerUnit = unit price − max`, `VarianceTotal = VariancePerUnit ×
@@ -119,6 +121,8 @@ goes to the mismatch queue when its prices also differ from the order); a reject
 |---|---|---|
 | Projects | `PriceControl` | `PriceCategory` and `PriceUnit` (seeded: the 11 classifications and 16 units the list knew, same codes, + Meals, Fuel, Internet, OfficeExpenses, Maintenance, Transport, EquipmentRental; WorkerDay, Meal, Month, Subscription, Hour, Km); `PriceItem.CategoryId` **filled from `Classification` by code** (unknown → Other), then `Classification` and its checks dropped; `PriceRange.Kind` (existing rows `Range`), `ReferencePrice`, `TolerancePercent`, `SourceNote`; `PriceException`, `PriceExceptionAlert`; hand FKs: supplier, submitter and recipient → `access.User` |
 | Procurement | `PriceControlLinks` | `RequisitionLine.PriceItemId`, `PurchaseOrderLine.PriceItemId`, `SupplierInvoiceLine.PriceCheck`/`PriceExceptionId`, invoice status check + `PriceHold` |
+| Projects | `EquipmentUsagePriceCases` | `EquipmentUsage` added to `CK_PriceException_SourceType` |
+| Fleet | `EquipmentThreeStageReview` | `EquipmentUsage.PriceItemId`/`PriceCheck`/`PriceExceptionId`/`PriceReason` (with the registration review, doc 16 §10) |
 
 No price, range or record is changed. Apply with the host (`dotnet run --project src/Host/AlMotaheda.Api` migrates
 at startup) or `dotnet ef database update` per context. `Down` of `PriceControl` writes the classification back from

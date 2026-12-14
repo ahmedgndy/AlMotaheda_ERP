@@ -43,7 +43,9 @@ internal sealed record RentalAgreementSummary(
     string? OwnerName = null,
     string? PricingMethod = null,
     string? CustomUnit = null,
-    bool FuelIncluded = false);
+    bool FuelIncluded = false,
+    string RegistrationStatus = "Approved",
+    string? WaitingFor = null);
 
 /// <summary>A change of an agreement; amounts and rates only with equipment See money.</summary>
 internal sealed record RentalChangeView(
@@ -179,7 +181,9 @@ internal static class RentalAgreementViews
             row.OwnerName,
             row.PricingMethod?.ToString(),
             row.CustomUnit,
-            row.FuelIncluded);
+            row.FuelIncluded,
+            row.RegistrationStatus.ToString(),
+            row.PricingMethod is null ? null : Reviews.ReviewRules.Waiting(row.RegistrationStatus)?.ToString());
     }
 
     public static async Task<ILookup<int, RentalInvoiceRow>> InvoicesAsync(

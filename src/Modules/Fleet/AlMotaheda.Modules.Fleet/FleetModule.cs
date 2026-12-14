@@ -58,6 +58,7 @@ public sealed class FleetModule : IModule
         services.AddScoped<IPriceExceptionSource, VehicleExpensePriceExceptionSource>();
         services.AddScoped<IPriceExceptionSource, EquipmentCostPriceExceptionSource>();
         services.AddScoped<IPriceExceptionSource, EquipmentRequestPriceExceptionSource>();
+        services.AddScoped<IPriceExceptionSource, EquipmentUsagePriceExceptionSource>();
         FleetFeatures.AddServices(services);
 
         services.AddHostedService<FleetStartup>();

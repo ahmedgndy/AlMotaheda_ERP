@@ -94,6 +94,11 @@ internal static class FleetFeatures
         OwnerAccounts.EquipmentOwnerEndpoints.Map(api);
         OwnerAccounts.RentedEquipmentEndpoints.Map(api);
         OwnerAccounts.UsageEndpoints.Map(api);
+        OwnerAccounts.UsageEndpoints.MapCorrections(api);
+
+        // The three-stage review of rented equipment (owner request, 2026-12-14).
+        Reviews.RegistrationReview.Map(api);
+        Reviews.ReviewQueue.Map(api);
         OwnerAccounts.OwnerPayments.Map(api);
     }
 }

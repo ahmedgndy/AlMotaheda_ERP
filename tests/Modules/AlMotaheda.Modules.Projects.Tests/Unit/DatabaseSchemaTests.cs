@@ -19,7 +19,7 @@ public sealed class DatabaseSchemaTests
         using var db = CreateContext();
 
         Assert.False(db.Database.HasPendingModelChanges(), "The model changed without a migration. Run dotnet ef migrations add.");
-        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody", "ManagedCodeLists", "DailyTransactions", "DailyTransactionsText"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
+        Assert.Equal(["InitialProjects", "ProjectWorkspace", "ExpenseAdjustments", "SupplierUniqueness", "ExpenseSource", "SiteLocation", "AutomaticTracking", "CostManagement", "CustodyAndSupply", "PriceControl", "OfficePriceExceptions", "CustodyAdjustmentsAndVehicleExpenseCases", "OfficeAndTreasuryCodes", "CustodyEntrySourcePerCustody", "EquipmentCostPriceCases", "SubcontractCashCustody", "ProjectContractAndClientCertificates", "MemberModuleScope", "PettyExpenseCategories", "EquipmentRequestPriceCases", "SupplierRegistrationReview", "WorkerRatePriceCases", "CartonBucketAndSupplyPriceCases", "ClientCertificateNetAndDrafts", "ProjectRecycleBin", "PersonCustody", "ManagedCodeLists", "DailyTransactions", "DailyTransactionsText", "EquipmentUsagePriceCases"], db.Database.GetMigrations().Select(id => id[(id.IndexOf('_') + 1)..]));
     }
 
     [Fact]
@@ -37,7 +37,7 @@ public sealed class DatabaseSchemaTests
     [InlineData("CREATE INDEX [IX_Project_DeletedAt] ON [projects].[Project] ([DeletedAt]) WHERE [DeletedAt] IS NOT NULL")]
     [InlineData("CONSTRAINT [CK_Project_Restored] CHECK (([RestoredAt] IS NULL AND [RestoredBy] IS NULL) OR ([RestoredAt] IS NOT NULL AND [RestoredBy] IS NOT NULL))")]
     [InlineData("CONSTRAINT [CK_CustodyEntry_Kind] CHECK ([Kind] IN ('Funding', 'Return', 'Payroll', 'AdjustmentIn', 'AdjustmentOut', 'Payment'))")]
-    [InlineData("CONSTRAINT [CK_PriceException_SourceType] CHECK ([SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate', 'SupplyRequestLine'))")]
+    [InlineData("CONSTRAINT [CK_PriceException_SourceType] CHECK ([SourceType] IN ('ProjectExpense', 'SupplierInvoiceLine', 'VehicleExpense', 'OfficeExpense', 'EquipmentCost', 'EquipmentRequest', 'WorkerRate', 'SupplyRequestLine', 'EquipmentUsage'))")]
     [InlineData("CREATE INDEX [IX_Project_Status] ON [projects].[Project] ([Status])")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveUser] ON [projects].[ProjectMember] ([ProjectId], [UserId]) WHERE [EndDate] IS NULL")]
     [InlineData("CREATE UNIQUE INDEX [UX_ProjectMember_ActiveManager] ON [projects].[ProjectMember] ([ProjectId]) WHERE [Responsibility] = 'ProjectManager' AND [EndDate] IS NULL")]

@@ -50,6 +50,9 @@ internal sealed class RentalAgreementRow
     public OwnerAccounts.PricingMethod? PricingMethod { get; init; }
     public string? CustomUnit { get; init; }
     public bool FuelIncluded { get; init; }
+
+    /// <summary>Stage 1 of the three-stage review: the machine's registration.</summary>
+    public StageStatus RegistrationStatus { get; init; }
     public decimal Rate { get; init; }
     public DateOnly StartDate { get; init; }
     public DateOnly ExpectedEndDate { get; init; }
@@ -187,6 +190,7 @@ internal static class RentalAgreementQueries
             PricingMethod = agreement.PricingMethod,
             CustomUnit = agreement.CustomUnit,
             FuelIncluded = agreement.FuelIncluded,
+            RegistrationStatus = agreement.Equipment.RegistrationStatus,
             Rate = agreement.Rate,
             StartDate = agreement.StartDate,
             ExpectedEndDate = agreement.ExpectedEndDate,

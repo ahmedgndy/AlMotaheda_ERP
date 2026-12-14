@@ -12,9 +12,12 @@ internal sealed record ReviewView(
     string Status, DateTime RecordedAt, FleetPerson RecordedBy, DateTime? DecidedAt, FleetPerson? DecidedBy, string? DecisionNote, DateTime? ReversedAt,
     FleetPerson? ReversedBy, string? ReverseReason, string RowVersion);
 
+/// <param name="PriceStatus">Stage 2: Approved (an approved price, or its case approved), Pending or Rejected in the Price Control Center; null before the price stage.</param>
+/// <param name="WaitingFor">The earlier stage this operation still waits for (Registration or Price), or null.</param>
 internal sealed record UsageView(
     int Id, DateOnly WorkDate, string? OperatorName, string Method, decimal? Quantity, int? Hours, int? Minutes, decimal? MeterStart, decimal? MeterEnd,
-    decimal? Rate, decimal? Amount, string? Notes, ReviewView Review);
+    decimal? Rate, decimal? Amount, string? Notes, ReviewView Review, int? PriceItemId = null, string? PriceItemNameAr = null, string? PriceItemNameEn = null,
+    string? PriceUnit = null, string? PriceCheck = null, string? PriceStatus = null, int? PriceExceptionId = null, string? PriceReason = null, string? WaitingFor = null);
 
 internal sealed record FuelView(
     int Id, DateOnly FuelDate, decimal Liters, decimal? PricePerLiter, decimal? Amount, string? SuppliedBy, string PaidBy, bool IncludedInRate,
@@ -44,20 +47,26 @@ internal sealed record AgreementAccountView(
     IReadOnlyList<UsageView> Usage,
     IReadOnlyList<FuelView> Fuel,
     IReadOnlyList<DeductionView> Deductions,
-    IReadOnlyList<AgreementPaymentView>? Payments);
+    IReadOnlyList<AgreementPaymentView>? Payments,
+    string RegistrationStatus = "Approved",
+    string? WaitingFor = null,
+    int? PriceItemId = null);
 
 internal static class AgreementAccounts
 {
     public static async Task<AgreementAccountView?> LoadAsync(
-        FleetDbContext db, IUserDirectory users, IPaymentRequests requests, int projectId, int agreementId, bool seesMoney, int callerId,
-        CancellationToken cancellationToken)
+        FleetDbContext db, IUserDirectory users, IPaymentRequests requests, int projectId, int agreementId, Security.FleetCaller caller,
+        CancellationToken cancellationToken, Projects.Contracts.IPriceControl? prices = null)
     {
+        var seesMoney = caller.SeesMoney;
+        var callerId = caller.UserId;
         var agreement = await db.EquipmentRentalAgreements.AsNoTracking()
             .Where(candidate => candidate.Id == agreementId && candidate.ProjectId == projectId)
             .Select(candidate => new
             {
                 candidate.Id, candidate.Number, candidate.OwnerId, OwnerName = db.EquipmentOwners.Where(owner => owner.Id == candidate.OwnerId).Select(owner => owner.Name).FirstOrDefault(),
-                candidate.PricingMethod, candidate.CustomUnit, candidate.Rate, candidate.FuelIncluded,
+                candidate.PricingMethod, candidate.CustomUnit, candidate.Rate, candidate.FuelIncluded, candidate.PriceItemId,
+                Registration = db.Equipment.Where(machine => machine.Id == candidate.EquipmentId).Select(machine => machine.RegistrationStatus).First(),
             })
             .SingleOrDefaultAsync(cancellationToken);
         if (agreement is null)
@@ -77,8 +86,27 @@ internal static class AgreementAccounts
             row.Status.ToString(), recordedAt, FleetPerson.From(row.RecordedBy, people), row.DecidedAt, FleetPerson.FromOptional(row.DecidedBy, people),
             row.DecisionNote, row.ReversedAt, FleetPerson.FromOptional(row.ReversedBy, people), row.ReverseReason, RowVersions.Format(row.RowVersion));
 
-        // Money is shown with See money, and to the person who recorded the line.
-        bool Shows(IReviewedRecord row) => seesMoney || row.RecordedBy == callerId;
+        // Money is shown with See money, and to the person who recorded the line. The operations of a machine are one shared
+        // history (owner request 2026-12-14): everyone who records them on the project sees each day's rate and amount.
+        bool Shows(IReviewedRecord row) => seesMoney || row.RecordedBy == callerId || (row is EquipmentUsage && caller.CanRecordCosts);
+
+        // Stage 2 of each operation: its Price Control item and where its price stands.
+        var priceStates = await UsagePrice.StatesAsync(prices, usage, cancellationToken);
+        var itemIds = usage.Where(row => row.PriceItemId is not null).Select(row => row.PriceItemId!.Value).Distinct().ToList();
+        var priceItems = prices is null || itemIds.Count == 0
+            ? new Dictionary<int, Projects.Contracts.PriceItemRef>()
+            : await prices.FindItemsAsync(itemIds, cancellationToken);
+        UsageView Usage(EquipmentUsage row)
+        {
+            var item = row.PriceItemId is { } itemId ? priceItems.GetValueOrDefault(itemId) : null;
+            var priceStatus = UsagePrice.Status(row, priceStates);
+            var waiting = row.Status is RecordStatus.Recorded
+                ? Reviews.ReviewRules.Waiting(agreement.Registration, priceStatus is "Pending" or "Rejected")?.ToString()
+                : null;
+            return new UsageView(row.Id, row.WorkDate, row.OperatorName, row.Method.ToString(), row.Quantity, row.Hours, row.Minutes, row.MeterStart,
+                row.MeterEnd, Shows(row) ? row.Rate : null, Shows(row) ? row.Amount : null, row.Notes, Review(row, row.RecordedAt), row.PriceItemId,
+                item?.NameAr, item?.NameEn, item?.Unit, row.PriceCheck, priceStatus, row.PriceExceptionId, row.PriceReason, waiting);
+        }
 
         BalanceView? balance = null;
         decimal? held = null, payable = null;
@@ -100,13 +128,15 @@ internal static class AgreementAccounts
         return new AgreementAccountView(
             agreement.Id, agreement.Number, agreement.OwnerId, agreement.OwnerName ?? "", agreement.PricingMethod?.ToString(), agreement.CustomUnit,
             seesMoney ? agreement.Rate : null, agreement.FuelIncluded, agreement.PricingMethod is not null, balance, held, payable,
-            usage.Select(row => new UsageView(row.Id, row.WorkDate, row.OperatorName, row.Method.ToString(), row.Quantity, row.Hours, row.Minutes, row.MeterStart,
-                row.MeterEnd, Shows(row) ? row.Rate : null, Shows(row) ? row.Amount : null, row.Notes, Review(row, row.RecordedAt))).ToList(),
+            usage.Select(Usage).ToList(),
             fuel.Select(row => new FuelView(row.Id, row.FuelDate, row.Liters, Shows(row) ? row.PricePerLiter : null, Shows(row) ? row.Amount : null, row.SuppliedBy,
                 row.PaidBy.ToString(), row.IncludedInRate, row.Posting.ToString(), row.EquipmentCostId, row.Notes, Review(row, row.RecordedAt))).ToList(),
             deductions.Select(row => new DeductionView(row.Id, row.DeductionDate, Shows(row) ? row.Amount : null, row.Reason, row.Notes, row.OverAuthorized,
                 Review(row, row.RecordedAt))).ToList(),
-            payments);
+            payments,
+            agreement.Registration.ToString(),
+            Reviews.ReviewRules.Waiting(agreement.Registration)?.ToString(),
+            agreement.PriceItemId);
     }
 }
 

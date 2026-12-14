@@ -164,3 +164,25 @@ supplier and subcontractor payments; one payment may cover several projects, so 
 
 Open: equipment requests (engineer asks) still name a supplier; it is mapped to an owner and the rental stays
 invoice-billed. Moving requests to owners and pricing methods is a follow-up.
+
+## Rented equipment: three-stage review (owner, 2026-12-14)
+
+The site engineer registers rented equipment, owners and each day's operation, and approves nothing. Three separate
+reviews in order — registration (equipment Approve), each day's price, and each day's work (financial: EITHER the
+Accountant OR the Executive; the first decision is final) — each with approve, reject (reason) and return for
+correction; nothing counts or is paid before approval. Details in `16-project-equipment.md` §10.
+
+Second request the same day (supersedes the rental-level rate review): the daily rate is a Price Control item
+(category EquipmentRental, e.g. "Excavator daily rate" per Day). The engineer picks it for each operation; a rate within
+the approved price goes straight to the financial review, a higher one is a proposal for that day only, with its
+reason, decided by the Executive in the Price Control Center (approve once, approve with a new price from a date, or
+reject). An approved machine is shared by every engineer of the project; each operation keeps its own engineer, item,
+rate and amount; history never changes.
+
+Choices made in building it (confirm or change): a Manager reviews registrations but not prices or work (not a
+financial reviewer); a price case is opened for an equipment day even when the company policy is `Warn` (the owner's
+"must be approved first"), and `Block` refuses it; a rate below the approved range counts without a case (as for other
+sources); the same Accountant may approve the registration (with equipment Approve) and the day's work — "one user must
+not satisfy two roles" is applied as "never the submitter"; the equipment-rental price items must be added in the Price
+Control Center before engineers can record days.
+

@@ -101,6 +101,14 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                         .IsUnicode(false)
                         .HasColumnType("varchar(30)");
 
+                    b.Property<string>("RegistrationStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)")
+                        .HasDefaultValue("Approved");
+
                     b.Property<byte[]>("RowVersion")
                         .IsConcurrencyToken()
                         .IsRequired()
@@ -151,6 +159,8 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                             t.HasCheckConstraint("CK_Equipment_Owner", "[OwnerId] IS NULL OR [Ownership] = 'Rented'");
 
                             t.HasCheckConstraint("CK_Equipment_Ownership", "[Ownership] IN ('Owned', 'Rented')");
+
+                            t.HasCheckConstraint("CK_Equipment_RegistrationStatus", "[RegistrationStatus] IN ('Approved', 'Pending', 'Rejected', 'CorrectionRequested') AND ([RegistrationStatus] = 'Approved' OR [Ownership] = 'Rented')");
 
                             t.HasCheckConstraint("CK_Equipment_Status", "[Status] IN ('InService', 'UnderMaintenance', 'Lost', 'Retired')");
                         });
@@ -612,7 +622,7 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                             t.HasCheckConstraint("CK_EquipmentDeduction_Review", "(([Status] = 'Recorded' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL) OR ([Status] <> 'Recorded' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) AND (([Status] = 'Reversed' AND [ReversedAt] IS NOT NULL AND [ReversedBy] IS NOT NULL AND [ReverseReason] IS NOT NULL) OR ([Status] <> 'Reversed' AND [ReversedAt] IS NULL AND [ReversedBy] IS NULL AND [ReverseReason] IS NULL))");
 
-                            t.HasCheckConstraint("CK_EquipmentDeduction_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed')");
+                            t.HasCheckConstraint("CK_EquipmentDeduction_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed', 'CorrectionRequested')");
                         });
                 });
 
@@ -749,7 +759,7 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                             t.HasCheckConstraint("CK_EquipmentFuelRecord_Review", "(([Status] = 'Recorded' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL) OR ([Status] <> 'Recorded' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) AND (([Status] = 'Reversed' AND [ReversedAt] IS NOT NULL AND [ReversedBy] IS NOT NULL AND [ReverseReason] IS NOT NULL) OR ([Status] <> 'Reversed' AND [ReversedAt] IS NULL AND [ReversedBy] IS NULL AND [ReverseReason] IS NULL))");
 
-                            t.HasCheckConstraint("CK_EquipmentFuelRecord_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed')");
+                            t.HasCheckConstraint("CK_EquipmentFuelRecord_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed', 'CorrectionRequested')");
                         });
                 });
 
@@ -1543,6 +1553,74 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
                         });
                 });
 
+            modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentReviewEntry", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<string>("Action")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int?>("AgreementId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime>("At")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<string>("Comment")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
+
+                    b.Property<int>("EquipmentId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Role")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<string>("Stage")
+                        .IsRequired()
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int>("SubjectId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex(new[] { "AgreementId", "Id" }, "IX_EquipmentReviewEntry_Agreement")
+                        .HasFilter("[AgreementId] IS NOT NULL");
+
+                    b.HasIndex(new[] { "EquipmentId", "Id" }, "IX_EquipmentReviewEntry_Equipment");
+
+                    b.HasIndex(new[] { "Stage", "SubjectId", "Id" }, "IX_EquipmentReviewEntry_Subject");
+
+                    b.ToTable("EquipmentReviewEntry", "fleet", t =>
+                        {
+                            t.HasCheckConstraint("CK_EquipmentReviewEntry_Action", "[Action] IN ('Submitted', 'Resubmitted', 'Approved', 'ApprovedAtOnce', 'Rejected', 'CorrectionRequested', 'Reopened', 'Reversed')");
+
+                            t.HasCheckConstraint("CK_EquipmentReviewEntry_Comment", "[Action] NOT IN ('Rejected', 'CorrectionRequested') OR LEN([Comment]) > 0");
+
+                            t.HasCheckConstraint("CK_EquipmentReviewEntry_Stage", "[Stage] IN ('Registration', 'Price', 'Usage', 'Fuel', 'Deduction', 'Charge')");
+                        });
+                });
+
             modelBuilder.Entity("AlMotaheda.Modules.Fleet.Data.EquipmentUsage", b =>
                 {
                     b.Property<int>("Id")
@@ -1607,6 +1685,22 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                     b.Property<int>("OwnerId")
                         .HasColumnType("int");
+
+                    b.Property<string>("PriceCheck")
+                        .HasMaxLength(30)
+                        .IsUnicode(false)
+                        .HasColumnType("varchar(30)");
+
+                    b.Property<int?>("PriceExceptionId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("PriceItemId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("PriceReason")
+                        .HasMaxLength(500)
+                        .IsUnicode(true)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<int>("ProjectId")
                         .HasColumnType("int");
@@ -1675,7 +1769,7 @@ namespace AlMotaheda.Modules.Fleet.Data.Migrations
 
                             t.HasCheckConstraint("CK_EquipmentUsage_Review", "(([Status] = 'Recorded' AND [DecidedAt] IS NULL AND [DecidedBy] IS NULL) OR ([Status] <> 'Recorded' AND [DecidedAt] IS NOT NULL AND [DecidedBy] IS NOT NULL)) AND (([Status] = 'Reversed' AND [ReversedAt] IS NOT NULL AND [ReversedBy] IS NOT NULL AND [ReverseReason] IS NOT NULL) OR ([Status] <> 'Reversed' AND [ReversedAt] IS NULL AND [ReversedBy] IS NULL AND [ReverseReason] IS NULL))");
 
-                            t.HasCheckConstraint("CK_EquipmentUsage_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed')");
+                            t.HasCheckConstraint("CK_EquipmentUsage_Status", "[Status] IN ('Recorded', 'Approved', 'Rejected', 'Reversed', 'CorrectionRequested')");
                         });
                 });
 

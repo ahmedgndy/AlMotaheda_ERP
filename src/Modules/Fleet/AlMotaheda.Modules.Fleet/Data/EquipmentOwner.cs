@@ -48,6 +48,9 @@ internal enum RecordStatus
     Approved,
     Rejected,
     Reversed,
+
+    /// <summary>Sent back to the recorder with comments (stage 3); corrected, it is Recorded again (usage only).</summary>
+    CorrectionRequested,
 }
 
 /// <summary>The review columns shared by usage, fuel and deductions, so one flow approves, rejects and reverses them.</summary>
@@ -104,6 +107,21 @@ internal sealed class EquipmentUsage : IReviewedRecord
 
     /// <summary>The rate applied, copied from the agreement when recorded (frozen).</summary>
     public decimal Rate { get; set; }
+
+    /// <summary>
+    /// Stage 2 (owner request 2026-12-14): the Price Control item the rate is priced by ("Excavator daily rate", per
+    /// Day). Required on new operations; null on operations recorded before the price stage.
+    /// </summary>
+    public int? PriceItemId { get; set; }
+
+    /// <summary>How the rate compared with the item's approved range when recorded (WithinRange, BelowRange, AboveRange, NoReference).</summary>
+    public string? PriceCheck { get; set; }
+
+    /// <summary>The newest price case opened for this operation's rate (a price-change proposal), if any.</summary>
+    public int? PriceExceptionId { get; set; }
+
+    /// <summary>Why the engineer proposes a rate outside the approved price (kept on the case too).</summary>
+    public string? PriceReason { get; set; }
 
     /// <summary>Computed by <see cref="UsagePricing.Amount"/>.</summary>
     public decimal Amount { get; set; }

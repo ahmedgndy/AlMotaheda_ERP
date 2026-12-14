@@ -66,6 +66,11 @@ apart from cost and payment, the work item of a stay, Price Control on equipment
 | Record a cost | equipment Create **or** Edit (checked in the handler) |
 | Fix and resubmit a cost | the recorder, with equipment Create or Edit |
 | Approve, return, reject | equipment Approve, not the recorder |
+| Rent from an owner, propose a rental rate, add a charge | equipment Create **or** Edit (handler); the supplier path needs Edit |
+| Review a rented machine's registration (stage 1) | equipment Approve, not the registrar |
+| Decide a day's price outside the approved price (stage 2) | the Executive in the Price Control Center (catalog Approve), not the submitter |
+| Review a day's work (stage 3) | equipment Approve **and** Accountant or active Executive, not the submitter; first decision final |
+| List the equipment-rental price items (`GET /api/equipment-rate-items`) | equipment View or Create |
 | Record a payment | payments Create (G4) |
 | Void a payment | payments Approve (G4) |
 | Equipment summary | equipment See money |

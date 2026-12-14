@@ -10,6 +10,7 @@ using AlMotaheda.Modules.Fleet.Features.Assignments;
 using AlMotaheda.Modules.Fleet.Features.Costs;
 using AlMotaheda.Modules.Fleet.Features.OwnerAccounts;
 using AlMotaheda.Modules.Fleet.Features.Register;
+using AlMotaheda.Modules.Fleet.Features.Reviews;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -86,9 +87,8 @@ internal static class CreateRentalAgreement
 
     public static void Map(IEndpointRouteBuilder api) =>
         api.MapPost("/projects/{projectId:int}/equipment-rentals", HandleAsync)
-            .RequirePermission(FleetPermissions.Module, PermissionAction.Edit)
             .WithName("CreateEquipmentRental")
-            .WithSummary("Rent a machine for a project: lessor, basis, rate, period, agreed billable quantity and work item (equipment Edit; Create too for a new machine). 409 rental_active, equipment_assigned, equipment_unavailable");
+            .WithSummary("Rent a machine for a project from an equipment owner: machine (or a new one), method, rate, period, charges (equipment Create or Edit; a supplier lessor needs Edit). Anyone but an active Executive submits a new machine for its registration review (stage 1); the agreed rate is the default of each operation, priced against Price Control (stage 2). 409 rental_active, equipment_assigned, equipment_unavailable, registration_pending");
 
     internal static Task<Results<Created<RentalAgreementDetails>, Ok<RentalAgreementDetails>, ValidationProblem, ProblemHttpResult>> HandleAsync(
         int projectId,
@@ -130,9 +130,21 @@ internal static class CreateRentalAgreement
             return ApiProblem.ForbiddenResult();
         }
 
+        // Equipment Create submits a rental for review (an engineer, owner request 2026-12-14); Edit as before.
+        if (!registrationApproved && !caller.CanRecordCosts)
+        {
+            return ApiProblem.ForbiddenResult("Renting a machine needs equipment Create or Edit.");
+        }
+
         if (request.NewEquipment is not null && !registrationApproved && !caller.Can(PermissionAction.Create))
         {
             return ApiProblem.ForbiddenResult("Registering a new machine needs equipment Create.");
+        }
+
+        // The older supplier (invoice-billed) path stays with equipment Edit.
+        if (request.OwnerId is null && !registrationApproved && !caller.Can(PermissionAction.Edit))
+        {
+            return ApiProblem.ForbiddenResult("Renting from a supplier needs equipment Edit. Choose the equipment owner instead.");
         }
 
         var today = clock.Today;
@@ -362,6 +374,11 @@ internal static class CreateRentalAgreement
         }
 
         var now = clock.UtcNow;
+        var executiveNow = await FleetExecutive.IsActiveAsync(httpContext.User, httpContext.RequestServices.GetRequiredService<IExecutiveCheck>(), cancellationToken);
+
+        // Stage 1: a usage-billed rental's new machine waits for its review unless an active Executive (or an approved
+        // equipment request) registers it.
+        var reviewed = method is not null && !executiveNow && !registrationApproved;
         await using var transaction = await OwnedTransaction.BeginAsync(db, cancellationToken);
         var ownerId = request.OwnerId ?? await OwnerMapping.ForSupplierAsync(db, lessorSupplier!, now, caller.UserId, cancellationToken);
 
@@ -373,7 +390,11 @@ internal static class CreateRentalAgreement
                 return FleetProblems.AssetNoAlreadyUsed();
             }
 
-            var registered = new Equipment { CreatedAt = now, CreatedBy = caller.UserId, OwnerId = ownerId, IsGeneric = request.NewEquipment!.IsGeneric ?? false };
+            var registered = new Equipment
+            {
+                CreatedAt = now, CreatedBy = caller.UserId, OwnerId = ownerId, IsGeneric = request.NewEquipment!.IsGeneric ?? false,
+                RegistrationStatus = reviewed ? StageStatus.Pending : StageStatus.Approved,
+            };
             machine.ApplyTo(registered);
             db.Equipment.Add(registered);
             try
@@ -387,6 +408,23 @@ internal static class CreateRentalAgreement
 
             equipmentId = registered.Id;
             log.EquipmentCreated(caller.UserId, equipmentId, registered.Ownership.ToString());
+            if (method is not null)
+            {
+                ReviewHistory.Add(db, ReviewStage.Registration, equipmentId, equipmentId, null, projectId, ReviewAction.Submitted, caller, now, notes, log);
+                if (!reviewed)
+                {
+                    ReviewHistory.Add(db, ReviewStage.Registration, equipmentId, equipmentId, null, projectId, ReviewAction.ApprovedAtOnce, caller, now,
+                        registrationApproved ? "Approved with the equipment request." : OwnerAccountRules.ExecutiveAtOnceNote, log);
+                }
+                else
+                {
+                    var reviewers = await httpContext.RequestServices.GetRequiredService<IProjectDirectory>().ManagerIdsAsync(projectId, cancellationToken);
+                    var finance = (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive], cancellationToken)).Select(user => user.Id);
+                    db.Notify(reviewers.Concat(finance), caller.UserId, NoticeTypes.EquipmentReviewWaiting, registered, projectId,
+                        $"سجّل {{actor}} معدة مؤجرة جديدة «{registered.NameAr}» — في انتظار مراجعة التسجيل (المرحلة 1).",
+                        $"{{actor}} registered a new rented machine «{registered.NameEn}» — waiting for its registration review (stage 1).");
+                }
+            }
         }
         else
         {
@@ -407,6 +445,8 @@ internal static class CreateRentalAgreement
                 candidate.Status,
                 candidate.OwnerId,
                 candidate.IsGeneric,
+                candidate.RegistrationStatus,
+                candidate.CreatedBy,
                 Open = db.EquipmentAssignments
                     .Where(assignment => assignment.EquipmentId == candidate.Id && assignment.EndDate == null)
                     .Select(assignment => new { assignment.Id, assignment.ProjectId, assignment.StartDate })
@@ -426,6 +466,13 @@ internal static class CreateRentalAgreement
         if (state.Ownership != EquipmentOwnership.Rented)
         {
             return FleetProblems.WrongStatus("This machine is owned by the company. Assign it to the project instead of renting it.");
+        }
+
+        // A machine still in review is not offered to other agreements: only its own submitter goes on with it (the same
+        // draft), and stage 1 must still approve it before any of its money is approved.
+        if (machine is null && state.RegistrationStatus != StageStatus.Approved && state.CreatedBy != caller.UserId)
+        {
+            return FleetProblems.MachineInReview();
         }
 
         // A generic machine (a kind of machine, not one identified unit) may be rented on several projects at once.
@@ -545,9 +592,8 @@ internal static class CreateRentalAgreement
 
         db.EquipmentRentalAgreements.Add(agreement);
 
-        // Extra charges agreed with it: an Executive's count at once; anyone else's wait for an approver (owner decision 2).
-        var executiveNow = charges.Count > 0
-                           && await FleetExecutive.IsActiveAsync(httpContext.User, httpContext.RequestServices.GetRequiredService<IExecutiveCheck>(), cancellationToken);
+        // Extra charges agreed with it (stage 3 money): an active Executive's count at once; anyone else's wait for an
+        // Accountant or an Executive (owner decisions 2026-12-12 and 2026-12-14).
         foreach (var charge in charges)
         {
             agreement.Changes.Add(new EquipmentRentalChange

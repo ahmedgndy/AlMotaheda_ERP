@@ -3,6 +3,7 @@ using System.Text.Json;
 using AlMotaheda.Modules.Access.Tests.Database;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Projects.Tests.Database;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using static AlMotaheda.Modules.Access.Tests.Database.AccessApi;
 
@@ -182,6 +183,40 @@ internal static class FleetApi
     {
         await using var scope = api.Access.App.Services.CreateAsyncScope();
         return await call(scope.ServiceProvider);
+    }
+
+    private static readonly System.Collections.Concurrent.ConcurrentDictionary<(ProjectsApi Api, string Unit), int> RateItems = new();
+
+    /// <summary>
+    /// A Price Control item of equipment rental in the unit of the agreement's pricing method, with a wide approved price
+    /// (1 to 1,000,000), so a test about something else records work at any rate (stage 2, owner request 2026-12-14).
+    /// Null for an older (invoice-billed) agreement.
+    /// </summary>
+    public static async Task<int?> RentalRateItemAsync(ProjectsApi api, int agreementId)
+    {
+        var method = await api.FleetQueryAsync(db => db.EquipmentRentalAgreements.Where(agreement => agreement.Id == agreementId)
+            .Select(agreement => new { agreement.PricingMethod, agreement.CustomUnit }).SingleOrDefaultAsync());
+        if (method?.PricingMethod is not { } pricing)
+        {
+            return null;
+        }
+
+        var unit = pricing == Features.OwnerAccounts.PricingMethod.Fixed ? "Lot" : pricing == Features.OwnerAccounts.PricingMethod.Custom ? method.CustomUnit! : pricing.ToString();
+        if (RateItems.TryGetValue((api, unit), out var known))
+        {
+            return known;
+        }
+
+        var executive = await api.SignInExecutiveAsync();
+        var response = await api.SendAsync(HttpMethod.Post, "/api/price-items", executive, new
+        {
+            nameAr = $"إيجار معدة لكل {unit}", nameEn = $"Equipment rental per {unit}", categoryCode = "EquipmentRental", unit, minPrice = 1m, maxPrice = 1_000_000m,
+            effectiveFrom = "2025-01-01",
+        });
+        await EnsureStatus(response, HttpStatusCode.Created);
+        var id = (await Json(response)).GetProperty("item").Id();
+        RateItems[(api, unit)] = id;
+        return id;
     }
 
     public static int Id(this JsonElement element) => element.GetProperty("id").GetInt32();

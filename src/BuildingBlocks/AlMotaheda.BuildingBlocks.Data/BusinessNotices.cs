@@ -80,6 +80,10 @@ public static class NoticeTypes
     public const string EquipmentRequestSubmitted = "EquipmentRequestSubmitted";
     /// <summary>A rental agreement a manager created directly (needs no Executive approval): the Executives are told, for visibility only (G11).</summary>
     public const string EquipmentRentalCreated = "EquipmentRentalCreated";
+
+    /// <summary>A rented machine, rate or usage waits for its review (stage 1, 2 or 3), or its review was decided.</summary>
+    public const string EquipmentReviewWaiting = "EquipmentReviewWaiting";
+    public const string EquipmentReviewDecided = "EquipmentReviewDecided";
     public const string MeasurementRecorded = "MeasurementRecorded";
     public const string ManpowerRecorded = "ManpowerRecorded";
     public const string HrReferralReceived = "HrReferralReceived";

@@ -55,6 +55,13 @@ internal sealed class Equipment
     /// </summary>
     public bool IsGeneric { get; set; }
 
+    /// <summary>
+    /// Stage 1 of the rented-equipment review (owner request, 2026-12-14): a rented machine registered by anyone but an
+    /// active Executive waits for an equipment approver who is not its submitter. Until Approved it is not offered to
+    /// other agreements and none of its money can be approved. Company machines and older rows are Approved.
+    /// </summary>
+    public StageStatus RegistrationStatus { get; set; } = StageStatus.Approved;
+
     public DateTime CreatedAt { get; set; }
     public int CreatedBy { get; set; }
     public DateTime? UpdatedAt { get; set; }

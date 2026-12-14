@@ -6,6 +6,7 @@ using AlMotaheda.Modules.Access.Contracts;
 using AlMotaheda.Modules.Fleet.Common;
 using AlMotaheda.Modules.Fleet.Data;
 using AlMotaheda.Modules.Fleet.Data.Configurations;
+using AlMotaheda.Modules.Fleet.Features.Reviews;
 using AlMotaheda.Modules.Fleet.Security;
 using AlMotaheda.Modules.Projects.Contracts;
 using Microsoft.AspNetCore.Builder;
@@ -21,7 +22,7 @@ internal sealed record OwnerRef(int Id, string Number, string Name);
 internal sealed record RentedMachineItem(
     int Id, string AssetNo, string NameAr, string NameEn, string Category, string TypeName, string? SerialNo, OwnerRef? Owner, bool IsGeneric,
     string? DefaultPricingMethod, decimal? DefaultRate, bool? FuelIncludedByDefault, string Status, bool IsActive, int? CurrentProjectId,
-    int ActiveAgreements, BalanceView? Totals, string RowVersion);
+    int ActiveAgreements, BalanceView? Totals, string RowVersion, string RegistrationStatus = "Approved");
 
 /// <summary>What the machine did under one agreement: quantities per unit, fuel litres, money.</summary>
 internal sealed record MachineAgreementHistory(
@@ -76,12 +77,11 @@ internal static class RentedEquipmentEndpoints
         api.MapPost("/rented-equipment", CreateAsync)
             .RequirePermission(FleetPermissions.Module, PermissionAction.Create)
             .WithName("CreateRentedEquipment")
-            .WithSummary("Register an owner's machine: name, category, type, owner, optional code/plate, pricing defaults, generic flag");
+            .WithSummary("Register an owner's machine: name, category, type, owner, optional code/plate, pricing defaults, generic flag. Anyone but an active Executive submits it for its registration review (stage 1)");
 
         api.MapPut("/rented-equipment/{equipmentId:int}", UpdateAsync)
-            .RequirePermission(FleetPermissions.Module, PermissionAction.Edit)
             .WithName("UpdateRentedEquipment")
-            .WithSummary("Edit a rented machine (rowVersion). The owner can't change while the machine is rented");
+            .WithSummary("Edit a rented machine (rowVersion; equipment Edit, or its submitter with Create while it is in review, which resubmits it). A material change by anyone but an active Executive sends an approved machine back to review. The owner can't change while the machine is rented");
 
         api.MapGet("/rented-equipment/{equipmentId:int}/statement", StatementAsync)
             .RequirePermission(FleetPermissions.Module, PermissionAction.SeeMoney)
@@ -105,7 +105,19 @@ internal static class RentedEquipmentEndpoints
             return FleetProblems.Validation(errors);
         }
 
+        // A machine still in review is listed only to its submitter and to the reviewers (equipment Approve).
+        var me = caller.UserId;
         var query = db.Equipment.AsNoTracking().Where(machine => machine.Ownership == EquipmentOwnership.Rented);
+        if (!caller.Can(PermissionAction.Approve))
+        {
+            query = query.Where(machine => machine.RegistrationStatus == StageStatus.Approved || machine.CreatedBy == me);
+        }
+
+        if (available == true)
+        {
+            query = query.Where(machine => machine.RegistrationStatus == StageStatus.Approved || machine.CreatedBy == me);
+        }
+
         if (text is not null)
         {
             query = query.Where(machine => machine.AssetNo.Contains(text) || machine.NameAr.Contains(text) || machine.NameEn.Contains(text)
@@ -160,8 +172,8 @@ internal static class RentedEquipmentEndpoints
     }
 
     internal static async Task<Results<Created<RentedMachineDetails>, ValidationProblem, ProblemHttpResult>> CreateAsync(
-        MachineForm request, HttpContext httpContext, FleetDbContext db, IUserDirectory users, IVisibleProjects visibleProjects, CompanyClock clock,
-        FleetLog log, CancellationToken cancellationToken)
+        MachineForm request, HttpContext httpContext, FleetDbContext db, IUserDirectory users, IVisibleProjects visibleProjects, IExecutiveCheck executives,
+        CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
     {
         if (FleetCaller.From(httpContext.User) is not { } caller)
         {
@@ -169,6 +181,7 @@ internal static class RentedEquipmentEndpoints
         }
 
         var now = clock.UtcNow;
+        var executiveNow = await FleetExecutive.IsActiveAsync(httpContext.User, executives, cancellationToken);
         var machine = new Equipment
         {
             Ownership = EquipmentOwnership.Rented,
@@ -176,6 +189,7 @@ internal static class RentedEquipmentEndpoints
             Status = EquipmentStatus.InService,
             CreatedAt = now,
             CreatedBy = caller.UserId,
+            RegistrationStatus = executiveNow ? StageStatus.Approved : StageStatus.Pending,
         };
         var errors = new ValidationErrors();
         var assetNo = await ApplyAsync(request, machine, db, errors, isNew: true, cancellationToken);
@@ -208,6 +222,20 @@ internal static class RentedEquipmentEndpoints
             return FleetProblems.AssetNoAlreadyUsed();
         }
 
+        ReviewHistory.Add(db, ReviewStage.Registration, machine.Id, machine.Id, null, null, ReviewAction.Submitted, caller, now, machine.Notes, log);
+        if (executiveNow)
+        {
+            ReviewHistory.Add(db, ReviewStage.Registration, machine.Id, machine.Id, null, null, ReviewAction.ApprovedAtOnce, caller, now, OwnerAccountRules.ExecutiveAtOnceNote, log);
+        }
+        else
+        {
+            var reviewers = (await users.ListActiveAsync([AccessRoles.Accountant, AccessRoles.Executive, AccessRoles.Manager], cancellationToken)).Select(user => user.Id);
+            db.Notify(reviewers, caller.UserId, NoticeTypes.EquipmentReviewWaiting, machine, null,
+                $"سجّل {{actor}} معدة مؤجرة «{machine.NameAr}» — في انتظار مراجعة التسجيل (المرحلة 1).",
+                $"{{actor}} registered the rented machine «{machine.NameEn}» — waiting for its registration review (stage 1).");
+        }
+
+        await db.SaveChangesAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
         log.EquipmentCreated(caller.UserId, machine.Id, machine.Ownership.ToString());
 
@@ -217,11 +245,12 @@ internal static class RentedEquipmentEndpoints
 
     internal static async Task<Results<Ok<RentedMachineDetails>, ValidationProblem, ProblemHttpResult>> UpdateAsync(
         int equipmentId, MachineForm request, HttpContext httpContext, FleetDbContext db, IUserDirectory users, IVisibleProjects visibleProjects,
-        CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
+        IExecutiveCheck executives, CompanyClock clock, FleetLog log, CancellationToken cancellationToken)
     {
-        if (FleetCaller.From(httpContext.User) is not { } caller)
+        // Neither Edit nor Create: refused before anything is read.
+        if (FleetCaller.From(httpContext.User) is not { } caller || !caller.CanRecordCosts)
         {
-            return ApiProblem.ForbiddenResult();
+            return ApiProblem.ForbiddenResult("Editing a rented machine needs equipment Edit (or be its submitter while it is in review).");
         }
 
         var machine = await db.Equipment.SingleOrDefaultAsync(candidate => candidate.Id == equipmentId && candidate.Ownership == EquipmentOwnership.Rented, cancellationToken);
@@ -229,6 +258,16 @@ internal static class RentedEquipmentEndpoints
         {
             return FleetProblems.EquipmentNotFound();
         }
+
+        // Equipment Edit edits any machine; the submitter (equipment Create) corrects their own machine while it is in review.
+        var submitter = await ReviewRules.SubmitterAsync(db, ReviewStage.Registration, equipmentId, cancellationToken) ?? machine.CreatedBy;
+        var correcting = machine.RegistrationStatus != StageStatus.Approved && submitter == caller.UserId && caller.Can(PermissionAction.Create);
+        if (!caller.Can(PermissionAction.Edit) && !correcting)
+        {
+            return ApiProblem.ForbiddenResult("Editing a rented machine needs equipment Edit (or be its submitter while it is in review).");
+        }
+
+        var identity = (machine.NameAr, machine.NameEn, machine.TypeName, machine.SerialNo, machine.AssetNo, machine.OwnerId, machine.Category);
 
         var errors = new ValidationErrors();
         var rowVersion = RowVersions.Parse(request.RowVersion, errors);
@@ -262,9 +301,25 @@ internal static class RentedEquipmentEndpoints
             machine.Status = isActive ? EquipmentStatus.InService : EquipmentStatus.Retired;
         }
 
-        machine.UpdatedAt = clock.UtcNow;
+        var now = clock.UtcNow;
+        machine.UpdatedAt = now;
         machine.UpdatedBy = caller.UserId;
         db.Entry(machine).Property(candidate => candidate.RowVersion).OriginalValue = rowVersion;
+
+        // Stage 1 again: a corrected machine is resubmitted; a material change of an approved machine (its identity or
+        // owner) by anyone but an active Executive reopens its review (owner request, 2026-12-14).
+        var materialChange = identity != (machine.NameAr, machine.NameEn, machine.TypeName, machine.SerialNo, machine.AssetNo, machine.OwnerId, machine.Category);
+        if (machine.RegistrationStatus is StageStatus.Rejected or StageStatus.CorrectionRequested && correcting)
+        {
+            machine.RegistrationStatus = StageStatus.Pending;
+            ReviewHistory.Add(db, ReviewStage.Registration, machine.Id, machine.Id, null, null, ReviewAction.Resubmitted, caller, now, request.Notes, log);
+        }
+        else if (machine.RegistrationStatus == StageStatus.Approved && materialChange && !await FleetExecutive.IsActiveAsync(httpContext.User, executives, cancellationToken))
+        {
+            machine.RegistrationStatus = StageStatus.Pending;
+            ReviewHistory.Add(db, ReviewStage.Registration, machine.Id, machine.Id, null, null, ReviewAction.Reopened, caller, now,
+                "Identity or owner changed after approval.", log);
+        }
         try
         {
             await db.SaveChangesAsync(cancellationToken);
@@ -319,6 +374,7 @@ internal static class RentedEquipmentEndpoints
         public int ActiveAgreements { get; init; }
         public DateTime CreatedAt { get; init; }
         public int CreatedBy { get; init; }
+        public StageStatus RegistrationStatus { get; init; }
         public byte[] RowVersion { get; init; } = [];
     }
 
@@ -349,6 +405,7 @@ internal static class RentedEquipmentEndpoints
             ActiveAgreements = db.EquipmentRentalAgreements.Count(agreement => agreement.EquipmentId == machine.Id && agreement.Status == RentalAgreementStatus.Active),
             CreatedAt = machine.CreatedAt,
             CreatedBy = machine.CreatedBy,
+            RegistrationStatus = machine.RegistrationStatus,
             RowVersion = machine.RowVersion,
         });
 
@@ -360,7 +417,7 @@ internal static class RentedEquipmentEndpoints
         row.CurrentProjectId is { } projectId && (visible is null || visible.Contains(projectId)) ? projectId : null,
         row.ActiveAgreements,
         seesMoney && lines is not null ? BalanceView.Of(lines) : null,
-        RowVersions.Format(row.RowVersion));
+        RowVersions.Format(row.RowVersion), row.RegistrationStatus.ToString());
 
     private static async Task<RentedMachineDetails?> LoadAsync(
         FleetDbContext db, IUserDirectory users, IVisibleProjects visibleProjects, HttpContext httpContext, int equipmentId, bool seesMoney,

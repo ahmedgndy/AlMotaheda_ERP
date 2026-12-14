@@ -57,14 +57,14 @@ public sealed class EquipmentOwnerAccountTests(SqlServerFixture database)
         Assert.Contains("minutes", await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await UsageAsync(api, cast.Manager, cast.ProjectA, loaderRent, new { hours = 3, minutes = 60 })));
         Assert.Contains("workDate", await AlMotaheda.Api.Tests.ApiCalls.ErrorFields(await UsageAsync(api, cast.Manager, cast.ProjectA, tractorRent, new { quantity = 1 }, "2099-01-01")));
 
-        // 6. Tractor: 13 days × 250 = 3,250, recorded by the manager, waiting; the recorder can't approve it; the accountant does.
+        // 6. Tractor: 13 days × 250 = 3,250, recorded by the manager, waiting; a manager is no financial reviewer; the accountant approves it.
         var key = Guid.NewGuid();
         var account = await Created(await UsageAsync(api, cast.Manager, cast.ProjectA, tractorRent, new { quantity = 13 }, key: key));
         var entry = account.GetProperty("usage").EnumerateArray().Single();
         Assert.Equal(("Recorded", 3_250m), (entry.GetProperty("review").GetProperty("status").GetString(), entry.Money("amount")));
         Assert.Equal(HttpStatusCode.OK, (await UsageAsync(api, cast.Manager, cast.ProjectA, tractorRent, new { quantity = 13 }, key: key)).StatusCode);
         Assert.Equal(1, await api.FleetQueryAsync(db => db.EquipmentUsages.CountAsync(usage => usage.AgreementId == tractorRent)));
-        Assert.Equal("own_record", await CodeOf(await ReviewAsync(api, cast.Manager, cast.ProjectA, tractorRent, "usage", entry, "approve")));
+        Assert.Equal("financial_reviewer_required", await CodeOf(await ReviewAsync(api, cast.Manager, cast.ProjectA, tractorRent, "usage", entry, "approve")));
         account = await Ok(await ReviewAsync(api, cast.Accountant, cast.ProjectA, tractorRent, "usage", entry, "approve"));
         Assert.Equal(3_250m, account.GetProperty("balance").Money("rental"));
 
@@ -215,12 +215,14 @@ public sealed class EquipmentOwnerAccountTests(SqlServerFixture database)
         agreedQuantity = quantity, fuelIncluded, charges,
     };
 
-    private static Task<HttpResponseMessage> UsageAsync(ProjectsApi api, Session session, int projectId, int agreementId, object measure, string workDate = "2026-01-15", Guid? key = null)
+    /// <summary>Records work at the agreement's rate, priced by a wide Price Control item of its unit (stage 2 is not what these tests are about).</summary>
+    private static async Task<HttpResponseMessage> UsageAsync(ProjectsApi api, Session session, int projectId, int agreementId, object measure, string workDate = "2026-01-15", Guid? key = null)
     {
         var body = JsonSerializer.Deserialize<Dictionary<string, object?>>(JsonSerializer.Serialize(measure))!;
         body["idempotencyKey"] = key ?? Guid.NewGuid();
         body["workDate"] = workDate;
-        return api.SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/equipment-rentals/{agreementId}/usage", session, body);
+        body["priceItemId"] = await FleetApi.RentalRateItemAsync(api, agreementId);
+        return await api.SendAsync(HttpMethod.Post, $"/api/projects/{projectId}/equipment-rentals/{agreementId}/usage", session, body);
     }
 
     private static Task<HttpResponseMessage> FuelAsync(ProjectsApi api, Session session, int projectId, int agreementId, object fields)

@@ -82,6 +82,8 @@ internal sealed class EquipmentUsageConfiguration : IEntityTypeConfiguration<Equ
         builder.Property(usage => usage.MeterEnd).HasPrecision(18, 2);
         builder.Property(usage => usage.OperatorName).HasMaxLength(OperatorMaxLength).IsUnicode();
         builder.Property(usage => usage.Notes).HasMaxLength(NotesMaxLength).IsUnicode();
+        builder.Property(usage => usage.PriceCheck).HasMaxLength(30).IsUnicode(false);
+        builder.Property(usage => usage.PriceReason).HasMaxLength(NoteMaxLength).IsUnicode();
         builder.Property(usage => usage.DecisionNote).HasMaxLength(NoteMaxLength).IsUnicode();
         builder.Property(usage => usage.ReverseReason).HasMaxLength(NoteMaxLength).IsUnicode();
         builder.Property(usage => usage.RowVersion).IsRowVersion();

@@ -33,6 +33,9 @@ internal sealed class FleetDbContext(DbContextOptions<FleetDbContext> options) :
     public DbSet<EquipmentOwnerPayment> EquipmentOwnerPayments => Set<EquipmentOwnerPayment>();
     public DbSet<EquipmentOwnerPaymentAllocation> EquipmentOwnerPaymentAllocations => Set<EquipmentOwnerPaymentAllocation>();
 
+    // The three-stage review of rented equipment (2026-12-14): the history of every review step.
+    public DbSet<EquipmentReviewEntry> EquipmentReviewEntries => Set<EquipmentReviewEntry>();
+
     public DbSet<EquipmentCost> EquipmentCosts => Set<EquipmentCost>();
     public DbSet<EquipmentCostAdjustment> EquipmentCostAdjustments => Set<EquipmentCostAdjustment>();
 

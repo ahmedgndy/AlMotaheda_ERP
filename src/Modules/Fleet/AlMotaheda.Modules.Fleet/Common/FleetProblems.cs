@@ -1,4 +1,5 @@
 using AlMotaheda.BuildingBlocks.Http;
+using AlMotaheda.Modules.Fleet.Data;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.HttpResults;
 
@@ -52,6 +53,12 @@ internal static class FleetProblems
     public const string RequestNotOpen = "request_not_open";
     public const string RequestNotStartable = "request_not_startable";
     public const string RequestStartsLater = "request_starts_later";
+    public const string EarlierStagePending = "earlier_stage_pending";
+    public const string FinancialReviewerRequired = "financial_reviewer_required";
+    public const string AlreadyDecided = "already_decided";
+    public const string RegistrationPending = "registration_pending";
+    public const string RatePending = "rate_pending";
+    public const string MethodLocked = "pricing_method_locked";
 
     public static ValidationProblem Validation(ValidationErrors errors) => ApiProblem.Validation(errors.ToDictionary());
 
@@ -205,6 +212,34 @@ internal static class FleetProblems
     public static ProblemHttpResult PostedAlready() => Conflict(AlreadyPosted, "This claim was already posted to the vehicle's custody.");
 
     public static ProblemHttpResult RentalNotFound() => NotFound("rental agreement");
+
+    /// <summary>The three review stages run in order (owner request, 2026-12-14): a later one waits for the earlier.</summary>
+    public static ProblemHttpResult StageWaiting(ReviewStage waiting) =>
+        Conflict(EarlierStagePending, waiting == ReviewStage.Registration
+            ? "The machine's registration is still waiting for review (stage 1). Review it first."
+            : "The rental's rate is still waiting for review (stage 2). Review it first.");
+
+    /// <summary>Rates and usage charges are reviewed by an Accountant or an Executive (owner rule, 2026-12-14).</summary>
+    public static ProblemHttpResult FinancialReviewerOnly() =>
+        ApiProblem.Create(StatusCodes.Status403Forbidden, FinancialReviewerRequired, "Only an Accountant or an Executive reviews rental rates and usage charges.");
+
+    /// <summary>The first decision is final: a second reviewer sees who decided and when, and can't decide again.</summary>
+    public static ProblemHttpResult DecidedAlready(string status, string? byName, string? role, DateTime? at) =>
+        Conflict(AlreadyDecided, byName is null
+            ? $"This was already decided: {status}."
+            : $"This was already decided: {status} by {byName}{(role is null ? "" : $" ({role})")} on {at:yyyy-MM-dd HH:mm} UTC.");
+
+    /// <summary>A machine still in review is not offered to other agreements.</summary>
+    public static ProblemHttpResult MachineInReview() =>
+        Conflict(RegistrationPending, "This machine's registration is waiting for review. It can be rented once it is approved.");
+
+    /// <summary>A rate revision waits for review: one at a time.</summary>
+    public static ProblemHttpResult RateWaiting() =>
+        Conflict(RatePending, "A rate change of this rental is already waiting for review. Wait for the decision, or correct it if it was sent back.");
+
+    /// <summary>The pricing method can't change once work is recorded in it.</summary>
+    public static ProblemHttpResult PricingMethodLocked() =>
+        Conflict(MethodLocked, "Work is already recorded in this pricing method, so only the rate and terms can change. Return the machine and start a new agreement for another method.");
 
     public static ProblemHttpResult RentalChangeNotFound() => NotFound("rental change");
 

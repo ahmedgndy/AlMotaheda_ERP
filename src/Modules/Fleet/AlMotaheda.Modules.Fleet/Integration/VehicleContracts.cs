@@ -195,6 +195,22 @@ internal sealed class EquipmentCostPriceExceptionSource(FleetLog log) : IPriceEx
 }
 
 /// <summary>
+/// Told by Projects when the Executive decides the price of a rented machine's operation (stage 2). The operation keeps
+/// its own rate and stays where it is: approval of the price never approves the operation as money; its financial
+/// reviewer (stage 3) reads the case's state when approving. Nothing to write here but the log.
+/// </summary>
+internal sealed class EquipmentUsagePriceExceptionSource(FleetLog log) : IPriceExceptionSource
+{
+    public string SourceType => PriceExceptionSources.EquipmentUsage;
+
+    public Task OnDecidedAsync(PriceExceptionDecision decision, SharedTransaction transaction, CancellationToken cancellationToken)
+    {
+        log.UsagePriceCaseDecided(decision.DecidedBy, decision.SourceId, decision.Status);
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>
 /// Told by Projects when the Executive decides a price case on an equipment request. The request stays waiting: its
 /// approver reads the case's state when approving (pending or rejected cases hold it). Nothing to write but the log.
 /// </summary>
